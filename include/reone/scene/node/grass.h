@@ -60,6 +60,7 @@ public:
     void init();
 
     void update(float dt) override;
+    void updateWithPose(float dt, bool /*applyPose*/) override { update(dt); }
 
     void renderLeafs(IRenderPass &pass, const std::vector<SceneNode *> &leafs) override;
     void collectOwnedChildren(std::vector<SceneNode *> &out) const override;

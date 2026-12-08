@@ -44,7 +44,8 @@ public:
         _point = false;
     }
 
-    void update(float dt);
+    void update(float dt) override;
+    void updateWithPose(float dt, bool /*applyPose*/) override { update(dt); }
 
     bool isExpired() const;
 

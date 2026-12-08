@@ -98,7 +98,11 @@ void MeshSceneNode::refreshAdditionalTextures() {
 }
 
 void MeshSceneNode::update(float dt) {
-    SceneNode::update(dt);
+    updateWithPose(dt, true);
+}
+
+void MeshSceneNode::updateWithPose(float dt, bool applyPose) {
+    SceneNode::updateWithPose(dt, applyPose);
 
     std::shared_ptr<ModelNode::TriangleMesh> mesh(_modelNode.mesh());
     if (mesh) {

@@ -2093,12 +2093,18 @@ void Game::updateFrame(float frameTime) {
             frameperf::Scope coopScope(frameperf::Phase::Coop);
             _coop->beforeTick();
         }
-        tick(_simClock.stepSeconds());
+        // Defer bone pose evaluation on intermediate catch-up ticks: another
+        // tick will run before rendering, so only the final tick needs posed
+        // bone transforms. Minigames read animated track hooks every tick, so
+        // keep full poses while one is active.
+        const bool expectMoreTicks = i + 1 < due && !(_tickGate && _tickAllowance == 0);
+        const bool applyPose = !expectMoreTicks || static_cast<bool>(_miniGame);
+        tick(_simClock.stepSeconds(), applyPose);
         if (_coop) {
             frameperf::Scope coopScope(frameperf::Phase::Coop);
             // A frame that catches up runs its ticks back to back: the host
             // sends one snapshot for them, of the last (CoopSession::afterTick).
-            const bool moreTicksFollow = i + 1 < due && !(_tickGate && _tickAllowance == 0) && !_movie && !_timingDiscontinuity;
+            const bool moreTicksFollow = expectMoreTicks && !_movie && !_timingDiscontinuity;
             _coop->afterTick(moreTicksFollow);
         }
         checkTickWait();
@@ -2248,14 +2254,14 @@ bool Game::worldRunsOnScreen() const {
     }
 }
 
-void Game::tick(float dt) {
+void Game::tick(float dt, bool applyPose) {
     // Scene-node writes from here on are simulation; the first of each node
     // this tick keeps its previous transform for render interpolation.
     scene::interp::TickScope interpTick;
     ++_tickCount;
     if (_coop && _coop->isClient()) {
         // A co-op client does not simulate: it plays back the host's state.
-        tickCoopClient(dt);
+        tickCoopClient(dt, applyPose);
         // The stage props' look on the host's replicas (a client spawns
         // none: StagePropDirector::update). This returned before the call
         // below, so a client never ran it.
@@ -2525,7 +2531,8 @@ void Game::tick(float dt) {
         auto &sceneGraph = _services.scene.graphs.get(kSceneMain);
         sceneGraph.setUpdateRoots(!_paused);
         frameperf::Scope perfScope(frameperf::Phase::SimAnimation);
-        sceneGraph.updateModelRoots(dt);
+        const bool applyModelPose = applyPose || static_cast<bool>(_miniGame);
+        sceneGraph.updateModelRoots(dt, applyModelPose);
     }
 }
 

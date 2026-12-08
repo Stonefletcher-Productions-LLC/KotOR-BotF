@@ -93,6 +93,7 @@ public:
         bool freeze {false};     /**< channel time is not to be updated */
         bool transition {false}; /**< blending in over the channel beneath */
         bool finished {false};   /**< finished channels will be erased from the queue */
+        bool stateDirty {true};  /**< stateByNodeNumber needs evaluation at current time */
         float weight {1.0f};     /**< how far a layer, or a channel blending in, pulls the nodes toward its own state */
 
         AnimationChannel(graphics::Animation &anim, std::shared_ptr<graphics::LipAnimation> lipAnim, AnimationProperties properties) :
@@ -134,14 +135,15 @@ public:
     void init();
 
     void update(float dt) override;
+    void updateWithPose(float dt, bool applyPose) override;
 
     /**
      * Presentation: a model now in view whose last update skipped its pose
-     * (it was culled) takes the pose of its animations at their current
-     * times, instead of showing its bind pose (a T-pose) or a stale pose
-     * until the next update.
+     * (it was culled, or an intermediate catch-up tick deferred pose evaluation)
+     * takes the pose of its animations at their current times, instead of
+     * showing its bind pose (a T-pose) or a stale pose until the next update.
      */
-    void refreshStalePose();
+    void refreshStalePose(bool includeDescendants = false);
 
     void renderLeafs(IRenderPass &pass, const std::vector<SceneNode *> &leafs) override;
     void collectOwnedChildren(std::vector<SceneNode *> &out) const override;
@@ -492,7 +494,10 @@ private:
      */
     std::deque<AnimationChannel> _animChannels;
     AnimationBlendMode _animBlendMode {AnimationBlendMode::Single};
-    bool _culledLastTick {false}; /**< bone states were not applied last update */
+    bool _culledLastTick {false};          /**< bone states were not applied last update because the model was culled */
+    bool _poseDeferred {false};            /**< bone states were deferred on an intermediate catch-up tick */
+    bool _needsAbsoluteTransforms {false}; /**< local bone transforms updated without recomputing absolute transforms */
+    float _pendingLookAtDt {0.0f};         /**< look-at time accumulated while pose evaluation was deferred */
 
     // END Animation
 
@@ -524,8 +529,9 @@ private:
     /** The number of layers leading the channels. */
     size_t layerCount() const;
 
-    void updateAnimations(float dt);
-    void updateAnimationChannel(AnimationChannel &channel, float dt);
+    void updateAnimations(float dt, bool applyPose = true);
+    void updateAnimationChannel(AnimationChannel &channel, float dt, bool evaluatePose);
+    void computeChannelStates(AnimationChannel &channel);
     void rearmSingleEmitters(const std::string &animationRoot);
     void computeAnimationStates(AnimationChannel &channel, float time, const graphics::ModelNode &modelNode, const graphics::ModelNode &animNode);
     void applyAnimationStates(const graphics::ModelNode &modelNode, size_t layers);

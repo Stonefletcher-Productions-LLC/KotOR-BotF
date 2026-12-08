@@ -58,6 +58,7 @@ public:
     void init();
 
     void update(float dt) override;
+    void updateWithPose(float dt, bool applyPose) override;
 
     void render(IRenderPass &pass);
 

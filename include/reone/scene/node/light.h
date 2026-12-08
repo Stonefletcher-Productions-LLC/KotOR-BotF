@@ -57,6 +57,7 @@ public:
     void init();
 
     void update(float dt) override;
+    void updateWithPose(float dt, bool applyPose) override;
 
     void renderLensFlare(IRenderPass &pass, const graphics::ModelNode::LensFlare &flare);
 

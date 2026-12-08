@@ -57,7 +57,11 @@ void LightSceneNode::init() {
 }
 
 void LightSceneNode::update(float dt) {
-    SceneNode::update(dt);
+    updateWithPose(dt, true);
+}
+
+void LightSceneNode::updateWithPose(float dt, bool applyPose) {
+    SceneNode::updateWithPose(dt, applyPose);
 
     _presence = glm::min(1.0f, _presence + dt / kPresenceFadeSeconds);
 
