@@ -407,8 +407,10 @@ struct EntityState {
     float animTime {0.0f};
     uint16_t animFlags {0}; // scene::AnimationFlags of the playing channel
     float animSpeed {1.0f};
-    uint8_t animSerial {0}; // changes whenever the host (re)starts the clip, so a restart is never mistaken for a resend
+    uint8_t animSerial {0};    // changes whenever the host (re)starts the clip, so a restart is never mistaken for a resend
     uint32_t animSentTick {0}; // host bookkeeping, not on the wire: the tick animTime was taken at
+    float animLength {0.0f};   // host bookkeeping, not on the wire: playing clip length in seconds
+    bool animFinished {false}; // host bookkeeping, not on the wire: channel has stopped advancing
     int16_t hp {0};
     int16_t maxHp {0};
     bool dead {false};

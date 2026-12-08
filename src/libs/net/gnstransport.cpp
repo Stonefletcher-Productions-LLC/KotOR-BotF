@@ -795,6 +795,14 @@ public:
         return static_cast<size_t>(std::max(0, status.m_cbPendingUnreliable));
     }
 
+    size_t pendingReliableBytes(ConnectionId connection) const override {
+        SteamNetConnectionRealTimeStatus_t status;
+        if (_sockets->GetConnectionRealTimeStatus(connection, &status, 0, nullptr) != k_EResultOK) {
+            return 0;
+        }
+        return static_cast<size_t>(std::max(0, status.m_cbPendingReliable) + std::max(0, status.m_cbSentUnackedReliable));
+    }
+
     LinkQuality linkQuality(ConnectionId connection) const override {
         LinkQuality link;
         SteamNetConnectionRealTimeStatus_t status;

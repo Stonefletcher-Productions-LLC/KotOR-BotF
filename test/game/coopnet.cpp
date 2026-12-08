@@ -102,6 +102,7 @@
 #include "reone/resource/gff.h"
 #include "reone/net/transport.h"
 #include "reone/scene/collision.h"
+#include "reone/graphics/animation.h"
 #include "reone/graphics/model.h"
 #include "reone/graphics/modelnode.h"
 #include "reone/scene/node/model.h"
@@ -1539,6 +1540,14 @@ TEST_F(CoopSessionTest, a_companion_from_a_template_sends_the_look_and_gear_it_w
     TestGameModule::setBlueprintResRef(*_trask, "p_bastila");
     TestGameModule::setBlueprintResRef(*_sith, "tar_sith");
     _trask->setHeadOverride(5);
+    auto armorGff = resource::Gff::Builder()
+                        .field(resource::Gff::Field::newCExoString("Tag", "g_a_clothes01"))
+                        .field(resource::Gff::Field::newInt("BaseItem", 0))
+                        .field(resource::Gff::Field::newWord("StackSize", 1))
+                        .build();
+    auto armor = _game->newItem();
+    armor->deserialize(*armorGff, SerializedIdentityContext::templateResource());
+    TestGameModule::equipForTest(*_trask, InventorySlots::body, armor);
     auto gff = resource::Gff::Builder()
                    .field(resource::Gff::Field::newCExoString("Tag", "g_i_belt001"))
                    .field(resource::Gff::Field::newInt("BaseItem", 0))
@@ -1562,6 +1571,7 @@ TEST_F(CoopSessionTest, a_companion_from_a_template_sends_the_look_and_gear_it_w
             companion = true;
             EXPECT_TRUE(record.fields & net::kFieldLook);
             EXPECT_TRUE(record.fields & net::kFieldWeapons) << "the body armour and both hands it wears";
+            EXPECT_EQ("g_a_clothes01", record.state.armor);
             EXPECT_EQ(5, record.state.look.headRow);
             EXPECT_LE(0, record.state.look.bodyVariation) << "the body it wears, not the template's";
             EXPECT_LE(0, record.state.look.textureVariation);
@@ -1645,6 +1655,83 @@ TEST_F(CoopSessionTest, a_body_the_host_keeps_goes_to_a_guest_that_joins_later) 
     for (auto &record : snapshots[0].entities) {
         EXPECT_NE(sithId, record.state.id) << "fields " << record.fields;
     }
+}
+
+TEST_F(CoopSessionTest, full_snapshot_strips_default_fields_and_round_trips_identically) {
+    // Plot door with 0 HP is alive (dead == false), matching default EntityState vitals.
+    _door->setPlotFlag(true);
+    // Template-backed level-1 neutral NPC has default look (from template) and no pending level-up.
+    allowGuestClasses();
+    auto soldier = _engine.gameModule().classes().get(ClassType::Soldier);
+    ASSERT_TRUE(soldier);
+    TestGameModule::setBlueprintResRef(*_sith, "tar_sith");
+    _sith->attributes().addClassLevels(soldier.get(), 1);
+    _sith->setGoodEvil(kNeutralGoodEvil);
+    _trask->attributes().addClassLevels(soldier.get(), 1);
+    _client.send(hello());
+    exchange();
+    _client.inbox.clear();
+    tick();
+    auto snapshots = _client.take<net::Snapshot>(net::MessageType::Snapshot);
+    ASSERT_EQ(1u, snapshots.size());
+    ASSERT_TRUE(snapshots[0].full());
+
+    const net::EntityRecord *doorRecord = nullptr;
+    const net::EntityRecord *sithRecord = nullptr;
+    const net::EntityRecord *traskRecord = nullptr;
+    for (const auto &record : snapshots[0].entities) {
+        EXPECT_TRUE(record.fields & net::kFieldIdentity) << "every new entity carries kFieldIdentity";
+        if (record.state.id == _door->id()) {
+            doorRecord = &record;
+        } else if (record.state.id == _sith->id()) {
+            sithRecord = &record;
+        } else if (record.state.id == _trask->id()) {
+            traskRecord = &record;
+        }
+    }
+    ASSERT_NE(nullptr, doorRecord);
+    ASSERT_NE(nullptr, sithRecord);
+    ASSERT_NE(nullptr, traskRecord);
+
+    // Closed, unlocked, unanimated door omits default-valued fields.
+    EXPECT_EQ(0u, doorRecord->fields & (net::kFieldAnim | net::kFieldVitals | net::kFieldWeapons | net::kFieldOpenLock |
+                                        net::kFieldDoor | net::kFieldTarget | net::kFieldFaction | net::kFieldLook |
+                                        net::kFieldProgress | net::kFieldQueue));
+    EXPECT_TRUE(doorRecord->fields & net::kFieldPosition);
+
+    // Unarmed neutral NPC omits empty weapons, door, look, neutral progress, target, and queue fields.
+    EXPECT_EQ(0u, sithRecord->fields & (net::kFieldAnim | net::kFieldWeapons | net::kFieldOpenLock | net::kFieldDoor |
+                                        net::kFieldTarget | net::kFieldLook | net::kFieldProgress | net::kFieldQueue));
+    EXPECT_TRUE(sithRecord->fields & net::kFieldPosition);
+    EXPECT_TRUE(sithRecord->fields & net::kFieldVitals);
+    EXPECT_TRUE(sithRecord->fields & net::kFieldFaction);
+
+    // Non-neutral creature (goodEvil == 0 != kNeutralGoodEvilOnWire) still carries kFieldProgress.
+    EXPECT_TRUE(traskRecord->fields & net::kFieldProgress);
+
+    // Reconstructing from default-constructed EntityState (as clientReceiveSnapshot does)
+    // yields the exact host state with zero protocol change.
+    net::EntityState reconDoor;
+    net::mergeEntity(reconDoor, doorRecord->state, doorRecord->fields);
+    EXPECT_EQ(_door->id(), reconDoor.id);
+    EXPECT_EQ(_door->tag(), reconDoor.tag);
+    EXPECT_FLOAT_EQ(_door->position().x, reconDoor.position.x);
+    EXPECT_FLOAT_EQ(_door->position().y, reconDoor.position.y);
+    EXPECT_FALSE(reconDoor.open);
+    EXPECT_FALSE(reconDoor.locked);
+    EXPECT_EQ(0u, reconDoor.doorState);
+
+    net::EntityState reconSith;
+    net::mergeEntity(reconSith, sithRecord->state, sithRecord->fields);
+    EXPECT_EQ(_sith->id(), reconSith.id);
+    EXPECT_EQ(10, reconSith.hp);
+    EXPECT_EQ(10, reconSith.maxHp);
+    EXPECT_EQ(static_cast<uint8_t>(Faction::Hostile1), reconSith.faction);
+    EXPECT_EQ(net::kNeutralGoodEvilOnWire, reconSith.goodEvil);
+
+    net::EntityState reconTrask;
+    net::mergeEntity(reconTrask, traskRecord->state, traskRecord->fields);
+    EXPECT_EQ(0u, reconTrask.goodEvil);
 }
 
 TEST_F(CoopSessionTest, snapshots_start_full_then_carry_only_changes) {
@@ -2151,10 +2238,25 @@ protected:
         config.build = "build-A";
         config.playerName = "Host";
         config.k1 = {true, 1, 2, 3};
+        config.snapshotBudgetBytes = _budgetBytes;
         _maxDeferTicks = config.snapshotMaxDeferTicks;
         _session = std::make_shared<CoopSession>(*_game, config, std::move(host));
         _session->pollNetwork();
         _client.poll();
+    }
+
+    std::shared_ptr<scene::ModelSceneNode> attachAnimatedModel(Object &object,
+                                                               const std::vector<std::pair<std::string, float>> &clips) {
+        auto root = std::make_shared<graphics::ModelNode>(0, "root_node", glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), true, nullptr);
+        std::vector<std::shared_ptr<graphics::Animation>> anims;
+        for (const auto &[name, length] : clips) {
+            anims.push_back(std::make_shared<graphics::Animation>(name, length, 0.0f, "root_node", nullptr, std::vector<graphics::Animation::Event>()));
+        }
+        auto model = std::make_shared<graphics::Model>("test_anim_model", graphics::MdlClassification::character, root, std::move(anims), "", 1.0f);
+        auto body = std::make_shared<scene::ModelSceneNode>(model, scene::ModelUsage::Creature, _sceneGraph, _engine.services().graphics,
+                                                            _engine.services().audio, _engine.services().resource);
+        TestGameModule::setSceneNode(object, body);
+        return body;
     }
 
     /** The guest joins, is given Trask to play, loads and acknowledges. */
@@ -2355,6 +2457,7 @@ protected:
     }
 
     std::shared_ptr<net::LoopbackFaults> _faults;
+    size_t _budgetBytes {1000};
     uint32_t _maxDeferTicks {0};
     Guest _guest;
     std::deque<net::SnapshotAck> _unacked;
@@ -2521,6 +2624,95 @@ TEST_F(CoopPacingTest, a_far_crowd_on_the_move_is_never_drawn_jumping_by_the_gue
         }
     }
     EXPECT_GT(pacing("movesDeferred"), 0) << "the walkers took turns";
+}
+
+class CoopTightBudgetPacingTest : public CoopPacingTest {
+protected:
+    void SetUp() override {
+        _budgetBytes = 80; // 34 B delta header + 46 B room for deferred motion updates
+        CoopPacingTest::SetUp();
+    }
+};
+
+TEST_F(CoopTightBudgetPacingTest, creature_position_and_facing_go_ahead_of_anim_only_updates) {
+    joinAsTrask();
+    auto animOnly1 = addCreature("anim_only_1", glm::vec3(200.0f, 0.0f, 0.0f), Faction::Hostile1);
+    auto animOnly2 = addCreature("anim_only_2", glm::vec3(202.0f, 0.0f, 0.0f), Faction::Hostile1);
+    auto mover = addCreature("far_mover", glm::vec3(250.0f, 0.0f, 0.0f), Faction::Hostile1);
+    auto turner = addCreature("far_turner", glm::vec3(260.0f, 0.0f, 0.0f), Faction::Hostile1);
+
+    auto body1 = attachAnimatedModel(*animOnly1, {{"idle_clip_a", 2.0f}, {"idle_clip_b", 2.0f}});
+    auto body2 = attachAnimatedModel(*animOnly2, {{"idle_clip_a", 2.0f}, {"idle_clip_b", 2.0f}});
+    const auto loopProps = scene::AnimationProperties::fromFlags(scene::AnimationFlags::loop);
+    body1->playAnimation("idle_clip_a", nullptr, loopProps);
+    body2->playAnimation("idle_clip_a", nullptr, loopProps);
+
+    for (int i = 0; i < 4; ++i) {
+        for (const auto &bytes : tickAckedLate(0)) {
+            net::Snapshot snapshot;
+            ASSERT_TRUE(net::decode(bytes, snapshot));
+            _guest.receive(snapshot);
+        }
+    }
+
+    // Closer creatures change animation only (30 B each); farther creatures move (18 B) and turn (8 B).
+    // With 46 B remaining, mover + turner (26 B) must beat closer anim-only updates.
+    body1->playAnimation("idle_clip_b", nullptr, loopProps);
+    body2->playAnimation("idle_clip_b", nullptr, loopProps);
+    mover->setPosition(glm::vec3(250.0f, 0.05f, 0.0f));
+    turner->setFacing(0.5f);
+
+    auto sent = tickAckedLate(0);
+    ASSERT_EQ(1u, sent.size());
+    EXPECT_LE(sent[0].size(), _budgetBytes);
+    net::Snapshot snapshot;
+    ASSERT_TRUE(net::decode(sent[0], snapshot));
+    ASSERT_FALSE(snapshot.full());
+
+    auto moverRec = recordOf(snapshot, mover->id());
+    ASSERT_NE(nullptr, moverRec) << "creature position must be prioritized ahead of anim-only updates";
+    EXPECT_TRUE(moverRec->fields & net::kFieldPosition);
+    auto turnerRec = recordOf(snapshot, turner->id());
+    ASSERT_NE(nullptr, turnerRec) << "creature facing must be prioritized ahead of anim-only updates";
+    EXPECT_TRUE(turnerRec->fields & net::kFieldFacing);
+    EXPECT_EQ(nullptr, recordOf(snapshot, animOnly1->id())) << "anim-only update deferred behind creature transforms";
+    EXPECT_EQ(nullptr, recordOf(snapshot, animOnly2->id()));
+}
+
+TEST_F(CoopTightBudgetPacingTest, an_oversized_entry_does_not_block_smaller_entries_that_still_fit) {
+    joinAsTrask();
+    const std::string longClip = "very_long_animation_name_exceeding_remaining_snapshot_budget";
+    auto big = addCreature("far_big", glm::vec3(200.0f, 0.0f, 0.0f), Faction::Hostile1);
+    auto small = addCreature("far_small", glm::vec3(250.0f, 0.0f, 0.0f), Faction::Hostile1);
+    auto bigBody = attachAnimatedModel(*big, {{"short_a", 2.0f}, {longClip, 2.0f}});
+    const auto loopProps = scene::AnimationProperties::fromFlags(scene::AnimationFlags::loop);
+    bigBody->playAnimation("short_a", nullptr, loopProps);
+
+    for (int i = 0; i < 4; ++i) {
+        for (const auto &bytes : tickAckedLate(0)) {
+            net::Snapshot snapshot;
+            ASSERT_TRUE(net::decode(bytes, snapshot));
+            _guest.receive(snapshot);
+        }
+    }
+
+    // big is nearer (sorts first) and needs 91 B (position + 60-char anim), exceeding the 46 B room.
+    // small needs only 18 B (position) and must still be packed rather than aborting the queue.
+    big->setPosition(glm::vec3(200.0f, 0.05f, 0.0f));
+    bigBody->playAnimation(longClip, nullptr, loopProps);
+    small->setPosition(glm::vec3(250.0f, 0.05f, 0.0f));
+
+    auto sent = tickAckedLate(0);
+    ASSERT_EQ(1u, sent.size());
+    EXPECT_LE(sent[0].size(), _budgetBytes);
+    net::Snapshot snapshot;
+    ASSERT_TRUE(net::decode(sent[0], snapshot));
+    ASSERT_FALSE(snapshot.full());
+
+    EXPECT_EQ(nullptr, recordOf(snapshot, big->id())) << "oversized entry waits for room";
+    auto smallRec = recordOf(snapshot, small->id());
+    ASSERT_NE(nullptr, smallRec) << "smaller entry behind the oversized one still fits and goes";
+    EXPECT_TRUE(smallRec->fields & net::kFieldPosition);
 }
 
 // A host frame that runs two ticks sends the newer one's state alone. To the
@@ -11489,6 +11681,7 @@ public:
     struct Sent {
         net::ConnectionId connection;
         std::vector<uint8_t> data;
+        net::SendMode mode {net::SendMode::Reliable};
     };
 
     bool isHost() const override { return true; }
@@ -11500,13 +11693,15 @@ public:
         _incoming.clear();
     }
 
-    bool send(net::ConnectionId connection, const std::vector<uint8_t> &data, net::SendMode) override {
+    bool send(net::ConnectionId connection, const std::vector<uint8_t> &data, net::SendMode mode) override {
         if (!_open.count(connection)) {
             return false;
         }
-        _sent.push_back({connection, data});
+        _sent.push_back({connection, data, mode});
         return true;
     }
+
+    size_t pendingReliableBytes(net::ConnectionId) const override { return _pendingReliable; }
 
     void close(net::ConnectionId connection, const std::string &reason) override {
         if (_open.erase(connection)) {
@@ -11583,6 +11778,19 @@ public:
         return result;
     }
 
+    void setPendingReliableBytes(size_t bytes) { _pendingReliable = bytes; }
+
+    std::vector<std::pair<net::SendMode, size_t>> sentSnapshots(net::ConnectionId connection) const {
+        std::vector<std::pair<net::SendMode, size_t>> result;
+        for (const auto &sent : _sent) {
+            if (sent.connection == connection && !sent.data.empty() &&
+                sent.data[0] == static_cast<uint8_t>(net::MessageType::Snapshot)) {
+                result.emplace_back(sent.mode, sent.data.size());
+            }
+        }
+        return result;
+    }
+
     void forgetSent() { _sent.clear(); }
 
 private:
@@ -11601,6 +11809,7 @@ private:
     std::vector<Sent> _sent;
     std::string _route;
     net::LinkQuality _link;
+    size_t _pendingReliable {0};
 };
 
 } // namespace
@@ -15022,6 +15231,7 @@ TEST(CoopAnimationTest, a_clip_goes_at_the_host_s_time_while_the_client_has_no_b
     sent.anim = "talk_normal";
     sent.animTime = 0.0f;
     sent.animSpeed = 1.0f;
+    sent.animLength = 3.0f;
     sent.animSentTick = 100;
     net::EntityState now = sent;
     now.animTime = 2.0f; // 60 ticks later at 30 Hz: where the client will have run it too
@@ -15033,6 +15243,59 @@ TEST(CoopAnimationTest, a_clip_goes_at_the_host_s_time_while_the_client_has_no_b
     EXPECT_TRUE(CoopReplication::animationDue(sent, now, 160, dt, false));
     net::EntityState still;
     EXPECT_FALSE(CoopReplication::animationDue(still, still, 160, dt, true)) << "no clip, nothing to send";
+}
+
+TEST(CoopAnimationTest, finished_zero_length_and_looping_clips_do_not_churn) {
+    const float dt = 1.0f / 30.0f;
+
+    // Static doors (Door::applyRestingPose) and zero-length placeables stay at time 0, finished=true.
+    net::EntityState door;
+    door.anim = "closed";
+    door.animTime = 0.0f;
+    door.animSpeed = 1.0f;
+    door.animLength = 0.0f;
+    door.animFinished = true;
+    door.animSentTick = 100;
+    EXPECT_FALSE(CoopReplication::animationDue(door, door, 130, dt, false));
+    EXPECT_FALSE(CoopReplication::animationDue(door, door, 130, dt, true));
+
+    // Zero-length clip never resyncs even if animFinished is false.
+    door.animFinished = false;
+    EXPECT_FALSE(CoopReplication::animationDue(door, door, 130, dt, false));
+
+    // Finished non-looping clip (e.g. a corpse held on its last frame) never resyncs.
+    net::EntityState corpse;
+    corpse.anim = "dead";
+    corpse.animTime = 1.2f;
+    corpse.animSpeed = 1.0f;
+    corpse.animLength = 1.2f;
+    corpse.animFinished = true;
+    corpse.animSentTick = 100;
+    EXPECT_FALSE(CoopReplication::animationDue(corpse, corpse, 130, dt, false));
+
+    // Looping clip wrapped past its length: circular distance stays under kAnimResync.
+    net::EntityState loopSent;
+    loopSent.anim = "pause1";
+    loopSent.animFlags = static_cast<uint16_t>(scene::AnimationFlags::loop);
+    loopSent.animTime = 0.9f;
+    loopSent.animSpeed = 1.0f;
+    loopSent.animLength = 1.0f;
+    loopSent.animFinished = false;
+    loopSent.animSentTick = 100;
+
+    net::EntityState loopWrapped = loopSent;
+    loopWrapped.animTime = 0.1f; // 6 ticks (0.2 s) later: 0.9 + 0.2 = 1.1 -> wraps to 0.1
+    EXPECT_FALSE(CoopReplication::animationDue(loopSent, loopWrapped, 106, dt, false));
+
+    // Just across the wrap seam (expected = 0.0f, actual = 0.98f -> circular distance = 0.02f).
+    net::EntityState loopSeam = loopSent;
+    loopSeam.animTime = 0.98f;
+    EXPECT_FALSE(CoopReplication::animationDue(loopSent, loopSeam, 103, dt, false));
+
+    // True phase drift on a looping clip still resyncs (expected = 0.1f, actual = 0.55f -> distance = 0.45f).
+    net::EntityState loopDrifted = loopSent;
+    loopDrifted.animTime = 0.55f;
+    EXPECT_TRUE(CoopReplication::animationDue(loopSent, loopDrifted, 106, dt, false));
 }
 
 // Better stand-ins (eval/spec/companion_standins.md): a copy of a companion
@@ -19296,6 +19559,87 @@ TEST_F(CoopHostileTest, unwelcomed_connection_is_dropped_after_hello_timeout) {
     exchange();
     EXPECT_TRUE(TestCoopSession::hasClient(*_session, 2));
     EXPECT_FALSE(_fake->wasClosedByHost(2));
+}
+
+TEST_F(CoopHostileTest, full_and_oversized_snapshots_go_reliably_and_normal_deltas_go_unreliably) {
+    ASSERT_NE(0u, join(1, "Alice"));
+    _fake->forgetSent();
+
+    // First snapshot (ackedTick == 0, full): must travel reliably on lane 1.
+    tick();
+    auto fullMeta = _fake->sentSnapshots(1);
+    ASSERT_EQ(1u, fullMeta.size());
+    EXPECT_EQ(net::SendMode::Reliable, fullMeta[0].first);
+    auto fullSnaps = _fake->received<net::Snapshot>(1, net::MessageType::Snapshot);
+    ASSERT_EQ(1u, fullSnaps.size());
+    ASSERT_TRUE(fullSnaps[0].full());
+
+    // Acknowledge the full snapshot; normal delta snapshots travel unreliably on lane 0.
+    say(1, net::SnapshotAck {fullSnaps[0].generation, fullSnaps[0].tick});
+    _fake->forgetSent();
+    _sith->setPosition(glm::vec3(11.0f, 0.0f, 0.0f));
+    tick();
+    auto deltaMeta = _fake->sentSnapshots(1);
+    ASSERT_EQ(1u, deltaMeta.size());
+    EXPECT_EQ(net::SendMode::Unreliable, deltaMeta[0].first);
+    EXPECT_LE(deltaMeta[0].second, net::kMaxUnreliableMessageBytes);
+    auto deltaSnaps = _fake->received<net::Snapshot>(1, net::MessageType::Snapshot);
+    ASSERT_EQ(1u, deltaSnaps.size());
+    EXPECT_FALSE(deltaSnaps[0].full());
+
+    // An oversized delta (> kMaxUnreliableMessageBytes) explicitly switches to Reliable
+    // so it rides lane 1 rather than hitting GNS's unreliable->reliable fallback on lane 0.
+    say(1, net::SnapshotAck {deltaSnaps[0].generation, deltaSnaps[0].tick});
+    _fake->forgetSent();
+    for (int i = 0; i < 200; ++i) {
+        auto spawned = addCreature("oversized_creature_padding_tag_" + std::to_string(i),
+                                   glm::vec3(50.0f + static_cast<float>(i), 0.0f, 0.0f), Faction::Hostile1);
+        spawned->setName(std::string(40, 'n'));
+    }
+    tick();
+    auto bigMeta = _fake->sentSnapshots(1);
+    ASSERT_EQ(1u, bigMeta.size());
+    EXPECT_GT(bigMeta[0].second, net::kMaxUnreliableMessageBytes);
+    EXPECT_EQ(net::SendMode::Reliable, bigMeta[0].first);
+    auto bigSnaps = _fake->received<net::Snapshot>(1, net::MessageType::Snapshot);
+    ASSERT_EQ(1u, bigSnaps.size());
+    EXPECT_FALSE(bigSnaps[0].full());
+}
+
+TEST_F(CoopHostileTest, loading_client_does_not_stack_full_snapshots_while_reliable_bytes_are_in_flight) {
+    ASSERT_NE(0u, join(1, "Alice"));
+    _fake->forgetSent();
+
+    // First full snapshot goes immediately when history is empty.
+    tick();
+    ASSERT_EQ(1u, _fake->sentSnapshots(1).size());
+    EXPECT_EQ(net::SendMode::Reliable, _fake->sentSnapshots(1)[0].first);
+
+    // While the client has not loaded and reliable bytes remain pending/unacked,
+    // no further full snapshots are stacked even with loadingSnapshotSeconds == 0.
+    _fake->setPendingReliableBytes(20000);
+    _fake->forgetSent();
+    for (int i = 0; i < 10; ++i) {
+        tick();
+    }
+    EXPECT_TRUE(_fake->sentSnapshots(1).empty());
+
+    // Once reliable bytes drain, pollNetwork() flushes the held tick reliably
+    // (as an idle host must), and the next simulated tick sends a fresh full
+    // snapshot reliably.
+    _fake->setPendingReliableBytes(0);
+    exchange();
+    auto flushed = _fake->sentSnapshots(1);
+    ASSERT_EQ(1u, flushed.size());
+    EXPECT_EQ(net::SendMode::Reliable, flushed[0].first);
+
+    _fake->forgetSent();
+    TestGameModule::advanceTick(*_game);
+    _session->beforeTick();
+    _session->afterTick();
+    auto resumed = _fake->sentSnapshots(1);
+    ASSERT_EQ(1u, resumed.size());
+    EXPECT_EQ(net::SendMode::Reliable, resumed[0].first);
 }
 
 TEST_F(CoopNetTest, returning_guest_with_rejoin_token_evicts_stale_connection_when_max_clients_is_one) {

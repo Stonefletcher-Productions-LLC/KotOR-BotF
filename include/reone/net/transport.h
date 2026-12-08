@@ -310,6 +310,16 @@ public:
      * sent now waits behind.
      */
     virtual size_t pendingUnreliableBytes(ConnectionId connection) const { return pendingBytes(connection); }
+    /**
+     * Reliable bytes queued to this connection or sent and not yet
+     * acknowledged by the peer. Used to avoid stacking full reliable
+     * snapshots while an earlier one is still in flight.
+     */
+    virtual size_t pendingReliableBytes(ConnectionId connection) const {
+        size_t total = pendingBytes(connection);
+        size_t unreliable = pendingUnreliableBytes(connection);
+        return total > unreliable ? total - unreliable : 0;
+    }
     virtual LinkQuality linkQuality(ConnectionId connection) const { return LinkQuality(); }
     virtual std::string describe() const = 0;
 
