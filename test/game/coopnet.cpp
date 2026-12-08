@@ -2923,6 +2923,29 @@ TEST(CoopReadyCheck, a_majority_carries_after_the_timeout_and_a_tie_does_not) {
     EXPECT_EQ(net::ReadyState::Cancelled, two.message(31.0f).state);
 }
 
+TEST(CoopReadyCheck, not_ready_ends_a_check_that_can_no_longer_pass) {
+    // v0.2.17 playtest: the guest answered "Not ready" and the check stayed
+    // active until its 30 s timeout, swallowing every exit use meanwhile.
+    CoopReadyCheck check;
+    check.start(7, 0, "tar_m03aa", 0.0f, {{0, "Host"}, {1, "Guest"}});
+    EXPECT_TRUE(check.answer(1, false));
+    EXPECT_EQ(CoopReadyCheck::Outcome::Cancelled, check.evaluate(1.0f)) << "1 of 2 can never be a majority";
+    EXPECT_FALSE(check.active()) << "the next exit use starts a new check";
+    EXPECT_EQ(net::ReadyState::Cancelled, check.message(1.0f).state);
+
+    check.start(8, 0, "tar_m03aa", 2.0f, {{0, "Host"}, {1, "Guest"}});
+    EXPECT_TRUE(check.active());
+    EXPECT_TRUE(check.answer(1, true));
+    EXPECT_EQ(CoopReadyCheck::Outcome::Passed, check.evaluate(3.0f));
+
+    CoopReadyCheck three;
+    three.start(9, 0, "tar_m03aa", 0.0f, {{0, "Host"}, {1, "A"}, {2, "B"}});
+    three.answer(2, false);
+    EXPECT_EQ(CoopReadyCheck::Outcome::Pending, three.evaluate(1.0f)) << "A may still make a majority";
+    three.answer(1, false);
+    EXPECT_EQ(CoopReadyCheck::Outcome::Cancelled, three.evaluate(2.0f));
+}
+
 TEST(CoopReadyCheck, the_host_can_force_and_leavers_stop_counting) {
     CoopReadyCheck forced;
     forced.start(4, 1, "end_m01ab", 0.0f, {{0, "Host"}, {1, "A"}, {2, "B"}});
