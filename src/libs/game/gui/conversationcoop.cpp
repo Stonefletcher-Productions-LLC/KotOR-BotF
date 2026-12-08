@@ -213,6 +213,14 @@ void Conversation::showReplicaEntry(int entry, const std::vector<int> &replies, 
         refreshReplies();
     }
     if (newEntry) {
+        // The entry before is over, whether or not its end showed here. A
+        // host that skips a line stops its voice, ends it and takes its sole
+        // empty reply in one step (always so in an animated cutscene), so the
+        // next entry is the first this replica hears of the skip. An entry
+        // without a voice of its own leaves the one before playing
+        // (loadVoiceOver), and a voice still decoding would start late: the
+        // skipped line went on over the host's next ones (v0.2.17 playtest).
+        stopVoice();
         // MERGE-NOTE: the replica plays the entry's own sound, without the
         // TSL sound variation number the host draws.
         // Decoded off the main thread: the host times the line, so nothing

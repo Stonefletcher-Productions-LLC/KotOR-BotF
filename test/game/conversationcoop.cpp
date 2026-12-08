@@ -25,6 +25,9 @@
 #include "../fixtures/engine.h"
 #include "../fixtures/game.h"
 
+#include "reone/audio/clip.h"
+#include "reone/audio/mixer.h"
+#include "reone/audio/source.h"
 #include "reone/game/console.h"
 #include "reone/game/game.h"
 #include "reone/game/gui/conversation.h"
@@ -236,6 +239,31 @@ TEST_F(ConversationCoopTest, a_replica_entry_that_never_listed_replies_withdraws
     _conversation->showReplicaEntry(0, {0}, false);
     EXPECT_EQ(0, _conversation->withdrawnCount());
     EXPECT_EQ(1, _conversation->finishCount());
+}
+
+// Co-op playtest v0.2.17 (a guest): the host skipped cutscene lines and the
+// guest heard each skipped line on. A skip on the host stops the voice, ends
+// the entry and takes its sole empty reply in one step, so the replica never
+// sees the entry end: the next entry is its first word of the skip. An entry
+// without a voice of its own left the skipped one playing.
+TEST_F(ConversationCoopTest, a_replica_stops_the_voice_of_an_entry_the_host_skipped) {
+    auto dialog = makeDialog();
+    dialog->entries[0].sound = "voice_first"; // entry 1 has no voice
+    auto clip = std::make_shared<audio::AudioClip>();
+    auto voice = std::make_shared<audio::AudioSource>(clip);
+    voice->startPaused(); // counts as playing: no audio device here
+    EXPECT_CALL(_engine.resourceModule().audioClips(), get("voice_first")).WillOnce(Return(clip));
+    EXPECT_CALL(static_cast<audio::MockAudioMixer &>(_engine.services().audio.mixer),
+                play(_, audio::AudioType::Voice, _, _, _, _, _, _))
+        .WillOnce(Return(voice));
+
+    _conversation->startReplica(dialog, nullptr);
+    _conversation->showReplicaEntry(0, {0}, false);
+    ASSERT_TRUE(voice->isPlaying());
+
+    _conversation->showReplicaEntry(1, {}, false); // the host skipped entry 0
+    EXPECT_FALSE(voice->isPlaying());
+    _conversation->endReplica();
 }
 
 // The dialog screen adds its letterbox and top panel to its layout. A screen
