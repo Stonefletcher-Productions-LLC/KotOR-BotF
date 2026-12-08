@@ -1536,6 +1536,14 @@ TEST_F(CoopSessionTest, a_companion_from_a_template_sends_the_look_and_gear_it_w
     TestGameModule::setBlueprintResRef(*_trask, "p_bastila");
     TestGameModule::setBlueprintResRef(*_sith, "tar_sith");
     _trask->setHeadOverride(5);
+    auto armorGff = resource::Gff::Builder()
+                        .field(resource::Gff::Field::newCExoString("Tag", "g_a_clothes01"))
+                        .field(resource::Gff::Field::newInt("BaseItem", 0))
+                        .field(resource::Gff::Field::newWord("StackSize", 1))
+                        .build();
+    auto armor = _game->newItem();
+    armor->deserialize(*armorGff, SerializedIdentityContext::templateResource());
+    TestGameModule::equipForTest(*_trask, InventorySlots::body, armor);
     auto gff = resource::Gff::Builder()
                    .field(resource::Gff::Field::newCExoString("Tag", "g_i_belt001"))
                    .field(resource::Gff::Field::newInt("BaseItem", 0))
@@ -1559,6 +1567,7 @@ TEST_F(CoopSessionTest, a_companion_from_a_template_sends_the_look_and_gear_it_w
             companion = true;
             EXPECT_TRUE(record.fields & net::kFieldLook);
             EXPECT_TRUE(record.fields & net::kFieldWeapons) << "the body armour and both hands it wears";
+            EXPECT_EQ("g_a_clothes01", record.state.armor);
             EXPECT_EQ(5, record.state.look.headRow);
             EXPECT_LE(0, record.state.look.bodyVariation) << "the body it wears, not the template's";
             EXPECT_LE(0, record.state.look.textureVariation);
@@ -1645,7 +1654,16 @@ TEST_F(CoopSessionTest, a_body_the_host_keeps_goes_to_a_guest_that_joins_later) 
 }
 
 TEST_F(CoopSessionTest, full_snapshot_strips_default_fields_and_round_trips_identically) {
+    // Plot door with 0 HP is alive (dead == false), matching default EntityState vitals.
+    _door->setPlotFlag(true);
+    // Template-backed level-1 neutral NPC has default look (from template) and no pending level-up.
+    allowGuestClasses();
+    auto soldier = _engine.gameModule().classes().get(ClassType::Soldier);
+    ASSERT_TRUE(soldier);
+    TestGameModule::setBlueprintResRef(*_sith, "tar_sith");
+    _sith->attributes().addClassLevels(soldier.get(), 1);
     _sith->setGoodEvil(kNeutralGoodEvil);
+    _trask->attributes().addClassLevels(soldier.get(), 1);
     _client.send(hello());
     exchange();
     _client.inbox.clear();
@@ -19518,9 +19536,19 @@ TEST_F(CoopHostileTest, loading_client_does_not_stack_full_snapshots_while_relia
     }
     EXPECT_TRUE(_fake->sentSnapshots(1).empty());
 
-    // Once reliable bytes drain, the next loading snapshot goes out reliably.
+    // Once reliable bytes drain, pollNetwork() flushes the held tick reliably
+    // (as an idle host must), and the next simulated tick sends a fresh full
+    // snapshot reliably.
     _fake->setPendingReliableBytes(0);
-    tick();
+    exchange();
+    auto flushed = _fake->sentSnapshots(1);
+    ASSERT_EQ(1u, flushed.size());
+    EXPECT_EQ(net::SendMode::Reliable, flushed[0].first);
+
+    _fake->forgetSent();
+    TestGameModule::advanceTick(*_game);
+    _session->beforeTick();
+    _session->afterTick();
     auto resumed = _fake->sentSnapshots(1);
     ASSERT_EQ(1u, resumed.size());
     EXPECT_EQ(net::SendMode::Reliable, resumed[0].first);
