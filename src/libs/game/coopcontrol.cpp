@@ -809,14 +809,14 @@ void CoopSession::clientApplyOwnState() {
     }
     auto state = newest->entities.find(id);
     auto replica = _replicas.find(id);
-    if (state == newest->entities.end() || replica == _replicas.end() || !replica->second.localId) {
+    if (state == newest->entities.end() || !state->second || replica == _replicas.end() || !replica->second.localId) {
         return;
     }
-    uint16_t fields = exactDiffEntity(replica->second.state, state->second) & (kFieldPosition | kFieldFacing | kFieldAnim);
+    uint16_t fields = exactDiffEntity(replica->second.state, *state->second) & (kFieldPosition | kFieldFacing | kFieldAnim);
     if (fields) {
         EntityRecord record;
         record.fields = fields;
-        record.state = state->second;
+        record.state = *state->second;
         record.state.id = id;
         const uint32_t previousApplyingTick = _applyingTick;
         _applyingTick = newest->tick;
@@ -863,7 +863,7 @@ void CoopSession::clientUpdatePrediction(float dt) {
     auto state = id ? newest->entities.find(id) : newest->entities.end();
     auto replica = _replicas.find(id);
     auto module = _game.module();
-    if (state == newest->entities.end() || replica == _replicas.end() || !replica->second.localId || !module ||
+    if (state == newest->entities.end() || !state->second || replica == _replicas.end() || !replica->second.localId || !module ||
         !module->area()) {
         return;
     }
@@ -877,8 +877,8 @@ void CoopSession::clientUpdatePrediction(float dt) {
     ack.state = static_cast<cooppredict::AckState>(newest->own.state);
     ack.runSpeed = newest->own.runSpeed;
     ack.walkSpeed = newest->own.walkSpeed;
-    const auto &p = state->second.position;
-    ack.pose = cooppredict::Pose {glm::vec3(p.x, p.y, p.z), state->second.facing};
+    const auto &p = state->second->position;
+    ack.pose = cooppredict::Pose {glm::vec3(p.x, p.y, p.z), state->second->facing};
     const auto corrections = _predictor.stats().corrections;
     auto body = clientPredictBody(creature);
     cooppredict::Reconciled result;
