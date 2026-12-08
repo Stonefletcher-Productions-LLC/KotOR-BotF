@@ -21,9 +21,11 @@
 #include "reone/game/action/wait.h"
 #include "reone/game/game.h"
 #include "reone/game/coopcommand.h"
+#include "reone/game/coopsession.h"
 #include "reone/game/gui/dialog.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
+#include "reone/game/object/item.h"
 #include "reone/game/object/module.h"
 #include "reone/game/object/placeable.h"
 #include "reone/game/object/trigger.h"
@@ -32,6 +34,8 @@
 #include "reone/game/script/routines.h"
 #include "reone/game/types.h"
 #include "reone/gui/gui.h"
+#include "reone/net/transport.h"
+#include "reone/resource/2da.h"
 #include "reone/resource/dialog.h"
 #include "reone/resource/gff.h"
 #include "reone/resource/layout.h"
@@ -1153,4 +1157,69 @@ TEST_P(EntryLifecycleFixture, module_reload_rescans_the_same_script_resource_nam
     EXPECT_FALSE(coopScriptLeavesModule(*game, name)) << "the mounted module keeps its cached answer";
     ASSERT_TRUE(game->loadModule("module_b"));
     EXPECT_TRUE(coopScriptLeavesModule(*game, name)) << "a reload invalidates the module's cached answer";
+}
+
+// v0.2.17 playtest 2026-12-07: a co-op guest's inventory gained two short
+// vibroblades at every module change, and the host had sent none. The guest's
+// own character leads the guest's party, which is presentation only, from a
+// free roster place. It crossed the load as a companion of a local game does:
+// saved to a roster record and made again from it. Its copy has no template
+// and so no race; read back, it was refused the human-only blades it wore,
+// and they went with its carried items into the party's bag.
+TEST_P(EntryLifecycleFixture, a_coop_clients_own_character_stays_behind_with_its_module_and_hands_the_party_nothing) {
+    const auto hands = (1u << InventorySlots::rightWeapon) | (1u << InventorySlots::leftWeapon);
+    auto baseItems = std::shared_ptr<TwoDA>(TwoDA::Builder()
+                                                .columns({"equipableslots", "droidorhuman"})
+                                                .row({std::to_string(hands), "1"})
+                                                .build());
+    ON_CALL(engine.resourceModule().twoDas(), get("baseitems")).WillByDefault(Return(baseItems));
+    serveModule(/*savedModuleSnapshot=*/false);
+    ASSERT_TRUE(game->loadModule("module_b"));
+    const auto source = game->module();
+
+    auto [host, client] = net::createLoopbackPair();
+    CoopConfig config;
+    config.role = CoopRole::Client;
+    config.mode = "paired";
+    game->setCoopSession(std::make_shared<CoopSession>(*game, config, std::move(client)));
+
+    // The guest's copy of its own character, as the host's states leave it:
+    // no race, a blade in each hand, leading from a roster place.
+    auto guest = game->newCreature();
+    guest->setTag("coop_guest_1");
+    guest->setPC(false);
+    guest->setMaxHitPoints(10);
+    guest->setCurrentHitPoints(10);
+    game->module()->area()->add(guest);
+    ASSERT_EQ(RacialType::Unknown, guest->racialType());
+    for (int slot : {InventorySlots::rightWeapon, InventorySlots::leftWeapon}) {
+        auto gff = Gff::Builder()
+                       .field(Gff::Field::newCExoString("Tag", "g_w_vbroshort01"))
+                       .field(Gff::Field::newInt("BaseItem", 0))
+                       .field(Gff::Field::newWord("StackSize", 1))
+                       .build();
+        auto blade = game->newItem();
+        blade->deserialize(*gff, SerializedIdentityContext::templateResource());
+        ASSERT_EQ(Item::DroidOrHuman::HumanOnly, blade->droidOrHuman());
+        TestGameModule::equipForTest(*guest, slot, blade);
+    }
+    TestGameModule::coopClientPlaysGuest(*game, 1, 9300, *guest);
+    ASSERT_EQ(guest, game->party().getLeader()) << "the guest's own character leads its screen";
+    ASSERT_EQ(2, game->party().getSize());
+    ASSERT_TRUE(player->items().empty());
+
+    // The host changes module.
+    TestGameModule::coopClientEntersModule(*game, "module_b", 2);
+
+    ASSERT_TRUE(game->module());
+    ASSERT_NE(source, game->module()) << "the client loaded the host's module";
+    EXPECT_TRUE(player->items().empty()) << "nothing the host did not send joins the party's bag";
+    EXPECT_EQ(1, game->party().getSize()) << "the party waits for the host's states of this module";
+    EXPECT_EQ(player, game->party().getLeader());
+    EXPECT_FALSE(game->party().isMember(*guest));
+    EXPECT_FALSE(game->party().rosterIdentity(*guest)) << "no roster place still names the old copy";
+    for (const auto &object : game->module()->area()->getObjectsByType(ObjectType::Creature)) {
+        EXPECT_NE("coop_guest_1", object->tag()) << "the old copy is not made again here: the host sends its own";
+    }
+    game->setCoopSession(nullptr);
 }

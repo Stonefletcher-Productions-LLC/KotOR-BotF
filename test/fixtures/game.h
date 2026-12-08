@@ -448,6 +448,14 @@ public:
      * Game::pollCoopPreparation opens the session as it does in play.
      */
     static void prepareCoopFilesWith(Game &game, CoopPreparedFiles files);
+    /**
+     * The game's co-op client session plays its own character: \p guest is its
+     * copy of the host's \p hostId, and leads this client's party as
+     * CoopSession::clientMirrorParty has it.
+     */
+    static void coopClientPlaysGuest(Game &game, uint32_t clientId, uint32_t hostId, Creature &guest);
+    /** The game's co-op client session hears the host is in \p module and loads it, as a ModuleInfo has it do. */
+    static void coopClientEntersModule(Game &game, const std::string &module, uint32_t generation);
     /** Put an item in a slot with no item rules (no baseitems table in a test). */
     static void equipForTest(Creature &creature, int slot, const std::shared_ptr<Item> &item);
     static void updatePerception(Area &area);

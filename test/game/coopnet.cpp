@@ -3732,6 +3732,13 @@ public:
         session.clientResolveControlled();
     }
 
+    /** The host is in \p module: the client loads it, as it does on a ModuleInfo. */
+    static void enterModule(CoopSession &session, const std::string &module, uint32_t generation) {
+        session._module.module = module;
+        session._module.generation = generation;
+        session.clientEnterModule();
+    }
+
     static void flushDestroyed(CoopSession &session, Area &area) {
         session.flushDestroyedObjects(area);
     }
@@ -14502,6 +14509,35 @@ TEST_F(CoopClientSessionTest, a_guest_s_own_character_built_without_a_template_i
     EXPECT_EQ(RacialType::Unknown, other->racialType()) << "other shells keep what the host has not said";
 }
 
+// v0.2.17 playtest 2026-12-07: the host sends a guest's own character as a
+// stand-in ("@standin:..."), which is built by another path than the shell
+// above and was left without a race. Read back from a roster record at a
+// module change, it was refused the human-only gear it wore, and the gear
+// went into the guest's copy of the party's bag.
+TEST_F(CoopClientSessionTest, a_guest_s_own_character_sent_as_a_stand_in_is_human) {
+    auto appearance = standInTable({"modeltype", "race"}, {{"B", "6"}});
+    ON_CALL(_engine.resourceModule().twoDas(), get("appearance")).WillByDefault(Return(appearance));
+    net::EntityRecord record;
+    record.fields = net::kFieldIdentity | net::kFieldPosition | net::kFieldFlags;
+    record.state.id = 9214;
+    record.state.type = static_cast<uint8_t>(ObjectType::Creature);
+    record.state.tag = "coop_guest_1";
+    record.state.resref = coopStandInResRef(0, 0, 9214);
+    record.state.flags = net::kFlagVisible;
+    TestCoopSession::applyEntity(*_session, record);
+    auto guest = std::dynamic_pointer_cast<Creature>(_session->localObjectForHost(9214));
+    ASSERT_TRUE(guest);
+    EXPECT_EQ(RacialType::Human, guest->racialType()) << "the race the host gives every guest character";
+
+    record.state.id = 9215;
+    record.state.tag = "coop_standin_1";
+    record.state.resref = coopStandInResRef(0, 0, kHostPlayer);
+    TestCoopSession::applyEntity(*_session, record);
+    auto other = std::dynamic_pointer_cast<Creature>(_session->localObjectForHost(9215));
+    ASSERT_TRUE(other);
+    EXPECT_EQ(RacialType::Unknown, other->racialType()) << "another player's stand-in keeps what the host has not said";
+}
+
 TEST_F(CoopNetTest, a_client_offers_a_human_only_medpac_to_a_leader_without_a_race) {
     auto baseItems = standInTable({"itemtype", "droidorhuman"}, {{std::to_string(Item::kMedicalItemType), "1"}});
     ON_CALL(_engine.resourceModule().twoDas(), get("baseitems")).WillByDefault(Return(baseItems));
@@ -15013,6 +15049,18 @@ void reone::game::TestGameModule::prepareCoopFilesWith(Game &game, CoopPreparedF
     game._coopPreparation.reset(); // cancels and waits for the worker it replaces
     game._coopPreparation = std::make_shared<CoopPreparation>(
         [files = std::move(files)](const CoopPreparation::Progress &) { return files; });
+}
+
+void reone::game::TestGameModule::coopClientPlaysGuest(Game &game, uint32_t clientId, uint32_t hostId, Creature &guest) {
+    auto &session = *game._coop;
+    TestCoopSession::setGuestSlot(session, clientId, hostId);
+    TestCoopSession::bindReplica(session, hostId, guest.id());
+    TestCoopSession::setReplicaTag(session, hostId, guest.tag());
+    TestCoopSession::resolveControlled(session);
+}
+
+void reone::game::TestGameModule::coopClientEntersModule(Game &game, const std::string &module, uint32_t generation) {
+    TestCoopSession::enterModule(*game._coop, module, generation);
 }
 
 namespace {
