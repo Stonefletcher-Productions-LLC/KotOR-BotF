@@ -3797,6 +3797,14 @@ public:
         session.clientTick(dt);
     }
 
+    /** The guest's finished copy of the host's movie has been held this long already. */
+    static void holdMovieFor(CoopSession &session, std::chrono::seconds since) {
+        session._clientMovieHeldSince = std::chrono::steady_clock::now() - since;
+    }
+
+    /** Whether this guest is holding a finished copy of the host's movie on its last picture. */
+    static bool movieHeld(const CoopSession &session) { return session.guestMovieHeld(); }
+
     /** Where the guest draws the host's creature \p alpha of the way through its tick (coopplayback.h). */
     static glm::vec3 drawnPosition(const CoopSession &session, uint32_t hostId, float alpha) {
         return session._replicas.at(hostId).track.at(alpha).position;
@@ -4856,6 +4864,32 @@ TEST_F(CoopSessionTest, the_host_s_next_movie_goes_to_the_guest_without_a_tick) 
     exchange();
     EXPECT_TRUE(names().empty());
     EXPECT_EQ(heldTick + 1, _game->tickCount()) << "sent once";
+}
+
+TEST_F(CoopSessionTest, a_guest_welcomed_during_the_host_s_movie_is_told_of_it_at_once) {
+    SessionOnGame attached(*_game, _session);
+    tick(); // the host takes up its module
+    // The host's movie plays, and holds its ticks: no snapshot will come to
+    // carry it to a guest that joins now, and the welcome clears the little
+    // history it would have had.
+    auto movie = std::make_shared<NiceMock<movie::MockMovie>>();
+    ON_CALL(*movie, isFinished()).WillByDefault(Return(true));
+    EXPECT_CALL(_engine.resourceModule().movies(), get("01a")).WillOnce(Return(movie));
+    _game->queueMovie("01a", true);
+    ASSERT_TRUE(_game->playMovieQueue());
+    exchange(); // nobody welcomed yet: nothing to send
+
+    _client.inbox.clear();
+    _client.send(hello());
+    exchange();
+    exchange();
+    std::vector<std::string> told;
+    for (auto &snapshot : _client.take<net::Snapshot>(net::MessageType::Snapshot)) {
+        if ((snapshot.worldFields & net::kWorldMovie) && snapshot.world.movie) {
+            told.push_back(snapshot.world.movieName);
+        }
+    }
+    EXPECT_EQ(std::vector<std::string> {"01a"}, told) << "the guest hears of the movie, not of its end";
 }
 
 TEST_F(CoopSessionTest, a_movie_as_the_module_opens_keeps_its_opening_window_open) {
@@ -15370,6 +15404,39 @@ TEST_F(CoopNetTest, a_guest_s_movie_that_ends_first_waits_for_the_host_s) {
     TestCoopSession::loseHost(*session);
     TestGameModule::updateMovie(*_game, 0.1f);
     EXPECT_FALSE(_game->movie()) << "no host to end it: it ends here";
+}
+
+// The host can stop without ever ending its movie (a script's EndGame leaves
+// for the menu, with no Bye), and the one state that would end it is
+// unreliable. A guest holding its last picture lets it go after a while, so it
+// is neither stuck on that picture nor refused the exit question for good.
+TEST_F(CoopNetTest, a_guest_lets_a_held_movie_go_when_the_host_says_nothing_more) {
+    auto pair = net::createLoopbackPair();
+    CoopConfig config;
+    config.role = CoopRole::Client;
+    auto session = std::make_shared<CoopSession>(*_game, config, std::move(pair.second));
+    SessionOnGame attached(*_game, session);
+    TestCoopSession::joinLoaded(*session);
+    auto movie = std::make_shared<NiceMock<movie::MockMovie>>();
+    ON_CALL(*movie, isFinished()).WillByDefault(Return(true));
+    EXPECT_CALL(_engine.resourceModule().movies(), get("01a")).WillOnce(Return(movie));
+    net::WorldState world;
+    world.movie = true;
+    world.movieName = "01a";
+    TestCoopSession::applyWorld(*session, net::kWorldMovie, world);
+    ASSERT_EQ(movie, _game->movie());
+
+    TestGameModule::updateMovie(*_game, 0.1f);
+    EXPECT_EQ(movie, _game->movie()) << "the host's movie still plays";
+    EXPECT_TRUE(TestCoopSession::movieHeld(*session)) << "and the guest may leave meanwhile";
+
+    TestCoopSession::holdMovieFor(*session, std::chrono::seconds(11));
+    TestGameModule::updateMovie(*_game, 0.1f);
+    EXPECT_FALSE(_game->movie()) << "held long enough: the last picture is let go";
+    EXPECT_FALSE(TestCoopSession::movieHeld(*session));
+
+    session->pollNetwork();
+    EXPECT_FALSE(_game->movie()) << "and not started again";
 }
 
 // Join status (issue #168): what a joining guest and its host see while the
