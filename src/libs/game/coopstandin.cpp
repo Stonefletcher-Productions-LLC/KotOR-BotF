@@ -833,6 +833,14 @@ std::shared_ptr<Object> CoopSession::clientSpawnStandIn(Replica &replica) {
             auto local = std::dynamic_pointer_cast<Creature>(localObjectForHost(source));
             // The player who plays it; the host's copy of the look follows in apply().
             standIn->setName(!s.look.playerName.empty() ? s.look.playerName : (local ? local->name() : std::string("Stand-in")));
+            // No template, so no portrait: a guest's character (coop_guest_<n>,
+            // which the host sends as a stand-in) showed an empty leader frame
+            // on its own player's HUD (playtest 2026-12-07). The portrait fix of
+            // 2026-12-06 reached only the template-less shell in clientBind,
+            // which a guest's character never takes.
+            if (int portrait = clientPortraitRow(s.tag, appearance); portrait >= 0) {
+                standIn->setPortraitId(portrait);
+            }
         }
         standIn->setTag(s.tag);
         standIn->setGender(static_cast<Gender>(gender));

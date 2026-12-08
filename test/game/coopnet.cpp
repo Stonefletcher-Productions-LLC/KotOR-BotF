@@ -14395,6 +14395,77 @@ TEST_F(CoopClientSessionTest, a_guest_s_own_character_saved_without_a_portrait_s
     EXPECT_EQ("po_pmbal", guest->portraitResRefForGoodEvil());
 }
 
+// Playtest 2026-12-07 (v0.2.17, Host Co-op): back on Galor Organ after Tab,
+// the guest's leader portrait frame was empty. The host sends a guest's
+// character as a stand-in (its resref "@standin:<appearance>:..."), and the
+// portrait fix above reached only the shell for an empty resref, so the
+// character the guest plays still had no portrait. The guest's record was
+// saved before it kept a portrait (-1), as Galor's was.
+TEST_F(CoopClientSessionTest, a_guest_s_own_character_sent_as_a_stand_in_leads_the_hud_with_its_portrait) {
+    std::vector<std::vector<std::string>> appearanceRows(200, {"B", "6"});
+    auto appearance = standInTable({"modeltype", "race"}, appearanceRows);
+    ON_CALL(_engine.resourceModule().twoDas(), get("appearance")).WillByDefault(Return(appearance));
+    std::vector<Portrait> rows(5);
+    rows[1].resRef = "po_pfhc4";
+    rows[1].appearanceNumber = 130;
+    rows[1].forPC = 1;
+    rows[2].resRef = "po_pmhc1";
+    rows[2].appearanceL = 168;
+    rows[2].forPC = 1;
+    rows[4].resRef = "po_pmbl3";
+    rows[4].appearanceNumber = 168;
+    rows[4].forPC = 1;
+    ON_CALL(_engine.gameModule().portraits(), portraits()).WillByDefault(ReturnRef(rows));
+    constexpr uint32_t kGuest = 9218;
+    net::GuestCharacter own;
+    own.name = "Galor Organ";
+    own.appearance = 168;
+    own.portrait = -1;
+    TestCoopSession::setOwnGuest(*_session, 1, own);
+    TestCoopSession::setGuestSlot(*_session, 1, kGuest);
+
+    // As the host captures coop_guest_1 (hostCaptureEntity): a stand-in.
+    net::EntityRecord record;
+    record.fields = net::kFieldIdentity | net::kFieldPosition | net::kFieldFlags;
+    record.state.id = kGuest;
+    record.state.type = static_cast<uint8_t>(ObjectType::Creature);
+    record.state.tag = "coop_guest_1";
+    record.state.resref = coopStandInResRef(168, 0, kGuest);
+    record.state.appearance = 168;
+    record.state.look.playerName = "alex";
+    record.state.flags = net::kFlagVisible | net::kFlagPlayer;
+    TestCoopSession::applyEntity(*_session, record);
+    auto guest = std::dynamic_pointer_cast<Creature>(_session->localObjectForHost(kGuest));
+    ASSERT_TRUE(guest);
+
+    // The HUD's leader frame (HUD::updatePartyPortraits, LBL_CHAR1) shows
+    // the first member's portrait.
+    ASSERT_EQ(guest, _game->viewedPartyMember(0)) << "the character this guest plays leads its screen";
+    EXPECT_EQ("po_pmhc1", _game->viewedPartyMember(0)->portraitResRefForGoodEvil())
+        << "the first player row showing its appearance, as for a record saved without a portrait";
+
+    // A portrait chosen at creation wins over the appearance's.
+    own.portrait = 4;
+    TestCoopSession::setOwnGuest(*_session, 1, own);
+    record.state.id = kGuest + 1;
+    record.state.resref = coopStandInResRef(168, 0, kGuest + 1);
+    TestCoopSession::setGuestSlot(*_session, 1, kGuest + 1);
+    TestCoopSession::applyEntity(*_session, record);
+    auto rebuilt = std::dynamic_pointer_cast<Creature>(_session->localObjectForHost(kGuest + 1));
+    ASSERT_TRUE(rebuilt);
+    EXPECT_EQ("po_pmbl3", rebuilt->portraitResRefForGoodEvil());
+
+    // Another player's character shows its appearance's portrait.
+    record.state.id = kGuest + 2;
+    record.state.tag = "coop_guest_2";
+    record.state.resref = coopStandInResRef(130, 1, kGuest + 2);
+    record.state.appearance = 130;
+    TestCoopSession::applyEntity(*_session, record);
+    auto other = std::dynamic_pointer_cast<Creature>(_session->localObjectForHost(kGuest + 2));
+    ASSERT_TRUE(other);
+    EXPECT_EQ("po_pfhc4", other->portraitResRefForGoodEvil());
+}
+
 // A host from before John Shepard's removal (the same protocol) may still send
 // his cameo and his Story Mode stand-in. The cameo is not shown and not counted
 // as a failure; the stand-in is built as a plain one of its player.

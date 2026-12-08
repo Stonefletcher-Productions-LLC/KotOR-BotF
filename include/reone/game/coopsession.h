@@ -1743,6 +1743,12 @@ private:
     glm::vec3 hostSceneSpot(Area &area, Creature &creature, const Creature &leader, const glm::vec3 &anchor, int index,
                             bool anchorFirst, const std::string &who);
     std::shared_ptr<Object> clientSpawnStandIn(Replica &replica);
+    /**
+     * The portraits.2da row a creature this client builds without a template
+     * shows (coopPortraitRow): this player's own character (coop_guest_<id>)
+     * the one its record names, any other its appearance's; -1 for none.
+     */
+    int clientPortraitRow(const std::string &tag, int appearance) const;
     /** An easter-egg prop the host announced (easteregg.cpp): built from its row here. */
     std::shared_ptr<Object> clientSpawnStageProp(Replica &replica, int row);
     void hostReleaseStandInIds(uint32_t id);
