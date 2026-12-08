@@ -1747,6 +1747,25 @@ void Creature::updateModel() {
     const auto heldLoop = heldScriptLoop();
     const float heldSpeed = _animationSource.speed;
     auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
+    // A pause holds every model's animation, so nothing would give the new
+    // model a clip until play resumed: it keeps the body's clip, where that
+    // stands (playtest v0.2.17, 2026-12-07: a weapon swapped while paused left
+    // the character in its bind pose).
+    struct HeldClip {
+        std::string name;
+        std::shared_ptr<graphics::LipAnimation> lipAnim;
+        scene::AnimationProperties properties;
+    };
+    std::optional<HeldClip> pausedClip;
+    if (_game.isPaused()) {
+        const auto base = model->baseAnimationChannel();
+        if (base && base->get().anim && !boost::iequals(base->get().anim->name(), "default")) {
+            pausedClip = HeldClip {base->get().anim->name(), base->get().lipAnim, base->get().properties};
+            pausedClip->properties.startTime = base->get().time;
+            // The new model's own scale for the clip.
+            pausedClip->properties.scale = 0.0f;
+        }
+    }
     // Visual effects and special-attack weapon visuals carry over to the new
     // model without starting over, and the latest shell covers its new head
     // and weapons.
@@ -1776,6 +1795,13 @@ void Creature::updateModel() {
     holdDeadPoseIfBare();
     if (heldLoop) {
         playScriptAnimation(getScriptAnimation(*heldLoop), heldSpeed);
+    }
+    if (pausedClip && !model->baseAnimationChannel()) {
+        if (auto anim = model->model().getAnimation(pausedClip->name)) {
+            model->playAnimation(*anim, std::move(pausedClip->lipAnim), pausedClip->properties);
+            // Posed once, the head and weapons with the body; no time passes.
+            model->update(0.0f);
+        }
     }
     // An easter-egg prop's face shapes were on the old head (finalizeModel
     // attaches a new one): a co-op guest's replica lost them to its first
