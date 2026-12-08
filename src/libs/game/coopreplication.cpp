@@ -321,10 +321,8 @@ void CoopReplication::apply(Game &game, Object &object, const EntityState &state
         auto &creature = static_cast<Creature &>(object);
         creature.setName(state.displayName);
         creature.setGender(static_cast<Gender>(state.gender));
-        if (creature.appearance() != state.appearance) {
-            creature.setAppearance(state.appearance);
-            creature.loadAppearance();
-        }
+        // On the creature's own scene node: the one the area draws.
+        creature.setReplicaAppearance(state.appearance);
     }
     if (fields & kFieldPosition) {
         object.setPosition(glm::vec3(state.position.x, state.position.y, state.position.z));

@@ -2867,6 +2867,13 @@ public:
      * Presentation only. Rebuilds the model.
      */
     void setReplicaBodyLook(int bodyVariation, int textureVariation);
+
+    /**
+     * Co-op client: the host's appearance row for this creature. A creature
+     * with a model changes it in place, as a disguise does; it is never given
+     * a new scene node, which nothing would add to the area's scene graph.
+     */
+    void setReplicaAppearance(int appearance);
     int replicaBodyVariation() const { return _replicaBodyVariation; }
     int replicaTextureVariation() const { return _replicaTextureVariation; }
 
