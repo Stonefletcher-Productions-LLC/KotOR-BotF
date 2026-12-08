@@ -4143,6 +4143,11 @@ private:
     bool difficultyKeepsAtOneHitPoint() const;
     int consumeTemporaryHitPoints(int amount);
     void updateDeathFromCurrentHitPoints();
+    /**
+     * A creature still in a dead pose that is neither dead nor down any
+     * more (vitality above zero without a raise) gets up from it.
+     */
+    void riseFromDeadPoseIfRecovered();
     // END Blueprint
 };
 
