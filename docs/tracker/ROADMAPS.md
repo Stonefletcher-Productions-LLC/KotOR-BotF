@@ -19,7 +19,7 @@ Host Three-Player was retired in favour of two-player co-op; saves made in it lo
 
 **Status guide** · **Verified** means the scenario described passed. **Needs validation** means more coverage is needed. **Untested** means the full milestone still lacks a qualifying run.
 
-**Issue snapshot (UTC)** 2026-12-07T19&#58;44&#58;59.491Z · **Evidence reviewed (UTC)** 2026-12-07T19&#58;21&#58;31.900Z
+**Issue snapshot (UTC)** 2026-12-08T09&#58;23&#58;12.156Z · **Evidence reviewed (UTC)** 2026-12-07T19&#58;21&#58;31.900Z
 
 ## Two players, four characters
 
@@ -436,7 +436,7 @@ Issue status comes from GitHub. The playtest milestones above record campaign va
 | Issue | Status | Updated (UTC) |
 | --- | --- | --- |
 | [#145](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/145) Install recipe&#58; remove 14 Redrob TPCs that hide installed high-res TGA reskins | Open | 2026-12-04 |
-| [#71](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/71) Publish the paired co-op Windows playtest and installer | In progress | 2026-12-07 |
+| [#71](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/71) Publish the paired co-op Windows playtest and installer | In progress | 2026-12-08 |
 | [#49](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/49) Try multiple direct routes before asking players to use Tailscale | In progress | 2026-12-06 |
 | [#38](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/38) Support internet campaign invites with direct and relayed connections | Open | 2026-12-06 |
 | [#30](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/30) Preserve companion ownership through Taris hideout and Ebon Hawk visits | In progress | 2026-12-06 |
