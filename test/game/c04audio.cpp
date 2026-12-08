@@ -18,6 +18,10 @@
 // Campaign batch C04: audio, music and cinematic camera routines.
 // Behaviour notes: eval/spec/c04_audio.md.
 
+#include <map>
+#include <utility>
+#include <vector>
+
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
@@ -528,4 +532,247 @@ TEST_F(C04Test, play_room_animation_on_an_unknown_room_does_nothing) {
 TEST_F(C04Test, play_visual_area_effect_applies_at_the_location) {
     auto location = std::make_shared<Location>(glm::vec3(1.0f, 2.0f, 0.0f), 0.0f);
     EXPECT_NO_THROW(call("PlayVisualAreaEffect", {Variable::ofInt(1016), Variable::ofLocation(location)}));
+}
+
+namespace {
+
+class SlowAreaAudioClips : public IAudioClips {
+public:
+    void clear() override {}
+
+    std::shared_ptr<AudioClip> get(const std::string &key) override {
+        ++synchronousGets;
+        return clipOf(key);
+    }
+
+    std::shared_ptr<AudioClip> getInBackground(const std::string &key, bool &pending) override {
+        ++backgroundAsks;
+        auto left = asksLeft.find(key);
+        if (left != asksLeft.end() && left->second > 0) {
+            --left->second;
+            pending = true;
+            return nullptr;
+        }
+        pending = false;
+        return clipOf(key);
+    }
+
+    bool hasMp3(const std::string &) override { return false; }
+
+    std::shared_ptr<AudioClip> clipOf(const std::string &key) {
+        auto &clip = clips[key];
+        if (!clip) {
+            clip = std::make_shared<AudioClip>();
+        }
+        return clip;
+    }
+
+    std::map<std::string, int> asksLeft;
+    std::map<std::string, std::shared_ptr<AudioClip>> clips;
+    int synchronousGets {0};
+    int backgroundAsks {0};
+};
+
+struct AsyncAreaMusicServices {
+    ResourceServices resource;
+    ServicesView view;
+
+    AsyncAreaMusicServices(ServicesView &base, IAudioClips &clips) :
+        resource(
+            base.resource.gffs,
+            base.resource.resources,
+            base.resource.replacements,
+            base.resource.strings,
+            base.resource.twoDas,
+            base.resource.scripts,
+            base.resource.movies,
+            clips,
+            base.resource.cursors,
+            base.resource.fonts,
+            base.resource.lips,
+            base.resource.models,
+            base.resource.textures,
+            base.resource.walkmeshes,
+            base.resource.dialogs,
+            base.resource.layouts,
+            base.resource.paths,
+            base.resource.soundSets,
+            base.resource.visibilities,
+            base.resource.ltrs,
+            base.resource.shaders,
+            base.resource.director),
+        view(
+            base.game,
+            base.movie,
+            base.audio,
+            base.graphics,
+            base.scene,
+            base.gui,
+            base.script,
+            resource,
+            base.system) {
+    }
+};
+
+} // namespace
+
+TEST_F(C04Test, area_music_player_starts_async_clips_when_ready_without_synchronous_decode) {
+    SlowAreaAudioClips clips;
+    clips.asksLeft["mus_area_two"] = 2;
+    clips.asksLeft["al_en_zero"] = 2;
+    clips.asksLeft["mus_bat_three"] = 1;
+    clips.asksLeft["mus_sting_three"] = 1;
+    clips.asksLeft["mus_dlg_theme"] = 1;
+
+    AsyncAreaMusicServices services(_engine.services(), clips);
+    AreaMusicPlayer player(services.view);
+    player.init(false);
+
+    struct PlayedClip {
+        std::shared_ptr<AudioClip> clip;
+        AudioType type;
+        std::shared_ptr<AudioSource> source;
+    };
+    std::vector<PlayedClip> played;
+    auto &mixer = _engine.audioModule().mixer();
+    ON_CALL(mixer, play(_, _, _, _, _, _, _, _))
+        .WillByDefault(Invoke([&played](std::shared_ptr<AudioClip> clip, AudioType type, std::optional<int>, float, bool, std::optional<glm::vec3>, std::optional<SoundDistances>, std::optional<float>) {
+            auto source = std::make_shared<AudioSource>(clip);
+            source->startPaused();
+            played.push_back(PlayedClip {std::move(clip), type, source});
+            return source;
+        }));
+
+    _area->setMusicDayTrack(2, false);
+    _area->setBattleMusicTrack(3);
+    _area->setAmbientSoundDayTrack(0);
+    _area->playMusic(true);
+    _area->playBattleMusic(false);
+    _area->playAmbientSound(true);
+
+    player.load(_area);
+    player.start();
+    EXPECT_EQ(0, clips.synchronousGets);
+    EXPECT_TRUE(played.empty()) << "neither music nor ambient plays while decoding";
+    EXPECT_EQ("mus_area_two", player.playingResRef());
+
+    player.update(1.0f / 60.0f);
+    EXPECT_TRUE(played.empty()) << "still waiting on background decode";
+
+    player.update(1.0f / 60.0f);
+    ASSERT_EQ(2u, played.size());
+    EXPECT_EQ(clips.clips["al_en_zero"], played[0].clip);
+    EXPECT_EQ(AudioType::Sound, played[0].type);
+    EXPECT_EQ(clips.clips["mus_area_two"], played[1].clip);
+    EXPECT_EQ(AudioType::Music, played[1].type);
+
+    // Dialog ambient track decodes off the main thread too.
+    player.playDialogAmbientTrack("mus_dlg_theme");
+    EXPECT_EQ(2u, played.size());
+    player.update(1.0f / 60.0f);
+    ASSERT_EQ(3u, played.size());
+    EXPECT_EQ(clips.clips["mus_dlg_theme"], played[2].clip);
+
+    // Battle track and stinger decode asynchronously.
+    played[1].source->stop();
+    player.playBattleMusic(*_area, true);
+    EXPECT_EQ(3u, played.size());
+    player.update(1.0f / 60.0f);
+    ASSERT_EQ(4u, played.size());
+    EXPECT_EQ(clips.clips["mus_bat_three"], played[3].clip);
+
+    // Stopping battle music while it plays fades it out and queues the stinger
+    // asynchronously; background music waits for the fade.
+    player.playBattleMusic(*_area, false);
+    EXPECT_EQ(4u, played.size()) << "stinger still decoding";
+    player.update(1.0f / 60.0f);
+    ASSERT_EQ(5u, played.size());
+    EXPECT_EQ(clips.clips["mus_sting_three"], played[4].clip);
+    EXPECT_EQ(0, clips.synchronousGets);
+}
+
+TEST_F(C04Test, area_music_player_supersedes_and_cancels_pending_async_tracks_cleanly) {
+    SlowAreaAudioClips clips;
+    AsyncAreaMusicServices services(_engine.services(), clips);
+
+    std::vector<std::shared_ptr<AudioClip>> playedClips;
+    auto &mixer = _engine.audioModule().mixer();
+    ON_CALL(mixer, play(_, _, _, _, _, _, _, _))
+        .WillByDefault(Invoke([&playedClips](std::shared_ptr<AudioClip> clip, AudioType, std::optional<int>, float, bool, std::optional<glm::vec3>, std::optional<SoundDistances>, std::optional<float>) {
+            playedClips.push_back(clip);
+            auto source = std::make_shared<AudioSource>(std::move(clip));
+            source->startPaused();
+            return source;
+        }));
+
+    // Superseding a pending background track with battle music cancels the
+    // background track so only the battle track starts.
+    {
+        AreaMusicPlayer player(services.view);
+        player.init(false);
+        clips.asksLeft["mus_area_two"] = 3;
+        clips.asksLeft["mus_bat_three"] = 1;
+        _area->setMusicDayTrack(2, false);
+        _area->setBattleMusicTrack(3);
+        _area->playMusic(true);
+        _area->playBattleMusic(false);
+        _area->playAmbientSound(false);
+
+        player.load(_area);
+        player.start();
+        EXPECT_TRUE(playedClips.empty());
+
+        player.playBattleMusic(*_area, true);
+        EXPECT_EQ("mus_bat_three", player.playingResRef());
+        for (int i = 0; i < 4; ++i) {
+            player.update(1.0f / 60.0f);
+        }
+        ASSERT_EQ(1u, playedClips.size());
+        EXPECT_EQ(clips.clips["mus_bat_three"], playedClips[0]);
+        EXPECT_EQ(0u, clips.clips.count("mus_area_two")) << "superseded track never started";
+    }
+
+    // Stopping sounds and fading dialog ambient before decodes finish cancels
+    // all pending clips so nothing pops in later.
+    {
+        AreaMusicPlayer player(services.view);
+        player.init(false);
+        playedClips.clear();
+        clips.asksLeft["mus_area_two"] = 1;
+        clips.asksLeft["al_en_zero"] = 1;
+        clips.asksLeft["mus_dlg_cancel"] = 1;
+        _area->setAmbientSoundDayTrack(0);
+        _area->playMusic(true);
+        _area->playBattleMusic(false);
+        _area->playAmbientSound(true);
+
+        player.load(_area);
+        player.start();
+        player.playDialogAmbientTrack("mus_dlg_cancel");
+        player.stopSounds();
+        player.fadeDialogAmbientTrack();
+        EXPECT_EQ("", player.playingResRef());
+        for (int i = 0; i < 3; ++i) {
+            player.update(1.0f / 60.0f);
+        }
+        EXPECT_TRUE(playedClips.empty());
+    }
+
+    // While all sounds are paused (clockRuns == false), a ready music clip
+    // waits until the clock resumes.
+    {
+        AreaMusicPlayer player(services.view);
+        player.init(false);
+        clips.asksLeft["mus_area_two"] = 1;
+        _area->playMusic(true);
+        _area->playAmbientSound(false);
+        player.load(_area);
+        player.start();
+        player.update(1.0f / 60.0f, /*clockRuns=*/false);
+        EXPECT_TRUE(playedClips.empty()) << "music stays held while paused";
+        player.update(1.0f / 60.0f, /*clockRuns=*/true);
+        ASSERT_EQ(1u, playedClips.size());
+        EXPECT_EQ(clips.clips["mus_area_two"], playedClips[0]);
+        EXPECT_EQ(0, clips.synchronousGets);
+    }
 }

@@ -60,17 +60,25 @@ public:
     /// is still recorded as the one that answered, so a value decoded
     /// without it stays current until a different source would answer.
     ResourceLookup read(IResources &resources, const ResourceId &id) {
+        return readFrom(resources, resources, id);
+    }
+
+    /// Look id up through reader (e.g. a detached snapshot on a worker thread)
+    /// while recording the lookup against authoritative (the live IResources
+    /// watched by DecodedCache on the main thread). authoritative is never
+    /// dereferenced here.
+    ResourceLookup readFrom(IResources &reader, IResources &authoritative, const ResourceId &id) {
         ResourceLookup lookup;
         try {
-            lookup.resource = resources.find(id);
+            lookup.resource = reader.find(id);
         } catch (const ResourceReadException &e) {
             error(e.what(), LogChannel::Resources);
-            _reads.push_back(Read {&resources, id, e.source()});
+            _reads.push_back(Read {&authoritative, id, e.source()});
             lookup.unreadable = true;
             return lookup;
         }
         auto &resource = lookup.resource;
-        _reads.push_back(Read {&resources, id, resource ? std::make_optional(resource->source) : std::nullopt});
+        _reads.push_back(Read {&authoritative, id, resource ? std::make_optional(resource->source) : std::nullopt});
         if (Logger::instance.isEnabled(LogChannel::Resources, LogSeverity::Debug)) {
             debug("Read " + id.string() + ": " + (resource ? describe(resource->source) : std::string("not found")), LogChannel::Resources);
         }
@@ -83,6 +91,11 @@ public:
     /// decides what an unreadable resource means for it.
     std::optional<Resource> find(IResources &resources, const ResourceId &id) {
         return read(resources, id).resource;
+    }
+
+    /// As readFrom, returning only the resource bytes when readable.
+    std::optional<Resource> findFrom(IResources &reader, IResources &authoritative, const ResourceId &id) {
+        return readFrom(reader, authoritative, id).resource;
     }
 
     /// Record which source would answer id, without reading the resource.

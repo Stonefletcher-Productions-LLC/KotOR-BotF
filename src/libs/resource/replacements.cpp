@@ -22,17 +22,20 @@ namespace reone {
 namespace resource {
 
 void ResourceReplacements::replaceResource(ResourceId id, ByteBuffer data) {
+    std::lock_guard<std::mutex> lock(_mutex);
     _resources[id] = std::make_shared<const ByteBuffer>(std::move(data));
     advanceRevision(id);
 }
 
 void ResourceReplacements::removeResourceReplacement(const ResourceId &id) {
+    std::lock_guard<std::mutex> lock(_mutex);
     if (_resources.erase(id) != 0) {
         advanceRevision(id);
     }
 }
 
 void ResourceReplacements::clearResourceReplacements() {
+    std::lock_guard<std::mutex> lock(_mutex);
     for (const auto &[id, _] : _resources) {
         advanceRevision(id);
     }
@@ -40,17 +43,23 @@ void ResourceReplacements::clearResourceReplacements() {
 }
 
 std::optional<Resource> ResourceReplacements::findResourceReplacement(const ResourceId &id) const {
+    std::lock_guard<std::mutex> lock(_mutex);
     auto it = _resources.find(id);
     if (it == _resources.end()) {
         return std::nullopt;
     }
     ResourceSourceRef source;
     source.form = ResourceSourceForm::Replacement;
-    source.replacementRevision = revision(id);
+    source.replacementRevision = revisionLocked(id);
     return Resource {*it->second, std::move(source)};
 }
 
 uint64_t ResourceReplacements::revision(const ResourceId &id) const {
+    std::lock_guard<std::mutex> lock(_mutex);
+    return revisionLocked(id);
+}
+
+uint64_t ResourceReplacements::revisionLocked(const ResourceId &id) const {
     auto it = _revisions.find(id);
     return it == _revisions.end() ? 0 : it->second;
 }

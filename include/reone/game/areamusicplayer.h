@@ -27,10 +27,13 @@
 
 #include <boost/noncopyable.hpp>
 
+#include "gui/pendingclip.h"
+
 namespace reone {
 
 namespace audio {
 
+class AudioClip;
 class AudioSource;
 
 }
@@ -229,6 +232,8 @@ private:
     std::shared_ptr<const Area> _area;
     /** The track the last conversation started, which outlives it. */
     std::shared_ptr<audio::AudioSource> _dialogAmbient;
+    /** Conversation track decoding off the main thread, if any. */
+    PendingClip _pendingDialogAmbient;
     /** When the conversation's fading track ends. */
     std::optional<uint32_t> _dialogAmbientFadeEnd;
     /** The area has been arrived in, and its music and ambient loop play. */
@@ -256,8 +261,12 @@ private:
     float _countdown {0.0f};
     /** The stinger playing, if any; a new one cuts it. */
     std::shared_ptr<audio::AudioSource> _stinger;
+    /** Stinger decoding off the main thread, if any. */
+    PendingClip _pendingStinger;
     /** The music track playing or fading, if any. */
     std::shared_ptr<audio::AudioSource> _music;
+    /** Music track decoding off the main thread, if any. */
+    PendingClip _pendingMusic;
     /** The sound of the music track last started. */
     std::string _playingResRef;
     /** The last track logged as playing, and as failing, in this area (the log says each once). */
@@ -269,6 +278,10 @@ private:
     std::string _lastStinger;
     /** The ambient loop playing or fading, if any. */
     std::shared_ptr<audio::AudioSource> _ambient;
+    /** Ambient loop decoding off the main thread, if any. */
+    PendingClip _pendingAmbient;
+    /** Thunder strike decoding off the main thread, if any. */
+    PendingClip _pendingThunder;
     /** The clock time the ambient loop's fade ends, while it fades. */
     std::optional<uint32_t> _ambientFadeEnd;
     /** The leader's room's ambient scale (setRoomAmbientScale). */
@@ -304,6 +317,16 @@ private:
      *        track is taken over instead, as the background music does
      */
     bool playTrack(const std::string &resRef, bool takeLoadMusic = false);
+    /** Starts a decoded music clip on the mixer and logs its first play or failure. */
+    bool startMusicSource(const std::string &resRef, std::shared_ptr<audio::AudioClip> clip);
+    /** Starts a decoded ambient loop on the mixer at the current area/room volume. */
+    void startAmbientSource(std::shared_ptr<audio::AudioClip> clip);
+    /** Polls pending background decodes and starts playback once ready. */
+    void pollPendingDialogAmbient();
+    void pollPendingStinger();
+    void pollPendingMusic();
+    void pollPendingAmbient();
+    void pollPendingThunder();
     /** Fades out the music that is playing. */
     void fadeAndStop();
     /** Plays one of the track's stingers at random, once the area has been arrived in. */

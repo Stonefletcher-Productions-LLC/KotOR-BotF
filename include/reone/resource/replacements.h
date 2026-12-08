@@ -17,6 +17,8 @@
 
 #pragma once
 
+#include <mutex>
+
 #include "id.h"
 #include "resource.h"
 
@@ -47,13 +49,18 @@ public:
 
     std::optional<Resource> findResourceReplacement(const ResourceId &id) const override;
     uint64_t revision(const ResourceId &id) const override;
-    uint64_t generation() const override { return _nextRevision; }
+    uint64_t generation() const override {
+        std::lock_guard<std::mutex> lock(_mutex);
+        return _nextRevision;
+    }
 
 private:
+    mutable std::mutex _mutex;
     std::unordered_map<ResourceId, std::shared_ptr<const ByteBuffer>> _resources;
     std::unordered_map<ResourceId, uint64_t> _revisions;
     uint64_t _nextRevision {0};
 
+    uint64_t revisionLocked(const ResourceId &id) const;
     void advanceRevision(const ResourceId &id);
 };
 
