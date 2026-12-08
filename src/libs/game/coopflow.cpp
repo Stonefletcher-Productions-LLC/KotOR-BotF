@@ -139,8 +139,20 @@ CoopEnemyScale coopPairedEnemyScale(int storyMembers, bool guestPresent, float s
     if (!guestPresent || storyMembers <= 0 || !(strength > 0.0f)) {
         return scale;
     }
-    scale.hp += strength * std::min(0.5f, 1.0f / storyMembers);
-    scale.damage += strength * 0.05f;
+    // Keyed on the fielded party, guest included: an extra actor must not shrink
+    // the per-actor share, since each character has fewer swings to spend.
+    const int activeParty = storyMembers + 1; // the guest
+    float hpBonus = 0.25f;
+    float damageBonus = 0.05f;
+    if (activeParty >= 4) {
+        hpBonus = 0.40f;
+        damageBonus = 0.15f;
+    } else if (activeParty == 3) {
+        hpBonus = 0.30f;
+        damageBonus = 0.10f;
+    }
+    scale.hp = 1.0f + strength * hpBonus;
+    scale.damage = 1.0f + strength * damageBonus;
     return scale;
 }
 
