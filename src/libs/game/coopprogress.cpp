@@ -199,15 +199,28 @@ CoopLevelUpChoice coopLevelUpDiff(const CreatureAttributes &before, const Creatu
 }
 
 CommandReject validateCoopLevelUp(Game &game, const Creature &companion, int hostLevel,
-                                  const CoopLevelUpChoice &choice, CreatureAttributes &result) {
+                                  const CoopLevelUpChoice &choice, CreatureAttributes &result, std::string *why) {
+    // Each refusal says which check failed, for the host's log (v0.2.17
+    // playtest: a guest's level-up was refused three times with no clue why).
+    auto refuse = [why](CommandReject reason, const std::string &text) {
+        if (why) {
+            *why = text;
+        }
+        return reason;
+    };
     const auto &before = companion.attributes();
     int level = before.getAggregateLevel();
-    if (!companion.isLevelUpPending() || level + 1 > hostLevel) {
-        return CommandReject::LevelUpUnavailable;
+    if (!companion.isLevelUpPending()) {
+        return refuse(CommandReject::LevelUpUnavailable,
+                      "no level-up pending at level " + std::to_string(level) + " with " + std::to_string(companion.xp()) + " XP");
+    }
+    if (level + 1 > hostLevel) {
+        return refuse(CommandReject::LevelUpUnavailable,
+                      "level " + std::to_string(level + 1) + " would pass the cap of " + std::to_string(hostLevel));
     }
     auto &services = game.services().game;
     if (choice.clazz < 0 || choice.clazz > static_cast<int>(ClassType::SithAssassin)) {
-        return CommandReject::LevelUpInvalid;
+        return refuse(CommandReject::LevelUpInvalid, "class " + std::to_string(choice.clazz) + " is not a class");
     }
     auto classType = static_cast<ClassType>(choice.clazz);
     // The level goes into the class the level-up screen offers: the
@@ -220,20 +233,23 @@ CommandReject validateCoopLevelUp(Game &game, const Creature &companion, int hos
     }
     if (newClass && known) {
         // Going back to an earlier slot is not something the screen offers.
-        return CommandReject::LevelUpInvalid;
+        return refuse(CommandReject::LevelUpInvalid,
+                      "class " + std::to_string(choice.clazz) + " is an earlier class, not the newest (class " +
+                          std::to_string(static_cast<int>(before.getEffectiveClass())) + ")");
     }
     if (newClass) {
+        const std::string named = "new class " + std::to_string(choice.clazz);
         switch (prestige::checkNewClass(game.prestigeFactsFor(companion, true), classType)) {
         case prestige::NewClassVerdict::Allowed:
             break;
         case prestige::NewClassVerdict::Locked:
-            return CommandReject::ClassLocked;
+            return refuse(CommandReject::ClassLocked, named + " is locked");
         case prestige::NewClassVerdict::Alignment:
-            return CommandReject::ClassAlignment;
+            return refuse(CommandReject::ClassAlignment, named + " needs another alignment");
         case prestige::NewClassVerdict::SlotsFull:
-            return CommandReject::ClassSlotsFull;
+            return refuse(CommandReject::ClassSlotsFull, named + ": no class slot left");
         default:
-            return CommandReject::LevelUpInvalid;
+            return refuse(CommandReject::LevelUpInvalid, named + " cannot be taken");
         }
     }
     std::shared_ptr<CreatureClass> clazz;
@@ -243,7 +259,7 @@ CommandReject validateCoopLevelUp(Game &game, const Creature &companion, int hos
         clazz.reset();
     }
     if (!clazz) {
-        return CommandReject::LevelUpInvalid;
+        return refuse(CommandReject::LevelUpInvalid, "class " + std::to_string(choice.clazz) + " has no rules here");
     }
     result = before;
     if (newClass) {
@@ -251,7 +267,7 @@ CommandReject validateCoopLevelUp(Game &game, const Creature &companion, int hos
                          ? result.addPrestigeClass(clazz.get())
                          : result.addMultiClass(clazz.get());
         if (!added) {
-            return CommandReject::ClassSlotsFull;
+            return refuse(CommandReject::ClassSlotsFull, "new class " + std::to_string(choice.clazz) + " could not be added");
         }
         if (prestige::isPrestigeClass(classType) && prestige::grantsGreyFeat(companion.goodEvil())) {
             if (auto *merge = game.services().resource.k2Merge) {
@@ -266,7 +282,8 @@ CommandReject validateCoopLevelUp(Game &game, const Creature &companion, int hos
     // Abilities: one point on every fourth level, never otherwise.
     if (choice.ability >= 0) {
         if (newLevel % 4 != 0) {
-            return CommandReject::LevelUpInvalid;
+            return refuse(CommandReject::LevelUpInvalid, "ability " + std::to_string(choice.ability) + " raised at level " +
+                                                             std::to_string(newLevel) + ", which gives no ability point");
         }
         auto ability = static_cast<Ability>(choice.ability);
         result.setAbilityScore(ability, result.getAbilityScore(ability) + 1);
@@ -280,8 +297,15 @@ CommandReject validateCoopLevelUp(Game &game, const Creature &companion, int hos
         int cost = (classSkill ? 1 : 2) * ranks;
         int cap = classSkill ? newLevel + 3 : (newLevel + 3) / 2;
         int rank = result.getSkillRank(type) + ranks;
-        if (cost > points || rank > cap) {
-            return CommandReject::LevelUpInvalid;
+        const std::string kind = classSkill ? " (class skill)" : " (cross-class)";
+        if (cost > points) {
+            return refuse(CommandReject::LevelUpInvalid, "skill " + std::to_string(skill) + " +" + std::to_string(ranks) +
+                                                             " costs " + std::to_string(cost) + kind + " with " +
+                                                             std::to_string(points) + " point(s) left");
+        }
+        if (rank > cap) {
+            return refuse(CommandReject::LevelUpInvalid, "skill " + std::to_string(skill) + " rank " + std::to_string(rank) +
+                                                             " passes its cap of " + std::to_string(cap) + kind);
         }
         points -= cost;
         result.setSkillRank(type, rank);
@@ -300,25 +324,47 @@ CommandReject validateCoopLevelUp(Game &game, const Creature &companion, int hos
         }
     }
     if (static_cast<int>(picks.size()) > featChoices) {
-        return CommandReject::LevelUpInvalid;
+        return refuse(CommandReject::LevelUpInvalid, std::to_string(picks.size()) + " feat(s) chosen, the level gives " +
+                                                         std::to_string(featChoices));
     }
+    // A feat is judged for the character as it is with the level it gains
+    // (FeatChoice::attributes), as the level-up feats screen judges it
+    // (CharacterGeneration::levelledAttributes): a feat whose minimum
+    // character level is the new level is open at that level. Judged at the
+    // old level, Improved Two-Weapon Fighting (feat 9, minimum level 4) was
+    // refused to a guest's level-3 Soldier reaching level 4 (v0.2.17).
+    CreatureAttributes levelled(result.withComingLevel());
     for (int feat : picks) {
         auto type = static_cast<FeatType>(feat);
-        if (result.hasFeat(type) || !isLevelUpFeatCandidate(services.feats, type, result, *clazz)) {
-            return CommandReject::LevelUpInvalid;
+        if (result.hasFeat(type)) {
+            return refuse(CommandReject::LevelUpInvalid, "feat " + std::to_string(feat) + " is already held");
+        }
+        if (!isLevelUpFeatCandidate(services.feats, type, levelled, *clazz)) {
+            return refuse(CommandReject::LevelUpInvalid,
+                          "feat " + std::to_string(feat) + " is not a candidate at level " +
+                              std::to_string(levelled.getAggregateLevel()) + " (class " +
+                              std::to_string(static_cast<int>(classType)) + " level " +
+                              std::to_string(levelled.getClassLevel(classType)) + ")");
         }
         result.addFeat(type);
+        levelled.addFeat(type);
     }
     // Powers: as many as the class gains at its new level.
     int powerGain = std::max(0, clazz->getPowerGain(result.getClassLevel(classType) + 1));
     if (static_cast<int>(choice.powers.size()) > powerGain) {
-        return CommandReject::LevelUpInvalid;
+        return refuse(CommandReject::LevelUpInvalid, std::to_string(choice.powers.size()) +
+                                                         " power(s) chosen, the level gives " + std::to_string(powerGain));
     }
     std::set<SpellType> chosen;
     for (int power : choice.powers) {
         auto type = static_cast<SpellType>(power);
-        if (result.hasSpell(type) || chosen.count(type) || !services.spells.isLevelUpCandidate(type, result, *clazz, chosen)) {
-            return CommandReject::LevelUpInvalid;
+        // Spells::isLevelUpCandidate counts the coming level itself, so it
+        // takes the attributes before it.
+        if (result.hasSpell(type) || chosen.count(type)) {
+            return refuse(CommandReject::LevelUpInvalid, "power " + std::to_string(power) + " is already known or chosen");
+        }
+        if (!services.spells.isLevelUpCandidate(type, result, *clazz, chosen)) {
+            return refuse(CommandReject::LevelUpInvalid, "power " + std::to_string(power) + " is not a candidate");
         }
         chosen.insert(type);
     }

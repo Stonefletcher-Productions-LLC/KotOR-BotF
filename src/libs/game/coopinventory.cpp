@@ -122,15 +122,25 @@ CommandReject CoopSession::hostCompanionCommand(HostClient &client, const Comman
     }
     // Level-up (design item 5): within the host's level.
     CoopLevelUpChoice choice;
+    // A refusal says which check failed, in the host's log and, as a notice,
+    // in the client's (v0.2.17 playtest: "level_up_invalid" three times, and
+    // nothing said why).
+    auto refuseLevelUp = [&](CommandReject reason, const std::string &why) {
+        warn("Co-op: " + client.name + "'s level-up of " + actor->tag() + " refused (" + commandRejectName(reason) +
+             "): " + why + " (" + command.item + ")");
+        hostNotice(client, NoticeKind::Info, "Level-up refused: " + why);
+        return reason;
+    };
     if (!decodeCoopLevelUp(command.item, choice)) {
-        return CommandReject::LevelUpInvalid;
+        return refuseLevelUp(CommandReject::LevelUpInvalid, "the choices could not be read");
     }
     auto protagonist = party.actualPlayer();
     int hostLevel = guest ? kCoopGuestLevelCap : protagonist ? protagonist->attributes().getAggregateLevel() : 0;
     CreatureAttributes result;
-    auto reason = validateCoopLevelUp(_game, *actor, hostLevel, choice, result);
+    std::string why;
+    auto reason = validateCoopLevelUp(_game, *actor, hostLevel, choice, result, &why);
     if (reason != CommandReject::None) {
-        return reason;
+        return refuseLevelUp(reason, why);
     }
     int before = actor->attributes().getAggregateLevel();
     applyCoopLevelUp(_game, *actor, result);

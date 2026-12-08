@@ -50,10 +50,14 @@ CoopLevelUpChoice coopLevelUpDiff(const CreatureAttributes &before, const Creatu
  * (a companion never out-levels the host). The class is the one the level
  * goes into, the ability point comes only every fourth level, skill ranks
  * are paid from the class's points within the rank caps, and every feat and
- * power is a level-up candidate by the game's own rules, in order.
+ * power is a level-up candidate by the game's own rules, in order. Feats are
+ * judged with the new level counted, as the level-up feats screen judges
+ * them. The creature is the one the client levels: a companion, or a guest's
+ * own character. On a refusal, \p why (when given) says which check failed.
  */
 net::CommandReject validateCoopLevelUp(Game &game, const Creature &companion, int hostLevel,
-                                       const CoopLevelUpChoice &choice, CreatureAttributes &result);
+                                       const CoopLevelUpChoice &choice, CreatureAttributes &result,
+                                       std::string *why = nullptr);
 
 /** Host: apply a validated level, as the level-up screen's finish does. */
 void applyCoopLevelUp(Game &game, Creature &companion, const CreatureAttributes &result);
