@@ -82,15 +82,25 @@ EntityState CoopReplication::captureCorpse(const Object &object, const std::stri
     s.hp = 0;
     // It lies as the host's body does: a guest that never saw it die is
     // given the dead pose of the body's clip, not the death (Creature::setReplicaDead).
+    // The clip goes at the body's time and flags too. The dead pose is the
+    // last frame of a clip played once and held; sent at time 0 with no
+    // flags, the guest showed the clip's first frame, and the host's resend
+    // of a time that never moved put it back there every quarter second:
+    // corpse after corpse stood hunched over (playtest v0.2.17, 2026-12-07,
+    // Taris), those the guest had watched die too, once the host's body
+    // became a kept corpse.
     s.anim.clear();
-    if (body) {
-        if (const auto *channel = replicatedChannel(*body)) {
-            s.anim = channel->anim->name().substr(0, kMaxStringBytes);
-        }
-    }
     s.animTime = 0.0f;
     s.animFlags = 0;
     s.animSpeed = 1.0f;
+    if (body) {
+        if (const auto *channel = replicatedChannel(*body)) {
+            s.anim = channel->anim->name().substr(0, kMaxStringBytes);
+            s.animTime = std::isfinite(channel->time) ? std::clamp(channel->time, 0.0f, 3600.0f) : 0.0f;
+            s.animFlags = static_cast<uint16_t>(channel->properties.flags & 0xffff);
+            s.animSpeed = std::isfinite(channel->properties.speed) ? std::clamp(channel->properties.speed, 0.0f, 100.0f) : 1.0f;
+        }
+    }
     // A body is no longer anybody to pick, fight or follow.
     s.flags = kFlagVisible;
     s.attackTarget = 0;
