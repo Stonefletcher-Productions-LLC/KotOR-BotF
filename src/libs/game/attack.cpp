@@ -3331,10 +3331,17 @@ AttackApproachStep approachAttackTarget(Creature &attacker, Object &target, floa
     // attacker short of a door's stand-off point is as good as too near.
     const bool nearer = distance2 < desired * desired - kAttackStandOffAllowance;
     const bool shortOfStandOff = doorStandOff && standOffDistance2 > desired * desired;
+    // Co-op fork: a guest's own character fights for the party from outside
+    // its table (a puppet, CoopSession::hostSpawnGuest), so it attacks from
+    // nearer as a party member does. Held to the rule for creatures outside
+    // the party, it walked back to the desired distance from every foe that
+    // came nearer, round after round, while the host's character stood and
+    // fought (playtest 2026-12-07, Taris).
+    const bool fightsForParty = attacker.isPartyMember() || attacker.isCoopPartyCharacter();
     const bool tooClose = nearer || shortOfStandOff;
     // The target must be in the attacker's own area.
     const bool sameArea = target.sharesSpatialArea(attacker);
-    if (sameArea && withinReach && (!nearer || attacker.isPartyMember()) && sight && !shortOfStandOff) {
+    if (sameArea && withinReach && (!nearer || fightsForParty) && sight && !shortOfStandOff) {
         attacker.setMovementType(Creature::MovementType::None);
         attacker.clearPath();
         approach.reached = true;

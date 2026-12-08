@@ -1544,3 +1544,72 @@ TEST(C10Avoidance, the_way_in_from_inside_the_hexagon_is_the_nearest_corner_seen
     }
     EXPECT_EQ(nearest, closestAvoidanceHexCorner(hex, leader));
 }
+
+// --- Attack range: a co-op player's character ---------------------------------
+
+namespace {
+
+// A foe that has come nearer to the attacker than its desired attack distance
+// (1.6 m here: the harness creatures have no hit radius), well within reach.
+std::shared_ptr<Creature> spawnFoeTooNear(MovementHarness &harness, const Creature &attacker) {
+    auto foe = harness.spawn(attacker.position() + glm::vec3(1.0f, 0.0f, 0.0f));
+    foe->setFaction(Faction::Hostile1);
+    foe->setMaxHitPoints(40);
+    foe->setCurrentHitPoints(40);
+    return foe;
+}
+
+// One update of a fresh attack on the foe, as each round's new attack makes.
+AttackApproachStep approachOnce(MovementHarness &harness, Creature &attacker, const std::shared_ptr<Creature> &foe) {
+    auto attack = harness.game->newAction<AttackObjectAction>(foe);
+    AttackApproach approach;
+    return approachAttackTarget(attacker, *foe, kTick, approach, *harness.game, *attack, false);
+}
+
+} // namespace
+
+// The rule this section is about: a creature outside the party does not attack
+// from nearer than its desired distance, it walks back to it first; a party
+// member attacks from where it stands.
+TEST(C10AttackRange, a_creature_outside_the_party_backs_off_from_a_foe_too_near) {
+    MovementHarness harness;
+    auto outsider = harness.spawn(glm::vec3(9.0f, 0.0f, 0.0f));
+    auto foe = spawnFoeTooNear(harness, *outsider);
+    ASSERT_LT(outsider->getDistanceTo(*foe), outsider->desiredAttackRange(*foe) - 0.3f);
+    ASSERT_LT(outsider->getDistanceTo(*foe), outsider->maxAttackRange(*foe));
+    EXPECT_EQ(AttackApproachStep::Approaching, approachOnce(harness, *outsider, foe));
+}
+
+TEST(C10AttackRange, a_party_member_attacks_a_foe_too_near_from_where_it_stands) {
+    MovementHarness harness;
+    harness.pc->setPosition(glm::vec3(9.0f, 0.0f, 0.0f));
+    auto foe = spawnFoeTooNear(harness, *harness.pc);
+    EXPECT_EQ(AttackApproachStep::Reached, approachOnce(harness, *harness.pc, foe));
+}
+
+// A co-op guest's own character is not in the host's party table (a puppet
+// marked as a co-op party character, CoopSession::hostSpawnGuest), and fights
+// as a party member does. Before, it was held to the rule for creatures
+// outside the party: each round's attack found any foe that had come nearer
+// than the desired distance "too near" and walked the character back to that
+// distance instead of swinging ("your character is frequently out of range
+// and moves around for the perfect distance", playtest 2026-12-07, Taris).
+TEST(C10AttackRange, a_coop_players_character_attacks_a_foe_too_near_from_where_it_stands) {
+    MovementHarness harness;
+    auto guest = harness.spawn(glm::vec3(9.0f, 0.0f, 0.0f));
+    guest->setFaction(Faction::Player);
+    guest->setPuppet(true);
+    guest->setCoopPartyCharacter(true);
+    ASSERT_FALSE(harness.game->party().isMember(*guest));
+    auto foe = spawnFoeTooNear(harness, *guest);
+    ASSERT_LT(guest->getDistanceTo(*foe), guest->desiredAttackRange(*foe) - 0.3f);
+
+    // Round after round, with the foe edging about inside the desired distance.
+    const glm::vec3 stood = guest->position();
+    for (int round = 0; round < 6; ++round) {
+        foe->setPosition(guest->position() + glm::vec3(1.0f + 0.05f * static_cast<float>(round % 3), 0.0f, 0.0f));
+        EXPECT_EQ(AttackApproachStep::Reached, approachOnce(harness, *guest, foe)) << "round " << round;
+        EXPECT_EQ(Creature::MovementType::None, guest->movementType()) << "round " << round;
+    }
+    EXPECT_EQ(stood, guest->position()) << "it stood its ground";
+}
