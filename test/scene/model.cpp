@@ -2346,7 +2346,9 @@ struct DeferredCatchupFixture {
             std::make_shared<Animation>("oneshot", 0.4f, 0.0f, "head_root", headShotRoot, std::vector<Animation::Event>())};
         auto headModel = std::make_shared<Model>("head", 0, headRoot, headAnims, "", 1.0f);
         headModel->init();
-        head = scene->newModel(headModel, ModelUsage::Creature);
+        // Use Equipment usage so propagated clips resolve the attachment's own
+        // animation set by name rather than reusing the parent's Animation.
+        head = scene->newModel(headModel, ModelUsage::Equipment);
         head->setAnimationEventListener(headEvents);
         body->attach("headhook", *head);
     }
