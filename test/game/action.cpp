@@ -20,7 +20,10 @@
 
 #include <cstdint>
 #include <limits>
+#include <memory>
+#include <new>
 #include <set>
+#include <sstream>
 
 #include "../fixtures/engine.h"
 #include "../fixtures/game.h"
@@ -49,6 +52,7 @@
 #include "reone/resource/gff.h"
 #include "reone/resource/types.h"
 #include "reone/script/executioncontext.h"
+#include "reone/system/logger.h"
 #include "reone/system/randomutil.h"
 
 // Attack animation selection stays internal to the action implementation. The
@@ -887,6 +891,96 @@ TEST(PhysicalAttackResolution, critical_threat_requires_confirmation) {
     EXPECT_EQ(
         AttackResultType::HitSuccessful,
         rollUnarmedAttack(*attacker, *target, 20, 9));
+}
+
+namespace {
+
+// Reads the combat channel's info lines for as long as it lives, then puts the
+// test run's shared logger back as TestEngine leaves it.
+class CombatLogCapture {
+public:
+    CombatLogCapture() {
+        resetLogger();
+        auto stream = std::make_unique<std::ostringstream>();
+        _log = stream.get();
+        Logger::instance.init(LogSeverity::Info, {LogChannel::Combat}, std::move(stream));
+    }
+
+    ~CombatLogCapture() {
+        _log = nullptr;
+        resetLogger();
+        Logger::instance.init(LogSeverity::None, {}, std::nullopt);
+    }
+
+    /** The lines written since the last call. */
+    std::string take() {
+        Logger::instance.flush();
+        std::string text = _log->str();
+        _log->str("");
+        return text;
+    }
+
+private:
+    std::ostringstream *_log {nullptr};
+
+    static void resetLogger() {
+        Logger::instance.~Logger();
+        new (&Logger::instance) Logger();
+    }
+};
+
+size_t countOf(const std::string &text, const std::string &part) {
+    size_t count = 0;
+    for (auto at = text.find(part); at != std::string::npos; at = text.find(part, at + 1)) {
+        ++count;
+    }
+    return count;
+}
+
+} // namespace
+
+TEST(PhysicalAttackResolution, each_attack_roll_writes_one_log_line) {
+    TestEngine engine;
+    engine.init();
+    ON_CALL(engine.resourceModule().twoDas(), get("racialtypes"))
+        .WillByDefault(Return(std::shared_ptr<resource::TwoDA>(resource::TwoDA::Builder()
+                                                                   .columns({"stradjust", "dexadjust", "conadjust", "intadjust", "wisadjust", "chaadjust"})
+                                                                   .row({"0", "0", "0", "0", "0", "0"})
+                                                                   .build())));
+    engine.initCombatTables();
+    StubConsole console;
+    Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
+    auto attacker = game.newCreature();
+    auto target = game.newCreature();
+    attacker->attributes().setAbilityScore(Ability::Strength, 10);
+    target->attributes().setAbilityScore(Ability::Dexterity, 10);
+    target->setObjectSeen(attacker, true);
+    const std::string who = "Attack: " + attacker->name() + "[" + attacker->tag() + "#" + std::to_string(attacker->id()) +
+                            "] -> " + target->name() + "[" + target->tag() + "#" + std::to_string(target->id()) +
+                            "] melee: ";
+    CombatLogCapture log;
+
+    // A miss names the roll, the bonus, the total, the defense and no damage.
+    ASSERT_EQ(AttackResultType::Miss, rollUnarmedAttack(*attacker, *target, 9));
+    std::string lines = log.take();
+    EXPECT_EQ(1u, countOf(lines, "Attack: ")) << lines;
+    EXPECT_THAT(lines, HasSubstr(who + "d20=9 +0 = 9 vs def 10: miss\n"));
+
+    // A hit adds the damage dealt.
+    ASSERT_EQ(AttackResultType::HitSuccessful, rollUnarmedAttack(*attacker, *target, 10));
+    lines = log.take();
+    EXPECT_EQ(1u, countOf(lines, "Attack: ")) << lines;
+    EXPECT_THAT(lines, HasSubstr(who + "d20=10 +0 = 10 vs def 10: hit, dmg "));
+
+    // Natural 1 and natural 20 read as automatic.
+    ASSERT_EQ(AttackResultType::Miss, rollUnarmedAttack(*attacker, *target, 1));
+    lines = log.take();
+    EXPECT_THAT(lines, HasSubstr(who + "d20=1 +0 = 1 vs def 10: auto-miss\n"));
+
+    ASSERT_EQ(AttackResultType::HitSuccessful, rollUnarmedAttack(*attacker, *target, 20, 9));
+    lines = log.take();
+    EXPECT_EQ(1u, countOf(lines, "Attack: ")) << lines;
+    EXPECT_THAT(lines, HasSubstr(who + "d20=20 +0 = 20 vs def 10: auto-hit, dmg "));
 }
 
 namespace {
