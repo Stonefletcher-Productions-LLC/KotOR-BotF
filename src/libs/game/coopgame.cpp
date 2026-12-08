@@ -650,6 +650,27 @@ bool Game::quickReconnectCoop(std::string &error) {
     return true;
 }
 
+void Game::processCoopSessionRequest() {
+    const auto request = _coopSessionRequest;
+    _coopSessionRequest = CoopSessionRequest::None;
+    switch (request) {
+    case CoopSessionRequest::Leave:
+        endCoopSession();
+        break;
+    case CoopSessionRequest::QuickReconnect: {
+        std::string error;
+        if (!quickReconnectCoop(error) && _mainMenu && _screen == Screen::MainMenu) {
+            // The reason, with the join box, on the main menu's Co-op screen
+            // (quickReconnectCoop keeps it as the preparation error).
+            _mainMenu->openCoop();
+        }
+        break;
+    }
+    case CoopSessionRequest::None:
+        break;
+    }
+}
+
 bool Game::coopQuickReconnecting() const {
     if (!_coopQuickReconnect) {
         return false;

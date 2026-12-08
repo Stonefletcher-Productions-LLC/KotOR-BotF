@@ -66,10 +66,12 @@ void OptionsMenu::onGUILoaded() {
             _controls.BTN_QUIT->setOnClick([this]() {
                 _game.showConfirmPopup(
                     _services.resource.strings.getText(kExitGameQuestionStrRef),
-                    [this]() {
-                        _game.endCoopSession();
-                        if (_game.currentScreen() != Game::Screen::MainMenu) {
-                            _game.requestEndGame();
+                    [&game = _game]() {
+                        // A guest's leave opens the main menu, which destroys
+                        // this screen: nothing of it is used after.
+                        game.endCoopSession();
+                        if (game.currentScreen() != Game::Screen::MainMenu) {
+                            game.requestEndGame();
                         }
                     });
             });
