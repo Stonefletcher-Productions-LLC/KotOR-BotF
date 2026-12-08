@@ -9326,30 +9326,34 @@ TEST(HarnessMoveTo, queues_pathfinder_movement_on_the_leader_and_walks_there) {
     EXPECT_TRUE(fixture.leader->actions().front()->isCompleted());
 }
 
-TEST(HarnessMoveTo, dialogue_blocks_new_move_orders_without_clearing_the_actor_queue) {
+// A diagnostic order is not player steering: the co-op gate scripts walk the
+// party while a bark or a held conversation is up, so moveto still queues then.
+TEST(HarnessMoveTo, a_harness_move_order_still_queues_while_dialogue_is_under_way) {
     HarnessCommandFixture fixture;
     fixture.console.execute("moveto", {"4", "3"});
     ASSERT_EQ(1u, fixture.leader->actions().size());
     const auto original = fixture.leader->actions().front();
 
     fixture.game.setDialogUnderWay(true);
-    EXPECT_THROW(fixture.console.execute("moveto", {"1", "2", "0"}), std::runtime_error);
-    EXPECT_THROW(fixture.console.execute("movetoobject", {"harness_leader"}), std::runtime_error);
-    ASSERT_EQ(1u, fixture.leader->actions().size());
-    EXPECT_EQ(original, fixture.leader->actions().front());
-
-    fixture.game.setDialogUnderWay(false);
     EXPECT_NO_THROW(fixture.console.execute("moveto", {"1", "2", "0"}));
     ASSERT_EQ(1u, fixture.leader->actions().size());
     EXPECT_NE(original, fixture.leader->actions().front());
+    EXPECT_FALSE(fixture.leader->actions().front()->isUserAction());
+
+    const auto queued = fixture.leader->actions().front();
+    EXPECT_NO_THROW(fixture.console.execute("movetoobject", {"harness_leader"}));
+    ASSERT_EQ(1u, fixture.leader->actions().size());
+    EXPECT_NE(queued, fixture.leader->actions().front());
+    EXPECT_FALSE(fixture.leader->actions().front()->isUserAction());
 }
 
 TEST(HarnessMoveTo, a_queued_player_walk_stops_when_full_screen_dialogue_opens) {
     HarnessCommandFixture fixture;
     TestGameModule::setCurrentScreen(fixture.game, static_cast<int>(Game::Screen::InGame));
-    fixture.console.execute("moveto", {"4", "3"});
-    ASSERT_EQ(1u, fixture.leader->actions().size());
-    const auto move = fixture.leader->actions().front();
+    auto move = fixture.game.newAction<MoveToLocationAction>(
+        std::make_shared<Location>(glm::vec3(4.0f, 3.0f, 0.0f), 0.0f), true);
+    move->setUserAction(true);
+    fixture.leader->addAction(move);
     ASSERT_TRUE(move->isUserAction());
 
     fixture.frame();
