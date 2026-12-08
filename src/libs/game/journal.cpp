@@ -227,6 +227,28 @@ void Journal::restoreEntry(std::string plotId, int state, uint32_t date, uint32_
     _quests.push_back({std::move(plotId), state, date, time});
 }
 
+bool Journal::replaceQuests(std::vector<Quest> quests) {
+    bool changed = quests.size() != _quests.size();
+    for (size_t i = 0; i < quests.size(); ++i) {
+        Quest &quest = quests[i];
+        const Quest *known = findQuest(quest.plotId);
+        if (known && known->state == quest.state) {
+            quest.unread = known->unread;
+        } else {
+            quest.unread = true;
+        }
+        if (!changed) {
+            const Quest &here = _quests[i];
+            changed = here.plotId != quest.plotId || here.state != quest.state || here.date != quest.date ||
+                      here.time != quest.time;
+        }
+    }
+    if (changed) {
+        _quests = std::move(quests);
+    }
+    return changed;
+}
+
 int Journal::getEntryState(const std::string &plotId) const {
     for (const auto &quest : _quests) {
         if (boost::iequals(quest.plotId, plotId)) {

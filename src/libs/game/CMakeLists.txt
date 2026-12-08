@@ -660,6 +660,7 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/coopfree.cpp
     ${GAME_SOURCE_DIR}/coopscene.cpp
     ${GAME_SOURCE_DIR}/coopmap.cpp
+    ${GAME_SOURCE_DIR}/coopjournal.cpp
     ${GAME_SOURCE_DIR}/coopjoinqueue.cpp
     ${GAME_SOURCE_DIR}/cooplogshare.cpp
     ${GAME_SOURCE_DIR}/cooplogsession.cpp

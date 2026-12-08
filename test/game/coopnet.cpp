@@ -3942,6 +3942,24 @@ public:
         session.clientApplyReputation();
     }
 
+    static void receiveJournal(CoopSession &session, net::JournalState journal) {
+        session._hostJournal = std::move(journal);
+        session.clientApplyJournal();
+    }
+
+    /** The client's periodic check, after a load reset its journal. */
+    static void applyJournal(CoopSession &session) {
+        session.clientApplyJournal();
+    }
+
+    static void receiveMessageLines(CoopSession &session, const net::MessageLines &lines) {
+        session.clientHandleMessageLines(lines);
+    }
+
+    static void restoreMessageLines(CoopSession &session) {
+        session.clientRestoreMessageLines();
+    }
+
     static void openHostContainer(CoopSession &session, uint32_t clientId,
                                   const std::shared_ptr<Object> &container, uint32_t actor) {
         session.hostOpenContainer(clientId, container, actor);
@@ -5232,6 +5250,86 @@ TEST_F(CoopClientSessionTest, a_table_that_is_not_symmetric_is_applied_once) {
     TestCoopSession::receiveReputation(*_session, table);
     EXPECT_EQ(1u, _session->reputationTablesApplied());
     EXPECT_EQ(50, local.values[1][0]);
+}
+
+TEST_F(CoopClientSessionTest, the_host_s_journal_is_the_guest_s_and_survives_a_load) {
+    net::JournalState journal;
+    net::JournalQuest cure;
+    cure.plotId = "tar_rakghoul_cure";
+    cure.state = 10;
+    cure.date = 3;
+    cure.time = 1200;
+    net::JournalQuest soldiers;
+    soldiers.plotId = "tar_republic_soldiers";
+    soldiers.state = 20;
+    journal.quests = {cure, soldiers};
+    TestCoopSession::receiveJournal(*_session, journal);
+
+    const auto &quests = _game->journal().quests();
+    ASSERT_EQ(2u, quests.size()) << "the guest's Quests screen lists the host's quests";
+    EXPECT_EQ("tar_rakghoul_cure", quests[0].plotId);
+    EXPECT_EQ(10, quests[0].state);
+    EXPECT_EQ(3u, quests[0].date);
+    EXPECT_EQ(1200u, quests[0].time);
+    EXPECT_EQ(20, _game->journal().getEntryState("tar_republic_soldiers"));
+    EXPECT_TRUE(quests[0].unread) << "a quest new to the guest is unread";
+    EXPECT_EQ(1u, _session->journalsApplied());
+
+    // Read on the guest, then the same journal again: nothing changes.
+    _game->journal().markRead("tar_rakghoul_cure");
+    TestCoopSession::receiveJournal(*_session, journal);
+    EXPECT_EQ(1u, _session->journalsApplied());
+    EXPECT_FALSE(_game->journal().quests()[0].unread);
+
+    // A module load on the guest resets its journal: the host's goes back.
+    _game->journal().reset();
+    TestCoopSession::applyJournal(*_session);
+    EXPECT_EQ(2u, _game->journal().quests().size());
+    EXPECT_EQ(10, _game->journal().getEntryState("tar_rakghoul_cure"));
+}
+
+TEST_F(CoopClientSessionTest, the_host_s_message_lines_fill_the_guest_s_lists) {
+    _game->messageLog().addDialog("Old", "a line from before the join");
+    net::MessageLines whole;
+    whole.reset = true;
+    net::MessageLine said;
+    said.dialog = true;
+    said.speaker = "Zelka Forn";
+    said.text = "The cure is with the Sith.";
+    net::MessageLine hit;
+    hit.type = MessageLog::kFeedbackMessageType;
+    hit.style = static_cast<uint8_t>(MessageLog::Style::Combat);
+    hit.text = "Sith Soldier attacks Trask: hit";
+    whole.lines = {said, hit};
+    TestCoopSession::receiveMessageLines(*_session, whole);
+
+    const auto &log = _game->messageLog();
+    ASSERT_EQ(1u, log.dialogEntries().size()) << "the host's log replaces what the guest had";
+    EXPECT_EQ("Zelka Forn", log.dialogEntries()[0].speaker);
+    EXPECT_EQ("The cure is with the Sith.", log.dialogEntries()[0].text);
+    ASSERT_EQ(1u, log.entries().size());
+    EXPECT_EQ("Sith Soldier attacks Trask: hit", log.entries()[0].text);
+    EXPECT_EQ(MessageLog::Style::Combat, log.entries()[0].style);
+    EXPECT_TRUE((log.entries()[0].type & MessageLog::kFeedbackMessageType) != 0);
+
+    net::MessageLines more;
+    net::MessageLine next;
+    next.dialog = true;
+    next.speaker = "Trask Ulgo";
+    next.text = "Let's go.";
+    more.lines = {next};
+    TestCoopSession::receiveMessageLines(*_session, more);
+    ASSERT_EQ(2u, log.dialogEntries().size());
+    EXPECT_EQ("Let's go.", log.dialogEntries()[1].text);
+    EXPECT_EQ(3u, _session->messageLinesApplied());
+
+    // The guest's game reset (a load): the host's lines go back.
+    _game->messageLog().clear();
+    TestCoopSession::restoreMessageLines(*_session);
+    EXPECT_EQ(2u, log.dialogEntries().size());
+    EXPECT_EQ(1u, log.entries().size());
+    TestCoopSession::restoreMessageLines(*_session);
+    EXPECT_EQ(2u, log.dialogEntries().size()) << "put back once";
 }
 
 TEST_F(CoopSessionTest, a_host_that_asks_holds_a_new_player_until_accepted) {
@@ -13225,6 +13323,93 @@ TEST_F(CoopSessionTest, the_reputation_table_goes_to_each_client_when_it_changes
     tables = _client.take<net::ReputationTable>(net::MessageType::ReputationTable);
     ASSERT_EQ(1u, tables.size());
     EXPECT_EQ(5, tables[0].values[2][0]);
+}
+
+// Playtest 2026-12-07 (v0.2.17, Taris): "guest cant see quests". Quests are
+// the host's (AddJournalQuestEntry runs only there) and nothing sent them, so
+// the guest's journal stayed empty.
+TEST_F(CoopSessionTest, the_host_s_journal_goes_to_each_client_when_it_changes) {
+    _game->journal().addEntry("tar_rakghoul_cure", 10);
+    _client.send(hello());
+    exchange();
+    _client.inbox.clear();
+    tick();
+    auto journals = _client.take<net::JournalState>(net::MessageType::JournalState);
+    ASSERT_EQ(1u, journals.size()) << "the guest gets the host's journal when it joins";
+    ASSERT_EQ(1u, journals[0].quests.size());
+    EXPECT_EQ("tar_rakghoul_cure", journals[0].quests[0].plotId);
+    EXPECT_EQ(10, journals[0].quests[0].state);
+
+    // Unchanged: nothing more.
+    _client.inbox.clear();
+    for (int i = 0; i < 12; ++i) {
+        tick();
+    }
+    EXPECT_TRUE(_client.take<net::JournalState>(net::MessageType::JournalState).empty());
+
+    // A quest moves on and another arrives: the journal follows within a check period.
+    _game->journal().addEntry("tar_rakghoul_cure", 20);
+    _game->journal().addEntry("tar_republic_soldiers", 10);
+    _client.inbox.clear();
+    for (int i = 0; i < 12; ++i) {
+        tick();
+    }
+    journals = _client.take<net::JournalState>(net::MessageType::JournalState);
+    ASSERT_EQ(1u, journals.size());
+    ASSERT_EQ(2u, journals[0].quests.size());
+    EXPECT_EQ(20, journals[0].quests[0].state);
+    EXPECT_EQ("tar_republic_soldiers", journals[0].quests[1].plotId);
+}
+
+// Playtest 2026-12-07: "guest cant see messages / dialogue". The lines of a
+// conversation and the feedback lines are logged on the host, which runs the
+// conversation and the combat; nothing sent them.
+TEST_F(CoopSessionTest, the_host_s_message_log_goes_to_each_client_whole_then_line_by_line) {
+    _game->messageLog().addDialog("Zelka Forn", "The cure is with the Sith.");
+    _game->messageLog().add(MessageLog::kFeedbackMessageType, MessageLog::Style::Combat, "Sith Soldier attacks Trask: hit");
+    _client.send(hello());
+    exchange();
+    _client.inbox.clear();
+    tick();
+    auto messages = _client.take<net::MessageLines>(net::MessageType::MessageLines);
+    ASSERT_EQ(1u, messages.size()) << "the guest gets the host's log when it joins";
+    EXPECT_TRUE(messages[0].reset);
+    bool dialog = false;
+    bool combat = false;
+    for (const auto &line : messages[0].lines) {
+        dialog = dialog || (line.dialog && line.speaker == "Zelka Forn" && line.text == "The cure is with the Sith.");
+        combat = combat || (!line.dialog && line.text == "Sith Soldier attacks Trask: hit" &&
+                            line.style == static_cast<uint8_t>(MessageLog::Style::Combat));
+    }
+    EXPECT_TRUE(dialog);
+    EXPECT_TRUE(combat);
+
+    // Nothing new: nothing more.
+    _client.inbox.clear();
+    tick();
+    EXPECT_TRUE(_client.take<net::MessageLines>(net::MessageType::MessageLines).empty());
+
+    // A new line goes alone.
+    _game->messageLog().addDialog("Trask Ulgo", "Let's go.");
+    _client.inbox.clear();
+    tick();
+    messages = _client.take<net::MessageLines>(net::MessageType::MessageLines);
+    ASSERT_EQ(1u, messages.size());
+    EXPECT_FALSE(messages[0].reset);
+    ASSERT_EQ(1u, messages[0].lines.size());
+    EXPECT_TRUE(messages[0].lines[0].dialog);
+    EXPECT_EQ("Let's go.", messages[0].lines[0].text);
+
+    // The host's log emptied (a load): the whole log again.
+    _game->messageLog().clear();
+    _game->messageLog().addDialog("Carth Onasi", "Back on Taris.");
+    _client.inbox.clear();
+    tick();
+    messages = _client.take<net::MessageLines>(net::MessageType::MessageLines);
+    ASSERT_EQ(1u, messages.size());
+    EXPECT_TRUE(messages[0].reset);
+    ASSERT_EQ(1u, messages[0].lines.size());
+    EXPECT_EQ("Back on Taris.", messages[0].lines[0].text);
 }
 
 // Guest scenes (docs/guest_scenes.md)

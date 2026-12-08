@@ -666,6 +666,8 @@ bool isHostMessage(MessageType type) {
     case MessageType::MapState:
     case MessageType::PartnerChoice:
     case MessageType::JoinStatus:
+    case MessageType::JournalState:
+    case MessageType::MessageLines:
         return true;
     default:
         return false;
@@ -686,7 +688,9 @@ std::optional<MessageType> peekType(const std::vector<uint8_t> &bytes) {
                    value == static_cast<uint8_t>(MessageType::PartnerPick);
     bool logs = value == static_cast<uint8_t>(MessageType::LogChunk);
     bool lobby = value == static_cast<uint8_t>(MessageType::JoinStatus);
-    if (!completeness && !chat && !factions && !control && !partner && !logs && !lobby &&
+    bool hostLogs = value == static_cast<uint8_t>(MessageType::JournalState) ||
+                    value == static_cast<uint8_t>(MessageType::MessageLines);
+    if (!completeness && !chat && !factions && !control && !partner && !logs && !lobby && !hostLogs &&
         (value < static_cast<uint8_t>(MessageType::Hello) || value > static_cast<uint8_t>(MessageType::Events))) {
         return std::nullopt;
     }
@@ -767,6 +771,10 @@ const char *messageTypeName(MessageType type) {
         return "log_chunk";
     case MessageType::JoinStatus:
         return "join_status";
+    case MessageType::JournalState:
+        return "journal_state";
+    case MessageType::MessageLines:
+        return "message_lines";
     }
     return "unknown";
 }
@@ -3104,6 +3112,110 @@ bool decode(const std::vector<uint8_t> &bytes, MapState &out) {
             return false;
         }
         out.notes.push_back(std::move(tag));
+    }
+    return finish(r);
+}
+
+// The host's logs: its quest journal and its message log
+
+std::vector<uint8_t> encode(const JournalState &m) {
+    auto w = begin(MessageType::JournalState);
+    size_t count = std::min(m.quests.size(), kMaxJournalQuests);
+    w.u16(static_cast<uint16_t>(count));
+    for (size_t i = 0; i < count; ++i) {
+        const auto &quest = m.quests[i];
+        w.str(quest.plotId.size() > kMaxPlotIdBytes ? quest.plotId.substr(0, kMaxPlotIdBytes) : quest.plotId);
+        w.i32(quest.state);
+        w.u32(quest.date);
+        w.u32(quest.time);
+    }
+    return w.take();
+}
+
+bool decode(const std::vector<uint8_t> &bytes, JournalState &out) {
+    ByteReader r(bytes, kMaxPlotIdBytes);
+    if (!expect(r, MessageType::JournalState)) {
+        return false;
+    }
+    out = JournalState();
+    size_t count = r.u16();
+    if (!r.ok() || count > kMaxJournalQuests) {
+        return false;
+    }
+    out.quests.reserve(count);
+    for (size_t i = 0; i < count; ++i) {
+        JournalQuest quest;
+        quest.plotId = r.str();
+        quest.state = r.i32();
+        quest.date = r.u32();
+        quest.time = r.u32();
+        if (!r.ok() || quest.plotId.empty() || !validText(quest.plotId)) {
+            return false;
+        }
+        out.quests.push_back(std::move(quest));
+    }
+    return finish(r);
+}
+
+// A logged line may break over lines (a conversation entry's text often
+// does): tabs and line breaks pass, other control bytes do not.
+static bool validLogText(const std::string &text) {
+    for (char c : text) {
+        auto byte = static_cast<unsigned char>(c);
+        if (byte < 0x20 && c != '\n' && c != '\r' && c != '\t') {
+            return false;
+        }
+    }
+    return true;
+}
+
+static std::string clipLogText(const std::string &text) {
+    return text.size() > kMaxMessageLineBytes ? text.substr(0, kMaxMessageLineBytes) : text;
+}
+
+std::vector<uint8_t> encode(const MessageLines &m) {
+    auto w = begin(MessageType::MessageLines);
+    w.boolean(m.reset);
+    // The newest lines when there are too many: the oldest would be dropped
+    // from the client's lists first anyway.
+    size_t count = std::min(m.lines.size(), kMaxMessageLines);
+    w.u16(static_cast<uint16_t>(count));
+    for (size_t i = m.lines.size() - count; i < m.lines.size(); ++i) {
+        const auto &line = m.lines[i];
+        w.boolean(line.dialog);
+        w.u32(line.type);
+        w.u8(std::min<uint8_t>(line.style, 1));
+        w.u8(std::min<uint8_t>(line.buffer, 1));
+        w.str(clipLogText(line.speaker));
+        w.str(clipLogText(line.text));
+    }
+    return w.take();
+}
+
+bool decode(const std::vector<uint8_t> &bytes, MessageLines &out) {
+    ByteReader r(bytes, kMaxMessageLineBytes);
+    if (!expect(r, MessageType::MessageLines)) {
+        return false;
+    }
+    out = MessageLines();
+    out.reset = r.boolean();
+    size_t count = r.u16();
+    if (!r.ok() || count > kMaxMessageLines) {
+        return false;
+    }
+    out.lines.reserve(count);
+    for (size_t i = 0; i < count; ++i) {
+        MessageLine line;
+        line.dialog = r.boolean();
+        line.type = r.u32();
+        line.style = r.u8();
+        line.buffer = r.u8();
+        line.speaker = r.str();
+        line.text = r.str();
+        if (!r.ok() || line.style > 1 || line.buffer > 1 || !validLogText(line.speaker) || !validLogText(line.text)) {
+            return false;
+        }
+        out.lines.push_back(std::move(line));
     }
     return finish(r);
 }

@@ -49,6 +49,7 @@ void MessageLog::add(uint32_t type, Style style, std::string text, Buffer buffer
         }
     }
     _entries.push_back({type, style, std::move(text), buffer});
+    ++_entriesWritten;
 }
 
 void MessageLog::addDialog(std::string speaker, std::string text) {
@@ -60,6 +61,7 @@ void MessageLog::addDialog(std::string speaker, std::string text) {
         _dialogEntries.pop_front();
     }
     _dialogEntries.push_back({std::move(speaker), std::move(text)});
+    ++_dialogEntriesWritten;
 }
 
 } // namespace game

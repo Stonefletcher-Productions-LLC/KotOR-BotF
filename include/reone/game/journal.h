@@ -100,6 +100,16 @@ public:
     /** Set quest state verbatim, e.g. when restoring from a savegame. */
     void restoreEntry(std::string plotId, int state, uint32_t date, uint32_t time);
 
+    /**
+     * Make the quest list the given one (a co-op host's journal, in its
+     * order). A quest that is new here or at another entry is unread; one
+     * that is unchanged keeps whether it was read. The listener is not
+     * invoked: the host's own notices travel apart.
+     *
+     * @return true if the quest list changed
+     */
+    bool replaceQuests(std::vector<Quest> quests);
+
     /** The player has read the quest with the given plot ID in the journal. */
     void markRead(const std::string &plotId);
 

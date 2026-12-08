@@ -2843,6 +2843,8 @@ void CoopSession::afterTick(bool moreTicksFollow) {
     hostSendSheets();
     hostSendReputation();
     hostSendMap();
+    hostSendJournal();
+    hostSendMessageLines();
     hostRefreshReturn();
     hostLogSendQueues();
     hostPruneFallenLingers();
@@ -3780,6 +3782,23 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
         }
         break;
     }
+    case MessageType::JournalState: {
+        JournalState journal;
+        ok = decode(data, journal);
+        if (ok) {
+            _hostJournal = std::move(journal);
+            clientApplyJournal();
+        }
+        break;
+    }
+    case MessageType::MessageLines: {
+        MessageLines lines;
+        ok = decode(data, lines);
+        if (ok) {
+            clientHandleMessageLines(lines);
+        }
+        break;
+    }
     case MessageType::PartnerChoice: {
         PartnerChoice choice;
         ok = pairedMode() && decode(data, choice);
@@ -4152,6 +4171,10 @@ void CoopSession::clientTick(float dt) {
     clientRepeatAck();
     if (_clientTicks % 15 == 0) {
         clientApplyMap();
+        // A load on this client resets its journal and empties its message
+        // lists; the host's go back.
+        clientApplyJournal();
+        clientRestoreMessageLines();
     }
     // Interpolation runs from where each object stood at the start of this
     // tick to where this tick's state puts it.
@@ -6415,6 +6438,9 @@ json::object CoopSession::statusJson() const {
         root["loaded"] = _moduleLoaded;
         root["appliedTick"] = _appliedTick;
         root["reputationTables"] = _reputationTablesApplied;
+        root["journals"] = _journalsApplied;
+        root["journalQuests"] = _game.journal().quests().size();
+        root["messageLines"] = _messageLinesApplied;
         root["queued"] = _buffer.size();
         root["playTick"] = _playTick;
         // The playback clock (coopplayback.h). delayTicks and jitter keep
