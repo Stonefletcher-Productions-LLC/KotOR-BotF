@@ -131,33 +131,45 @@ public:
     }
 
     /**
-     * A co-op session without focus still draws; at a lower rate only while
-     * nobody can see its window (minimised, hidden, or wholly covered).
+     * Whether the main loop paces a co-op session that has lost focus.
      *
-     * A window in plain sight keeps the display's rate. It was held to 30
-     * frames a second whenever another window had the keyboard: a guest
-     * watched beside the host's window, a chat or a browser ran at half rate
-     * for as long as that lasted, 27% of the 2026-12-06 playtest.
+     * A session others depend on keeps running without focus, but it does
+     * not spin. It was left at the display's rate, and a borderless window
+     * still reports itself visible while another window has the keyboard: the
+     * game ran at 144 to 165 frames a second in the background, its swaps
+     * stalling in DWM and the foreground losing the CPU. A window in plain
+     * sight now draws at 60 frames a second, one out of sight (minimised,
+     * hidden, or wholly covered) at 30; see unfocusedFrameMicros().
+     *
+     * A headless run is paced by its own wall clock (engine.cpp), never here.
+     */
+    static bool throttlesUnfocused(bool focused, bool serving) {
+        return !focused && serving;
+    }
+
+    /** The frame period of a paced session whose window is in plain sight: 60 frames a second. */
+    static constexpr int64_t kBackgroundFrameMicros = 1000000 / 60;
+
+    /** The frame period of a paced session whose window is out of sight: 30 frames a second. */
+    static constexpr int64_t kUnfocusedFrameMicros = 1000000 / 30;
+
+    /** The steady frame period of a paced session: 60 a second in plain sight, 30 out of it. */
+    static int64_t unfocusedFrameMicros(bool visible) {
+        return visible ? kBackgroundFrameMicros : kUnfocusedFrameMicros;
+    }
+
+    /**
+     * When the next paced frame starts (microseconds): one period of `visible`
+     * after the last one started, or at once if that time has passed. The
+     * frames keep a steady beat, where a fixed sleep on top of each frame,
+     * rounded up to the system timer's 15.6 ms, gave an uneven 20 to 30 a
+     * second (issue #164). A late frame is not made up for.
      *
      * `visible` defaults to false: the question as it was asked before the
      * window's visibility was known.
      */
-    static bool throttlesUnfocused(bool focused, bool serving, bool visible = false) {
-        return !focused && serving && !visible;
-    }
-
-    /** The steady frame period of a throttled session: 30 frames a second. */
-    static constexpr int64_t kUnfocusedFrameMicros = 1000000 / 30;
-
-    /**
-     * When the next throttled frame starts (microseconds): one period after
-     * the last one started, or at once if that time has passed. The frames
-     * keep a steady beat, where a fixed sleep on top of each frame, rounded
-     * up to the system timer's 15.6 ms, gave an uneven 20 to 30 a second
-     * (issue #164). A late frame is not made up for.
-     */
-    static int64_t nextUnfocusedFrame(int64_t lastFrameStart, int64_t now) {
-        const int64_t due = lastFrameStart + kUnfocusedFrameMicros;
+    static int64_t nextUnfocusedFrame(int64_t lastFrameStart, int64_t now, bool visible = false) {
+        const int64_t due = lastFrameStart + unfocusedFrameMicros(visible);
         return due > now ? due : now;
     }
 

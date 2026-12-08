@@ -56,7 +56,7 @@ enum class Phase {
     CoopNet,  // the network poll and every message it handled (a module load a message starts included)
     CoopTick, // a client's tick: the host's state applied, gaits, prediction
     CoopBind, // a client giving a host object its local copy: a spawn and its first state; inclusive in CoopNet or CoopTick
-    Pace,     // a deliberate wait: the frame rate of a co-op session whose window is out of sight
+    Pace,     // a deliberate wait: the frame rate of an unfocused co-op session
     Record,   // the co-op recorder's once-a-second line
     Count
 };
@@ -220,7 +220,7 @@ struct Breakdown {
     MeanMax coopBind;  // a client binding or spawning the local copy of a host object
     MeanMax animation; // model animation and skeletons
     MeanMax resource;  // synchronous resource loads, wherever they ran
-    MeanMax pace;      // the deliberate wait of a session whose window is out of sight
+    MeanMax pace;      // the deliberate wait of an unfocused session
     int unfocusedFrames {0}; // frames run without window focus
     int textureUploads {0};  // textures given pixels
 };

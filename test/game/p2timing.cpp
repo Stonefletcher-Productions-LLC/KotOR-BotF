@@ -298,6 +298,7 @@ TEST(P2Timing, a_hitch_names_the_co_op_work_that_filled_the_frame) {
     EXPECT_NE(std::string::npos, json.find("\"coop:tick\":1")) << json;
     EXPECT_NE(std::string::npos, json.find("\"sim:animation\":1")) << json;
     EXPECT_NE(std::string::npos, json.find("\"pace\":1")) << json;
+    EXPECT_NE(std::string::npos, json.find("\"swap\":1")) << json << "the swap is named, not the render it ran in";
     EXPECT_EQ(std::string::npos, json.find("\"unaccounted\"")) << json;
     EXPECT_NE(std::string::npos, json.find("\"textureUploads\":3")) << json;
     EXPECT_NE(std::string::npos, json.find("\"unfocused\":true")) << json;
@@ -313,6 +314,35 @@ TEST(P2Timing, a_hitch_names_the_co_op_work_that_filled_the_frame) {
     EXPECT_FLOAT_EQ(55.0f, breakdown.pace.maxMs);
     EXPECT_EQ(1, breakdown.unfocusedFrames);
     EXPECT_EQ(3, breakdown.textureUploads);
+    frameperf::reset();
+}
+
+// The swap is timed inside the render scope (engine.cpp), so Render's
+// inclusive time always exceeds Swap's. Comparing them as logged made "swap"
+// impossible to name: nearly every "render" hitch of the 2026-12-06 playtest
+// was a swap. classify() takes the swap out of render first, the way the
+// breakdown and the JSON already do.
+TEST(P2Timing, a_swap_dominated_frame_is_classified_as_swap) {
+    frameperf::reset();
+    auto frame = [](uint64_t n, float ms, std::initializer_list<std::pair<frameperf::Phase, float>> phases) {
+        frameperf::beginFrame(n);
+        for (const auto &[phase, time] : phases) {
+            frameperf::addPhaseTime(phase, time);
+        }
+        // A frame's length is measured, so make it take at least ms.
+        auto until = std::chrono::steady_clock::now() + std::chrono::microseconds(static_cast<int>(ms * 1000));
+        while (std::chrono::steady_clock::now() < until) {
+        }
+        frameperf::endFrame();
+    };
+    // Render's 58 ms include the 55 ms swap.
+    frame(1, 60.0f, {{frameperf::Phase::Render, 58.0f}, {frameperf::Phase::Swap, 55.0f}});
+    frame(2, 1.0f, {}); // finalizes frame 1
+
+    std::string json = frameperf::json(true);
+    EXPECT_NE(std::string::npos, json.find("\"hitchTypes\":{\"swap\":1}")) << json;
+    EXPECT_NE(std::string::npos, json.find("\"type\":\"swap\"")) << json;
+    EXPECT_EQ(std::string::npos, json.find("\"type\":\"render\"")) << json;
     frameperf::reset();
 }
 

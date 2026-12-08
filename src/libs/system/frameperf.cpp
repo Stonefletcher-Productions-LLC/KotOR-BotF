@@ -183,14 +183,23 @@ std::string classify(const FrameRecord &record) {
     }
     Phase outer[] = {Phase::Input, Phase::Sim, Phase::Present, Phase::Render, Phase::Swap, Phase::Audio, Phase::Pace, Phase::Record};
     Phase worst = Phase::Input;
+    float worstTime = at(Phase::Input);
     float accounted = 0.0f;
     for (Phase phase : outer) {
-        accounted += at(phase);
-        if (at(phase) > at(worst)) {
+        float time = at(phase);
+        if (phase == Phase::Render) {
+            // The swap is timed inside the render scope (engine.cpp), so it is
+            // included in Render's time; taken out, or Render would always beat
+            // Swap and a swap hitch could never be named.
+            time = std::max(0.0f, time - at(Phase::Swap));
+        }
+        accounted += time;
+        if (time > worstTime) {
             worst = phase;
+            worstTime = time;
         }
     }
-    if (record.milliseconds - accounted > at(worst)) {
+    if (record.milliseconds - accounted > worstTime) {
         // Co-op work also runs outside every outer phase (the network poll):
         // a frame it filled is its own kind, named by its largest part.
         if (at(Phase::Coop) >= 0.5f * record.milliseconds) {
