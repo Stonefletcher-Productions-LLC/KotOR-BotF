@@ -7,7 +7,7 @@
   "acceptedRevision": null,
   "acceptedManifest": null,
   "evidenceUpdatedAt": "2026-12-07T19:21:31.900Z",
-  "summary": "Paired co-op passed a scoped Taris hideout playtest on two Windows PCs. Two two-PC playtests of earlier builds drove the guest fixes in v0.2.11 and v0.2.12 (#163 to #175), and v0.2.14 fixed what the latest two-PC playtest found. The v0.2.17 Windows pre-alpha installer is public: one window to set up, launch or join, a lobby in the Co-op menu, one party inventory and credit pool in Host Co-op, Regroup and quick reconnect for guests, guest movement smoothing, and internet joins over DNS, UPnP and an in-game port forwarding guide. Bonds of the Force is now two-player only; Host Three-Player is retired (#245). A clean install, an upgrade from an earlier build and two-PC play on the v0.2.17 build have not been recorded yet. Full campaign and mod validation, cross-household internet play, and final release acceptance remain open.",
+  "summary": "Paired co-op passed a scoped Taris hideout playtest on two Windows PCs. The two-PC playtests of earlier builds drove the guest fixes in v0.2.11 and v0.2.12 (#163 to #175). The v0.2.18 Windows pre-alpha installer is public: guests now see the host's grenades, one-shot animations, quest journal and message log, and their own hurt feedback; a creature no longer slides over ground a step cannot stand on; and saving, area music and module transitions stay off the frame. Bonds of the Force is two-player only; Host Three-Player is retired (#245). A clean install, an upgrade from an earlier build and two-PC play on the v0.2.18 build have not been recorded yet. Full campaign and mod validation, cross-household internet play, and final release acceptance remain open.",
   "gates": [
     {
       "id": "tutorial",
@@ -85,10 +85,16 @@
         39,
         71
       ],
-      "detail": "The v0.2.17 Windows pre-alpha installer bundles the Release runtime built from 214deac4e, whose Windows build and tests passed (Actions run 47890025279). A fresh download of the published ZIP matched its SHA-256 sidecar and the hash in the release notes. The earlier v0.2.0 installer verified all 21,398 recorded game resources. A clean install, an upgrade from an earlier build, and two-PC gameplay on the v0.2.17 build remain open."
+      "detail": "The v0.2.18 Windows pre-alpha installer bundles the Release runtime built from 582fe80a8, whose Windows build, tests and packaged launch smoke passed (Actions run 48019546699). A fresh download of the published ZIP matched its SHA-256 sidecar and the hash in the release notes. The earlier v0.2.0 installer verified all 21,398 recorded game resources. A clean install, an upgrade from an earlier build, and two-PC gameplay on the v0.2.18 build remain open."
     }
   ],
   "receipts": [
+    {
+      "title": "Public Windows v0.2.18 pre-alpha installer",
+      "issue": 71,
+      "state": "test-pending",
+      "detail": "Windows Release CI at 582fe80a8 (Actions run 48019546699) passed the build, tests and packaged launch smoke, and the installer was published as installer-v0.2.18 with a SHA-256 file (def502fd11f2e24c4970662dbf94310b56e5dc176521589ab7705d6a568cc9b9) that matches its release notes. The bundle carries engine.exe 071214cbe3b473b0862eb4f90205b0905699a825593775fc761e60ff1170a9f9 from engine.zip 343aa521831bca187cbec0feab4ccf213b00ef54e32b6d7390226406374a1a54. v0.2.18 moved the co-op protocol from 28 to 30, so v0.2.18 and v0.2.17 cannot connect to each other. A clean install, an upgrade from an earlier build, and a two-PC session on this build remain open."
+    },
     {
       "title": "Public Windows v0.2.17 pre-alpha installer",
       "issue": 71,
