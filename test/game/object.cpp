@@ -2000,6 +2000,46 @@ TEST(Creature, a_replica_takes_the_hosts_new_speed_for_the_clip_it_already_plays
     EXPECT_NEAR(pickedUp.animTime + 0.3f, replicaNode->baseAnimationChannel()->get().time, 1e-3f);
 }
 
+// Playtest v0.2.17 (2026-12-07, Taris): on the guest, corpse after corpse
+// stood hunched over in the corridors, those it had watched die too. Once the
+// host's dead creature became a kept corpse (its destruction, three seconds
+// on), its state carried the body's clip at time 0 with no flags: the guest
+// played the dead clip's first frame, not the last one the host's body holds,
+// and the host's resend of a time that never moved put it back there.
+TEST(Creature, a_kept_corpse_s_state_holds_the_last_frame_of_the_host_s_body_clip) {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
+    DialogAnimScene scene(engine);
+    auto hostModel = makeModel("n_thug_host", {makeAnimation("dead"), makeAnimation("pause1")});
+    auto guestModel = makeModel("n_thug_guest", {makeAnimation("dead"), makeAnimation("pause1")});
+    auto host = scene.newCreature(game, engine, 1, "thug", hostModel);
+    auto replica = scene.newCreature(game, engine, 2, "thug", guestModel);
+    auto body = modelNodeOf(host);
+    auto replicaNode = modelNodeOf(replica);
+
+    // The host's corpse: the dead clip played once, its last frame held.
+    const auto held = scene::AnimationProperties::fromFlags(scene::AnimationFlags::propagate);
+    body->playAnimation("dead", nullptr, held);
+    body->update(2.0f);
+    ASSERT_FLOAT_EQ(1.0f, body->baseAnimationChannel()->get().time);
+
+    const net::EntityState corpse = CoopReplication::captureCorpse(*host, "k", body.get());
+    EXPECT_EQ("dead", corpse.anim);
+    EXPECT_FLOAT_EQ(1.0f, corpse.animTime) << "the frame the host's body shows, the last";
+    EXPECT_EQ(static_cast<uint16_t>(held.flags), corpse.animFlags) << "played once and held, as on the host";
+
+    // A guest that watched it die holds the same frame.
+    replicaNode->playAnimation("dead", nullptr, held);
+    replicaNode->update(2.0f);
+    CoopReplication::apply(game, *replica, corpse, net::kFieldAnim | net::kFieldVitals);
+    ASSERT_TRUE(replicaNode->baseAnimationChannel());
+    EXPECT_EQ("dead", replicaNode->baseAnimationChannel()->get().anim->name());
+    EXPECT_FLOAT_EQ(1.0f, replicaNode->baseAnimationChannel()->get().time) << "lying, not the clip's first frame";
+    replicaNode->update(0.5f);
+    EXPECT_FLOAT_EQ(1.0f, replicaNode->baseAnimationChannel()->get().time);
+}
+
 namespace {
 
 net::EntityState hostClip(const std::string &anim, float speed, float time) {
@@ -9647,4 +9687,46 @@ TEST(Room, a_room_without_a_model_shows_no_part) {
     Room room("M02ae_03a", glm::vec3(0.0f), nullptr, nullptr);
     EXPECT_FALSE(room.hasAnimationRoot());
     EXPECT_FALSE(room.staticPartShown());
+}
+
+// Playtest v0.2.17 (2026-12-07, Taris): after a change of armour the guest saw
+// the old body stand where it had been while the name tags ("User", "alex")
+// and the selection ring moved on over empty floor. A new appearance row from
+// the host built the replica a new scene node (loadAppearance), which nothing
+// added to the area's scene graph: the graph drew the old one, stranded, and
+// the tags, ring, clips and moves followed the new one, drawn nowhere.
+TEST(Creature, a_replica_takes_the_host_s_new_appearance_on_the_scene_node_the_area_draws) {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
+    auto &graph = testSceneGraph(engine);
+    TwoDA::Builder appearances;
+    appearances.columns({"modeltype", "race"});
+    appearances.row({"S", "body_before"});
+    appearances.row({"S", "body_after"});
+    std::shared_ptr<TwoDA> table(appearances.build());
+    EXPECT_CALL(engine.resourceModule().twoDas(), get(_)).Times(AnyNumber());
+    ON_CALL(engine.resourceModule().twoDas(), get("appearance")).WillByDefault(Return(table));
+    auto before = makeModel("body_before", {makeAnimation("cpause1")});
+    auto after = makeModel("body_after", {makeAnimation("cpause1")});
+    EXPECT_CALL(engine.resourceModule().models(), get(_)).Times(AnyNumber());
+    ON_CALL(engine.resourceModule().models(), get("body_before")).WillByDefault(Return(before));
+    ON_CALL(engine.resourceModule().models(), get("body_after")).WillByDefault(Return(after));
+    EXPECT_CALL(static_cast<MockPortraits &>(engine.services().game.portraits), getTextureByAppearance(_))
+        .Times(AnyNumber());
+
+    auto replica = game.newObject<TestCreature>("host_player", game, engine.services());
+    replica->setAppearance(0);
+    replica->setSceneNode(graph.newModel(before, scene::ModelUsage::Creature));
+    const auto drawn = replica->sceneNode();
+    ASSERT_TRUE(drawn);
+
+    net::EntityState state;
+    state.type = static_cast<uint8_t>(ObjectType::Creature);
+    state.appearance = 1;
+    CoopReplication::apply(game, *replica, state, net::kFieldIdentity);
+
+    EXPECT_EQ(1, replica->appearance());
+    EXPECT_EQ(drawn, replica->sceneNode()) << "the node the area's scene graph holds, not a new one it never draws";
+    EXPECT_EQ("body_after", modelNodeOf(replica)->model().name()) << "rebuilt in place, with the new appearance's body";
 }

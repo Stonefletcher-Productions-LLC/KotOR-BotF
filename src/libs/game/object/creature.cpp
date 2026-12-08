@@ -15208,8 +15208,27 @@ void Creature::setReplicaBodyLook(int bodyVariation, int textureVariation) {
     }
 }
 
+void Creature::setReplicaAppearance(int appearance) {
+    if (_appearance == appearance) {
+        return;
+    }
+    _appearance = appearance;
+    if (!_sceneNode) {
+        loadAppearance();
+        return;
+    }
+    // In place, as applyDisguiseAppearance does. loadAppearance builds a new
+    // scene node: the area's scene graph kept drawing the old one where it
+    // last stood, and the new one, which the name tag, the selection ring and
+    // every later clip and move followed, was drawn nowhere (playtest v0.2.17,
+    // 2026-12-07, Taris: after a change of armour the guest saw a stranded
+    // body, and "User" and "alex" over empty floor).
+    loadAppearanceProperties();
+    updateModel();
+}
+
 void Creature::presentBladeContact() {
-    auto model = std::dynamic_pointer_cast<scene::ModelSceneNode>(_sceneNode);
+    auto model =std::dynamic_pointer_cast<scene::ModelSceneNode>(_sceneNode);
     if (!model) {
         return;
     }
