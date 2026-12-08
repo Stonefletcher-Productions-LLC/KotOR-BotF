@@ -22,6 +22,7 @@
 #include "reone/game/coopreplication.h"
 #include "reone/game/coopsession.h"
 #include "reone/game/game.h"
+#include "reone/game/gui/chargen.h"
 #include "reone/game/location.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
@@ -844,6 +845,16 @@ std::shared_ptr<Object> CoopSession::clientSpawnStandIn(Replica &replica) {
         standIn->setFaction(Faction::Player);
         standIn->setPuppet(true);
         standIn->setCoopPartyCharacter(true);
+        if (boost::starts_with(s.tag, "coop_guest_")) {
+            // A guest's own character, which the host sends as a stand-in, is
+            // of the race every new character is: the host sets it at each
+            // spawn, and so does the shell built without a template
+            // (clientBind). Left at Unknown here, this client refused it
+            // every human-only item: the HUD's medpac slot stayed empty, and
+            // the gear it wore was taken off it when it was read back from a
+            // record (v0.2.17 playtest 2026-12-07).
+            standIn->setRacialType(kNewCharacterRace);
+        }
     } catch (const std::exception &e) {
         warn(std::string("Co-op: cannot build the stand-in: ") + e.what());
         return nullptr;

@@ -1470,7 +1470,6 @@ private:
     bool _moduleLoaded {false};
     std::map<std::string, uint32_t> _localKeys; // load key -> local id
     std::map<uint32_t, std::string> _localKeyById;
-    std::map<uint32_t, uint32_t> _carried; // host id -> local party creature from the previous module
     friend class TestCoopSession; // test/game/coopnet.cpp: drives the client side without a host
 
     NetIdMap _ids;
