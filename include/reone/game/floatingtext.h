@@ -87,12 +87,21 @@ public:
      * @param position where the text itself is drawn
      * @param color the colour of the text itself
      * @param alpha the opacity of the text and of its edge
+     * @param edge the edge's thickness in screen pixels: at 1, four diagonal
+     *        copies; thicker, eight copies (the diagonals and the sides)
      */
     static void drawWithEdge(
         const std::function<void(const glm::vec3 &position, const glm::vec4 &color)> &draw,
         const glm::vec2 &position,
         const glm::vec3 &color,
-        float alpha);
+        float alpha,
+        float edge = 1.0f);
+
+    /**
+     * The opacity of text with \p remaining of its \p duration seconds left:
+     * solid for the first part of its time, then fading out to nothing.
+     */
+    static float fadeAlpha(float remaining, float duration);
 
 private:
     enum class Style {
