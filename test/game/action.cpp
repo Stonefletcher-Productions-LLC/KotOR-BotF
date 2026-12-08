@@ -964,8 +964,7 @@ TEST(PhysicalAttackResolution, each_attack_roll_writes_one_log_line) {
     ASSERT_EQ(AttackResultType::Miss, rollUnarmedAttack(*attacker, *target, 9));
     std::string lines = log.take();
     EXPECT_EQ(1u, countOf(lines, "Attack: ")) << lines;
-    EXPECT_THAT(lines, HasSubstr(who + "d20=9 +0 = 9 vs def 10: miss
-"));
+    EXPECT_THAT(lines, HasSubstr(who + "d20=9 +0 = 9 vs def 10: miss\n"));
 
     // A hit adds the damage dealt.
     ASSERT_EQ(AttackResultType::HitSuccessful, rollUnarmedAttack(*attacker, *target, 10));
@@ -976,8 +975,7 @@ TEST(PhysicalAttackResolution, each_attack_roll_writes_one_log_line) {
     // Natural 1 and natural 20 read as automatic.
     ASSERT_EQ(AttackResultType::Miss, rollUnarmedAttack(*attacker, *target, 1));
     lines = log.take();
-    EXPECT_THAT(lines, HasSubstr(who + "d20=1 +0 = 1 vs def 10: auto-miss
-"));
+    EXPECT_THAT(lines, HasSubstr(who + "d20=1 +0 = 1 vs def 10: auto-miss\n"));
 
     ASSERT_EQ(AttackResultType::HitSuccessful, rollUnarmedAttack(*attacker, *target, 20, 9));
     lines = log.take();
