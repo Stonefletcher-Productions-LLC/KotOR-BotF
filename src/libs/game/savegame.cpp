@@ -447,93 +447,88 @@ struct Game::AsyncSaveState {
     std::mutex mutex;
     std::condition_variable finishedCv;
     bool finished {false};
-};
 
-namespace {
-
-Game::AsyncSaveState::Outcome runSavePublishJob(
-    Game::AsyncSaveState::Job &job) noexcept {
-    Game::AsyncSaveState::Outcome outcome;
-    const auto workerStart = std::chrono::steady_clock::now();
-    try {
+    static Outcome runPublishJob(Job &job) noexcept {
+        Outcome outcome;
+        const auto workerStart = std::chrono::steady_clock::now();
         try {
-            const auto prepStart = std::chrono::steady_clock::now();
-            job.package.target = resolveSaveTarget(job.gamePath, job.request);
-            job.package.loosePassthrough = readLooseSavePassthrough(job.sourceSlot);
-            if (job.isCoopHost) {
-                if (!job.coopPartyPreferences.empty()) {
-                    job.package.loosePassthrough[CoopSession::kPartyPreferencesFile] =
-                        ByteBuffer(job.coopPartyPreferences.begin(),
-                                   job.coopPartyPreferences.end());
-                } else {
-                    job.package.loosePassthrough.erase(CoopSession::kPartyPreferencesFile);
+            try {
+                const auto prepStart = std::chrono::steady_clock::now();
+                job.package.target = resolveSaveTarget(job.gamePath, job.request);
+                job.package.loosePassthrough = readLooseSavePassthrough(job.sourceSlot);
+                if (job.isCoopHost) {
+                    if (!job.coopPartyPreferences.empty()) {
+                        job.package.loosePassthrough[CoopSession::kPartyPreferencesFile] =
+                            ByteBuffer(job.coopPartyPreferences.begin(),
+                                       job.coopPartyPreferences.end());
+                    } else {
+                        job.package.loosePassthrough.erase(CoopSession::kPartyPreferencesFile);
+                    }
+                    if (job.coopLootLedger) {
+                        job.package.loosePassthrough[CoopLootLedger::kSaveFileName] =
+                            ByteBuffer(job.coopLootLedger->begin(),
+                                       job.coopLootLedger->end());
+                    } else {
+                        job.package.loosePassthrough.erase(CoopLootLedger::kSaveFileName);
+                    }
                 }
-                if (job.coopLootLedger) {
-                    job.package.loosePassthrough[CoopLootLedger::kSaveFileName] =
-                        ByteBuffer(job.coopLootLedger->begin(),
-                                   job.coopLootLedger->end());
-                } else {
-                    job.package.loosePassthrough.erase(CoopLootLedger::kSaveFileName);
-                }
+                std::filesystem::create_directories(
+                    job.package.target.directory.parent_path());
+                outcome.prepareTargetMs = elapsedMillis(prepStart);
+            } catch (const std::exception &e) {
+                outcome.preparationFailed = true;
+                outcome.preparationError = e.what();
+                outcome.workerMs = elapsedMillis(workerStart);
+                return outcome;
             }
-            std::filesystem::create_directories(
-                job.package.target.directory.parent_path());
-            outcome.prepareTargetMs = elapsedMillis(prepStart);
+
+            outcome.published = job.publishFn
+                                    ? job.publishFn(std::move(job.package))
+                                    : SaveSlotPublisher().publish(std::move(job.package));
         } catch (const std::exception &e) {
-            outcome.preparationFailed = true;
-            outcome.preparationError = e.what();
-            outcome.workerMs = elapsedMillis(workerStart);
-            return outcome;
+            outcome.threwException = true;
+            outcome.exceptionMessage = e.what();
+        } catch (...) {
+            outcome.threwException = true;
+            outcome.exceptionMessage = "Unknown save execution exception";
         }
-
-        outcome.published = job.publishFn
-                                ? job.publishFn(std::move(job.package))
-                                : SaveSlotPublisher().publish(std::move(job.package));
-    } catch (const std::exception &e) {
-        outcome.threwException = true;
-        outcome.exceptionMessage = e.what();
-    } catch (...) {
-        outcome.threwException = true;
-        outcome.exceptionMessage = "Unknown save execution exception";
-    }
-    outcome.workerMs = elapsedMillis(workerStart);
-    return outcome;
-}
-
-/**
- * Guarantees a waiting drainAsyncSave() wakes up even if the thread pool
- * discards a queued task during abnormal teardown without running it.
- */
-struct AsyncCompletionGuard {
-    std::shared_ptr<Game::AsyncSaveState> state;
-    bool armed {true};
-
-    explicit AsyncCompletionGuard(std::shared_ptr<Game::AsyncSaveState> target) :
-        state(std::move(target)) {
+        outcome.workerMs = elapsedMillis(workerStart);
+        return outcome;
     }
 
-    ~AsyncCompletionGuard() {
-        if (!armed || !state) {
-            return;
+    /**
+     * Guarantees a waiting drainAsyncSave() wakes up even if the thread pool
+     * discards a queued task during abnormal teardown without running it.
+     */
+    struct CompletionGuard {
+        std::shared_ptr<AsyncSaveState> state;
+        bool armed {true};
+
+        explicit CompletionGuard(std::shared_ptr<AsyncSaveState> target) :
+            state(std::move(target)) {
         }
-        bool notified = false;
-        {
-            std::lock_guard<std::mutex> lock(state->mutex);
-            if (!state->finished) {
-                state->outcome.threwException = true;
-                state->outcome.exceptionMessage =
-                    "Background save task was discarded before execution";
-                state->finished = true;
-                notified = true;
+
+        ~CompletionGuard() {
+            if (!armed || !state) {
+                return;
+            }
+            bool notified = false;
+            {
+                std::lock_guard<std::mutex> lock(state->mutex);
+                if (!state->finished) {
+                    state->outcome.threwException = true;
+                    state->outcome.exceptionMessage =
+                        "Background save task was discarded before execution";
+                    state->finished = true;
+                    notified = true;
+                }
+            }
+            if (notified) {
+                state->finishedCv.notify_all();
             }
         }
-        if (notified) {
-            state->finishedCv.notify_all();
-        }
-    }
+    };
 };
-
-} // namespace
 
 SaveEligibilityReason Game::saveEligibility(bool requireStablePoint) const {
     if (_saveInProgress || _asyncSave) return SaveEligibilityReason::SaveInProgress;
@@ -1014,10 +1009,10 @@ std::optional<SaveResult> Game::startSavePublication(
     job.timings = timings;
 
     if (allowAsync) {
-        auto completion = std::make_shared<AsyncCompletionGuard>(state);
+        auto completion = std::make_shared<AsyncSaveState::CompletionGuard>(state);
         auto task = _services.system.threadPool.enqueue(
             [state, completion](const std::atomic_bool &) {
-                auto outcome = runSavePublishJob(state->job);
+                auto outcome = AsyncSaveState::runPublishJob(state->job);
                 {
                     std::lock_guard<std::mutex> lock(state->mutex);
                     state->outcome = std::move(outcome);
@@ -1035,7 +1030,7 @@ std::optional<SaveResult> Game::startSavePublication(
     // Synchronous fallback (unit tests with MockThreadPool or explicit sync publish):
     // pause sound while blocking the simulation thread on disk I/O.
     applySoundMode();
-    state->outcome = runSavePublishJob(state->job);
+    state->outcome = AsyncSaveState::runPublishJob(state->job);
     return completeAsyncSave(*state, /*async=*/false, /*allowAdopt=*/true);
 }
 
