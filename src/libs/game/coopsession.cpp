@@ -4598,6 +4598,9 @@ void CoopSession::clientApplyEntity(const EntityRecord &record) {
         mergeEntity(replica.state, record.state, record.fields);
         return;
     }
+    // The vitals this client last showed for it, before the host's new ones.
+    const int shownHp = replica.state.hp;
+    const int shownMaxHp = replica.state.maxHp;
     mergeEntity(replica.state, record.state, record.fields);
     if (record.fields & kFieldAnim) {
         // A new clip or time: the model has to show it again, in place of
@@ -4646,6 +4649,9 @@ void CoopSession::clientApplyEntity(const EntityRecord &record) {
             if (auto creature = std::dynamic_pointer_cast<Creature>(object); creature && _sheetValid && _sheet.creature == id) {
                 applyCoopCharacterSheet(_game, *creature, _sheet);
             }
+        } else if (pairedMode() && object == clientPairedOther()) {
+            // The guest's other character arrived after the slot naming it.
+            clientMirrorParty();
         }
         return;
     }
@@ -4660,6 +4666,14 @@ void CoopSession::clientApplyEntity(const EntityRecord &record) {
         applied &= static_cast<uint16_t>(~(kFieldPosition | kFieldFacing));
     }
     CoopReplication::apply(_game, *object, replica.state, applied);
+    if (copy && (record.fields & kFieldVitals) && shownMaxHp > 0 && replica.state.maxHp == shownMaxHp &&
+        replica.state.hp < shownHp) {
+        // A member of this screen's party was hurt on the host: its damage
+        // number, as the host's own screen floats it. The client runs no
+        // damage of its own, and a guest could not tell that its character
+        // or its companion was being hit (playtest 2026-12-07, v0.2.17).
+        _game.floatingText().addReplicaDamage(*copy, shownHp - replica.state.hp);
+    }
     if (copy && (record.fields & kFieldVitals) && !wasFallen && copy->hasFallen()) {
         // A creature this client saw standing died on the host: its death cry,
         // as the host's death lifecycle plays it (which a copy never runs). A
@@ -5416,10 +5430,19 @@ void CoopSession::clientMirrorParty() {
     auto watched = !controlled && !freeMode()
                        ? std::dynamic_pointer_cast<Creature>(localObjectForHost(_world.leader)) : nullptr;
     auto viewed = controlled ? controlled : watched;
+    // Paired Mode: the guest's other character, the one it does not play now,
+    // stays in this party beside the one it does, so the HUD shows its health
+    // too. Left out, nothing on the guest's screen said its companion (or its
+    // own character, while it played the companion) was being hurt
+    // (playtest 2026-12-07, v0.2.17).
+    auto other = controlled ? clientPairedOther() : nullptr;
+    if (other == controlled) {
+        other = nullptr;
+    }
     try {
         std::vector<int> stale;
         for (const auto &member : party.members()) {
-            if (member.npc != kNpcPlayer && (!viewed || member.creature != viewed)) {
+            if (member.npc != kNpcPlayer && (!viewed || member.creature != viewed) && (!other || member.creature != other)) {
                 stale.push_back(member.npc);
             }
         }
@@ -5446,17 +5469,36 @@ void CoopSession::clientMirrorParty() {
                 break;
             }
         }
+        auto freeNpc = [&party](int preferred) {
+            if (preferred >= 0 && preferred < static_cast<int>(Party::kK1NpcCount) && !party.getMemberByNPC(preferred)) {
+                return preferred;
+            }
+            for (int candidate = static_cast<int>(Party::kK1NpcCount) - 1; candidate >= 0; --candidate) {
+                if (!party.getMemberByNPC(candidate)) {
+                    return candidate;
+                }
+            }
+            return -1;
+        };
+        auto present = [&party](int npc, const std::shared_ptr<Creature> &creature) {
+            if (npc < 0 || party.isMember(*creature)) {
+                return;
+            }
+            if (!party.isMemberAvailable(npc)) {
+                party.addAvailableMember(npc, creature);
+            }
+            party.addMember(npc, creature);
+        };
+        if (other && controlled && _slot.status == SlotStatus::Guest) {
+            // The partner first: it keeps its own roster number, which the
+            // guest's character would otherwise take.
+            present(freeNpc(_slot.npc), other);
+        }
         if (controlled && _slot.status == SlotStatus::Guest) {
             // A guest's own character is outside the host's party; in this presentation
             // party it takes a free roster number so it can lead.
             if (!party.isMember(*controlled)) {
-                int npc = -1;
-                for (int candidate = static_cast<int>(Party::kK1NpcCount) - 1; candidate >= 0; --candidate) {
-                    if (!party.getMemberByNPC(candidate)) {
-                        npc = candidate;
-                        break;
-                    }
-                }
+                int npc = freeNpc(-1);
                 if (npc >= 0) {
                     party.addAvailableMember(npc, controlled);
                     party.addMember(npc, controlled);
@@ -5469,19 +5511,60 @@ void CoopSession::clientMirrorParty() {
                 }
             }
         } else if (controlled && _slot.npc >= 0) {
-            if (!party.isMember(*controlled)) {
-                if (!party.isMemberAvailable(_slot.npc)) {
-                    party.addAvailableMember(_slot.npc, controlled);
+            present(freeNpc(_slot.npc), controlled);
+            // By the creature: kept from when the guest played its own
+            // character, the partner may hold another roster number.
+            for (const auto &member : party.members()) {
+                if (member.creature == controlled) {
+                    party.setPartyLeader(member.npc);
+                    break;
                 }
-                party.addMember(_slot.npc, controlled);
             }
-            if (party.isMember(*controlled)) {
-                party.setPartyLeader(_slot.npc);
+            if (other && !party.isMember(*other)) {
+                // The guest's own character, while it plays its partner.
+                int npc = freeNpc(-1);
+                if (npc >= 0) {
+                    party.addAvailableMember(npc, other);
+                    party.addMember(npc, other);
+                }
             }
         }
     } catch (const std::exception &e) {
         warn(std::string("Co-op: could not mirror the party: ") + e.what());
     }
+}
+
+std::shared_ptr<Creature> CoopSession::clientPairedOther() const {
+    if (!isClient() || !pairedMode()) {
+        return nullptr;
+    }
+    if (_slot.status == SlotStatus::Guest) {
+        // Playing its own character: the partner the slot names.
+        if (_slot.npc < 0) {
+            return nullptr;
+        }
+        for (const auto &entry : _world.party) {
+            if (entry.npc == _slot.npc) {
+                auto partner = std::dynamic_pointer_cast<Creature>(localObjectForHost(entry.id));
+                return partner && partner->isRuntimeLive() ? partner : nullptr;
+            }
+        }
+        return nullptr;
+    }
+    if (_slot.status != SlotStatus::Assigned || !_welcome.clientId) {
+        return nullptr;
+    }
+    // Playing its partner: its own character, by the tag it always has (the
+    // newest one, should an old one still be on its way out).
+    const std::string tag = "coop_guest_" + std::to_string(_welcome.clientId);
+    uint32_t found = 0;
+    for (const auto &[id, replica] : _replicas) {
+        if (replica.localId && replica.state.tag == tag && id > found && _game.getObjectById(replica.localId)) {
+            found = id;
+        }
+    }
+    auto own = found ? std::dynamic_pointer_cast<Creature>(localObjectForHost(found)) : nullptr;
+    return own && own->isRuntimeLive() ? own : nullptr;
 }
 
 void CoopSession::present(float alpha) {

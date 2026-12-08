@@ -210,7 +210,8 @@ enum class SlotStatus : uint8_t {
     Released = 3, // the companion left the party; waiting again
     Declined = 4, // the host declined the request
     // 5 was StandIn (Story Mode's stand-in outside the party); refused since protocol 28.
-    Guest = 6     // the client controls creatureId, its own character, outside the party
+    Guest = 6     // the client controls creatureId, its own character, outside the party;
+                  // in Paired Mode npc is its partner's roster number (-1: none)
 };
 
 const char *slotStatusName(SlotStatus status);

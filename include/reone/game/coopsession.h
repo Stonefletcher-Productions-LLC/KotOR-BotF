@@ -2112,6 +2112,12 @@ private:
     void clientApplyEvent(const net::NetEvent &event);
     void clientRetireUnbound();
     void clientMirrorParty();
+    /**
+     * Client, Paired Mode: the guest's character it does not play now, on
+     * this screen: its partner while it plays its own character, its own
+     * character while it plays the partner. Null when there is none here.
+     */
+    std::shared_ptr<Creature> clientPairedOther() const;
     void clientUpdateProjectiles(float dt);
     void clientClearProjectiles();
     void clientShowConversation(const net::ConversationState &conversation);

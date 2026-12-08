@@ -3860,6 +3860,12 @@ public:
         session._moduleLoaded = true;
     }
 
+    /** The host's party and leader, as the host's last state named them. */
+    static void setWorldParty(CoopSession &session, std::vector<net::PartyEntry> party, uint32_t leader) {
+        session._world.party = std::move(party);
+        session._world.leader = leader;
+    }
+
     /** This guest was welcomed as clientId and brought the character \p guest. */
     static void setOwnGuest(CoopSession &session, uint32_t clientId, const net::GuestCharacter &guest) {
         session._welcome.clientId = clientId;
@@ -5236,6 +5242,79 @@ TEST_F(CoopClientSessionTest, a_guest_whose_character_lost_the_local_lead_gets_i
     ASSERT_NE(_trask, _game->party().getLeader());
     TestCoopSession::resolveControlled(*_session);
     EXPECT_EQ(_trask, _game->party().getLeader()) << "the guest's own character leads its screen again";
+}
+
+// Playtest 2026-12-07 (v0.2.17): "Cant tell if the guest and guest's
+// companion is taking damage?" A paired guest's screen showed one of its two
+// characters in its party, the one it played, so the HUD never showed the
+// other's health; and it floated no damage numbers at all, as the client runs
+// no damage of its own.
+TEST_F(CoopNetTest, a_paired_guest_s_hud_shows_both_its_characters) {
+    auto [host, client] = net::createLoopbackPair();
+    CoopConfig config;
+    config.role = CoopRole::Client;
+    config.mode = "paired";
+    auto session = std::make_shared<CoopSession>(*_game, config, std::move(client));
+    _game->setCoopSession(session);
+    constexpr uint32_t kHostPlayer = 9002;
+    constexpr uint32_t kHostCarth = 9003;
+    constexpr uint32_t kGuest = 9004;
+    constexpr int kCarthNpc = 2;
+    auto carth = addCreature("carth", glm::vec3(3.0f, 0.0f, 0.0f), Faction::Friendly1);
+    TestCoopSession::setGuestSlot(*session, 1, kGuest);
+    TestCoopSession::bindReplica(*session, kHostPlayer, _player->id());
+    TestCoopSession::bindReplica(*session, kGuest, _trask->id());
+    TestCoopSession::setReplicaTag(*session, kGuest, "coop_guest_1");
+    TestCoopSession::bindReplica(*session, kHostCarth, carth->id());
+    TestCoopSession::setReplicaTag(*session, kHostCarth, "carth");
+    TestCoopSession::setWorldParty(*session, {{static_cast<int8_t>(kNpcPlayer), kHostPlayer}, {kCarthNpc, kHostCarth}}, kHostPlayer);
+
+    // Playing its own character, with Carth as its partner.
+    TestCoopSession::receiveSlotInLoadedModule(*session, {net::SlotStatus::Guest, kCarthNpc, kGuest, "coop_guest_1"});
+    EXPECT_EQ(_trask, _game->party().getLeader()) << "the guest's own character leads its screen";
+    EXPECT_TRUE(_game->party().isMember(*carth)) << "its partner stays on its HUD";
+    EXPECT_TRUE(_game->party().isMember(*_player)) << "and the host's character";
+    EXPECT_EQ(3, _game->party().getSize());
+
+    // Switched to Carth (Tab): its own character stays on the HUD.
+    TestCoopSession::receiveSlotInLoadedModule(*session, {net::SlotStatus::Assigned, kCarthNpc, kHostCarth, "carth"});
+    EXPECT_EQ(carth, _game->party().getLeader()) << "the partner leads its screen now";
+    EXPECT_TRUE(_game->party().isMember(*_trask)) << "the guest's own character stays on its HUD";
+    EXPECT_EQ(3, _game->party().getSize());
+    _game->setCoopSession(nullptr);
+}
+
+TEST_F(CoopClientSessionTest, a_guest_sees_its_character_s_damage_float_over_it) {
+    _engine.options().game.feedback.floatingNumbers = true;
+    constexpr uint32_t kGuest = 340;
+    TestCoopSession::setGuestSlot(*_session, 1, kGuest);
+    TestCoopSession::bindReplica(*_session, kGuest, _trask->id());
+    TestCoopSession::setReplicaTag(*_session, kGuest, "coop_guest_1");
+    TestCoopSession::resolveControlled(*_session);
+    ASSERT_EQ(_trask, _game->party().getLeader());
+    TestCoopSession::bindReplica(*_session, kHostSith, _sith->id());
+
+    auto vitals = [&](uint32_t id, int hp) {
+        net::EntityRecord record;
+        record.fields = net::kFieldVitals;
+        record.state.id = id;
+        record.state.hp = static_cast<int16_t>(hp);
+        record.state.maxHp = 39;
+        TestCoopSession::applyEntity(*_session, record);
+    };
+    vitals(kGuest, 39);
+    vitals(kHostSith, 39);
+    EXPECT_FALSE(_game->floatingText().hasText(_trask->id(), "39")) << "the first vitals seen are no damage";
+
+    vitals(kGuest, 30);
+    EXPECT_EQ(30, _trask->currentHitPoints());
+    EXPECT_TRUE(_game->floatingText().hasText(_trask->id(), "9")) << "the host's hit floats over the guest's character";
+
+    vitals(kGuest, 31);
+    EXPECT_FALSE(_game->floatingText().hasText(_trask->id(), "1")) << "regeneration floats nothing, as on the host";
+
+    vitals(kHostSith, 20);
+    EXPECT_FALSE(_game->floatingText().hasText(_sith->id(), "19")) << "only this screen's party members";
 }
 
 TEST_F(CoopClientSessionTest, a_respawned_guest_character_is_found_by_its_tag) {
@@ -8108,6 +8187,24 @@ TEST_F(CoopPairedSessionTest, all_four_characters_receive_each_award_once_after_
             EXPECT_EQ(expected, actor->xp()) << actor->tag();
         }
     }
+}
+
+// Playtest 2026-12-07 (v0.2.17): the guest's screen needs its partner, the
+// companion it is not playing, to show that companion's health on its HUD.
+TEST_F(CoopPairedSessionTest, a_guest_playing_its_own_character_is_told_its_partner) {
+    traskJoins();
+    auto mission = addCreature("end_mission", glm::vec3(3.0f, 0.0f, 0.0f), Faction::Friendly1);
+    _game->party().addAvailableMember(1, mission);
+    ASSERT_TRUE(_game->party().addMember(1, mission));
+    join(sampleGuest());
+    tick();
+    tick();
+    ASSERT_NE(0u, guestId());
+    auto slots = _client.take<net::SlotAssign>(net::MessageType::SlotAssign);
+    ASSERT_FALSE(slots.empty());
+    EXPECT_EQ(net::SlotStatus::Guest, slots.back().status);
+    EXPECT_EQ(guestId(), slots.back().creatureId);
+    EXPECT_EQ(1, slots.back().npc) << "Mission, the guest's partner";
 }
 
 TEST_F(CoopPairedSessionTest, guest_partners_unequip_into_the_party_pool_and_cannot_modify_the_host_equipment) {

@@ -113,6 +113,13 @@ void FloatingText::addDamage(
     }
 }
 
+void FloatingText::addReplicaDamage(const Object &object, int amount) {
+    if (amount <= 0 || !_game.party().isMember(object)) {
+        return;
+    }
+    add(object, std::to_string(amount), Style::Damage);
+}
+
 void FloatingText::addHeal(const Object &object, int amount) {
     if (!_game.party().isMember(object) && _game.lastTarget() != object.id()) {
         return;

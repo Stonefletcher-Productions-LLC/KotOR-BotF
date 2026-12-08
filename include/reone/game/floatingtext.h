@@ -53,6 +53,15 @@ public:
 
     void addDamage(const Object &object, int amount, int adjustedAmount, uint32_t damager);
     void addHeal(const Object &object, int amount);
+    /**
+     * A co-op guest's copy of a party member lost hit points on the host: the
+     * amount over it. The guest runs no damage of its own (addDamage is the
+     * host's), so this is the only damage number its screen shows.
+     *
+     * @param object the party member the text is shown over
+     * @param amount the hit points lost
+     */
+    void addReplicaDamage(const Object &object, int amount);
     void addMiss(const Creature &attacker, const Object &target);
     /**
      * Shows the experience a kill awarded, over the creature killed.
