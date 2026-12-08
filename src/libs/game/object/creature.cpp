@@ -66,6 +66,7 @@
 #include "reone/game/debug.h"
 #include "reone/game/di/services.h"
 #include "reone/game/difficultyoptions.h"
+#include "reone/game/easteregg.h"
 #include "reone/game/effect/abilitydecrease.h"
 #include "reone/game/effect/abilityincrease.h"
 #include "reone/game/effect/acdecrease.h"
@@ -1702,6 +1703,11 @@ void Creature::loadAppearance() {
         }
         // Its walk and run clips pick up their pace from nothing.
         _clipPace = 0.0f;
+        // An easter-egg prop's look (tint, face shapes) is on the model, not
+        // in the appearance: the new one gets it at once.
+        if (isStageProp()) {
+            dressStageProp(*this);
+        }
     }
 
     // A new model ends the running one-shot.
@@ -1767,6 +1773,12 @@ void Creature::updateModel() {
     holdDeadPoseIfBare();
     if (heldLoop) {
         playScriptAnimation(getScriptAnimation(*heldLoop), heldSpeed);
+    }
+    // An easter-egg prop's face shapes were on the old head (finalizeModel
+    // attaches a new one): a co-op guest's replica lost them to its first
+    // look update and showed a plain Twi'lek (playtest v0.2.17).
+    if (isStageProp()) {
+        dressStageProp(*this);
     }
 }
 

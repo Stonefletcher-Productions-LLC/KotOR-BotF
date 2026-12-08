@@ -2221,3 +2221,28 @@ TEST(ModelSceneNodeShape, changing_or_clearing_a_shape_starts_from_the_pose_not_
     f.model->update(0.1f);
     expectNear(glm::vec3(0.0f, 0.08f, 0.09f), f.local("f_mdbrw_g"), "and stays there");
 }
+
+// A creature's model rebuilt in place (an appearance or body look change:
+// Creature::updateModel) gets a new node tree. The shapes pointed into the old
+// one, and hasNodeShape went on saying yes while nothing showed them: a co-op
+// guest's Jar Jar lost his face (playtest v0.2.17).
+TEST(ModelSceneNodeShape, a_shape_carries_over_to_a_new_model_with_its_node_and_ends_without_it) {
+    ShapeFixture f;
+    ASSERT_TRUE(f.model->setNodeShape("f_mdbrw_g", glm::vec3(0.0f, 0.0f, 0.03f), glm::vec3(1.0f)));
+    ASSERT_TRUE(f.model->setNodeShape("f_jaw_g", glm::vec3(0.0f, 0.1f, -0.05f), glm::vec3(1.0f)));
+
+    // The new model has the brow (its name in another case) and no jaw.
+    auto root = std::make_shared<ModelNode>(0, "root_node", glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), true, nullptr);
+    auto brow = std::make_shared<ModelNode>(1, "F_MdBrw_G", glm::vec3(0.0f, 0.08f, 0.09f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), true, root.get());
+    root->addChild(brow);
+    f.model->setModel(std::make_shared<Model>("head2", 0, root, std::vector<std::shared_ptr<Animation>>(), "", 1.0f));
+
+    ASSERT_TRUE(f.model->getNodeByName("F_MdBrw_G"));
+    ASSERT_NEAR(0.12f, f.local("F_MdBrw_G").z, 1e-5f) << "the brow is shaped on the new tree at once";
+    EXPECT_TRUE(f.model->hasNodeShape("f_mdbrw_g"));
+    EXPECT_FALSE(f.model->hasNodeShape("f_jaw_g")) << "its node is gone: the shape ends";
+    for (int i = 0; i < 3; ++i) {
+        f.model->update(0.1f);
+    }
+    expectNear(glm::vec3(0.0f, 0.08f, 0.12f), f.local("F_MdBrw_G"), "and stays on, never compounded");
+}

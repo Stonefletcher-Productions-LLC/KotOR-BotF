@@ -1473,6 +1473,31 @@ void ModelSceneNode::setModel(std::shared_ptr<Model> model) {
     buildNodeTree(*_model->rootNode(), *this);
     computeAABB();
 
+    // Node shapes carry over by name to the new tree (they pointed into the
+    // old one, and hasNodeShape went on saying yes while nothing showed
+    // them); a shape whose node the new model lacks ends.
+    if (!_nodeShapes.empty()) {
+        auto shapes = std::move(_nodeShapes);
+        _nodeShapes.clear();
+        for (auto &shape : shapes) {
+            ModelNodeSceneNode *node = nullptr;
+            for (const auto &[candidate, sceneNode] : _nodeByName) {
+                if (lowerName(candidate) == shape.name) {
+                    node = sceneNode;
+                    break;
+                }
+            }
+            if (!node) {
+                continue;
+            }
+            shape.node = node;
+            shape.applied = false;
+            _nodeShapes.push_back(shape);
+        }
+        shapeNodes();
+        computeAbsoluteTransforms();
+    }
+
     // A look carries over, turned as it was, to a model with its bone, and
     // ends on one without.
     if (_lookAt && _nodeByName.find(_lookAt->bone) == _nodeByName.end()) {
