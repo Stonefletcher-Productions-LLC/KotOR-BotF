@@ -3924,15 +3924,35 @@ void CoopSession::clientEnterModule() {
     _clientMovieHeldSince.reset();
     info("Co-op: the host is in " + _module.module + " (generation " + std::to_string(_module.generation) +
          "); loading it from the local install");
-    // Party creatures travel with the party into the new module: remember
-    // which host ids they stand for, so they are rebound, not spawned again.
-    _carried.clear();
-    for (const auto &member : _game.party().members()) {
-        if (member.creature && member.npc != kNpcPlayer) {
-            if (auto host = _ids.host(member.creature->id())) {
-                _carried[*host] = member.creature->id();
+    // This party is presentation (clientMirrorParty), and every member of it
+    // but the host's player character is a replica of the module it was
+    // shown in: the host makes a guest's character anew in each module and
+    // sends each companion again. A replica left in the party crossed the
+    // load as a single-player companion does: saved to a roster record, made
+    // again from it, its carried items handed to the party. The guest's own
+    // character has no template, so it came back without a race, the load
+    // refused it the human-only gear it wore, and that gear went into the
+    // guest's copy of the party's bag: two short vibroblades more at every
+    // module change (v0.2.17 playtest 2026-12-07). The replicas stay behind
+    // with their module; the new module's states mirror the party again.
+    {
+        auto &party = _game.party();
+        std::vector<std::shared_ptr<Creature>> replicas;
+        for (const auto &member : party.members()) {
+            if (member.creature && member.npc != kNpcPlayer) {
+                replicas.push_back(member.creature);
             }
         }
+        if (!replicas.empty() && _game.module()) {
+            party.setPartyLeader(kNpcPlayer);
+        }
+        for (const auto &replica : replicas) {
+            if (!party.clearRosterCreature(*replica)) {
+                party.removeMemberEntries(*replica);
+            }
+        }
+        // A place naming no one would be filled again from its roster record.
+        party.removeVacantMembers();
     }
     _ids.clear();
     _replicas.clear();
@@ -4379,17 +4399,7 @@ std::shared_ptr<Object> CoopSession::clientBind(Replica &replica) {
     }
     std::shared_ptr<Object> object;
     bool byKey = false;
-    if (auto carried = _carried.find(s.id); carried != _carried.end()) {
-        // A party member that came along from the previous module.
-        auto local = _game.getObjectById(carried->second);
-        _carried.erase(carried);
-        if (local && local->isRuntimeLive()) {
-            object = local;
-        }
-    }
-    if (object) {
-        // bound to the carried party creature above
-    } else if (s.key == kPlayerLoadKey) {
+    if (s.key == kPlayerLoadKey) {
         object = _game.party().player();
     } else if (!s.key.empty()) {
         auto it = _localKeys.find(s.key);
