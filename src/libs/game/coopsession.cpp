@@ -2836,7 +2836,8 @@ uint8_t CoopSession::hostCombatSide(uint32_t creatureId) const {
     if (!isHost() || creatureId == 0) {
         return 0;
     }
-    if (isPairedGuestCompanion(creatureId)) {
+    // Without a paired guest connected, every party companion belongs to the host.
+    if (pairedGuestMain() && isPairedGuestCompanion(creatureId)) {
         return net::kCombatTextGuestSide;
     }
     const auto players = playerCreatureIds();
@@ -5503,18 +5504,65 @@ void CoopSession::clientMirrorParty() {
         other = nullptr;
     }
     try {
-        std::vector<int> stale;
+        std::vector<std::pair<int, std::shared_ptr<Creature>>> stale;
         for (const auto &member : party.members()) {
             if (member.npc != kNpcPlayer && (!viewed || member.creature != viewed) && (!other || member.creature != other)) {
-                stale.push_back(member.npc);
+                stale.emplace_back(member.npc, member.creature);
             }
         }
         if (!stale.empty()) {
             party.setPartyLeader(kNpcPlayer);
-            for (int npc : stale) {
+            for (const auto &[npc, creature] : stale) {
                 party.removeMember(npc);
+                if (creature && !party.isMember(*creature)) {
+                    party.releaseRosterSlot(*creature);
+                }
             }
         }
+        const int npcCount = static_cast<int>(_game.isTSL() ? Party::kK2NpcCount : Party::kK1NpcCount);
+        auto slotFree = [&party, npcCount](int slot) {
+            return slot >= 0 && slot < npcCount && !party.isMember(slot) && !party.isFollower(slot);
+        };
+        auto freeNpc = [&](int preferred, const Creature &creature) {
+            if (slotFree(preferred)) {
+                return preferred;
+            }
+            if (auto existing = party.rosterIdentity(creature);
+                existing && existing->kind == RosterKind::Npc && slotFree(existing->slot)) {
+                return existing->slot;
+            }
+            for (int candidate = npcCount - 1; candidate >= 0; --candidate) {
+                if (slotFree(candidate)) {
+                    return candidate;
+                }
+            }
+            return -1;
+        };
+        auto present = [&](int preferred, const std::shared_ptr<Creature> &creature) {
+            if (!creature || party.isMember(*creature)) {
+                return;
+            }
+            const int npc = freeNpc(preferred, *creature);
+            if (npc < 0) {
+                return;
+            }
+            if (auto existing = party.rosterIdentity(*creature);
+                existing && (existing->kind != RosterKind::Npc || existing->slot != npc)) {
+                party.releaseRosterSlot(*creature);
+            }
+            if (!party.isMemberAvailable(npc)) {
+                party.addAvailableMember(npc, creature);
+            }
+            party.addMember(npc, creature);
+        };
+        auto leadCreature = [&party](const std::shared_ptr<Creature> &creature) {
+            for (const auto &member : party.members()) {
+                if (member.creature == creature) {
+                    party.setPartyLeader(member.npc);
+                    break;
+                }
+            }
+        };
         if (watched) {
             // Presentation only: follow the host's current leader without
             // assigning that actor to this connection or enabling local input.
@@ -5523,73 +5571,28 @@ void CoopSession::clientMirrorParty() {
                 if (entry.npc == kNpcPlayer) {
                     party.setPartyLeader(kNpcPlayer);
                 } else {
-                    if (!party.isMember(*watched)) {
-                        party.addAvailableMember(entry.npc, watched);
-                        party.addMember(entry.npc, watched);
-                    }
-                    party.setPartyLeader(entry.npc);
+                    present(entry.npc, watched);
+                    leadCreature(watched);
                 }
                 break;
             }
         }
-        auto freeNpc = [&party](int preferred) {
-            if (preferred >= 0 && preferred < static_cast<int>(Party::kK1NpcCount) && !party.getMemberByNPC(preferred)) {
-                return preferred;
-            }
-            for (int candidate = static_cast<int>(Party::kK1NpcCount) - 1; candidate >= 0; --candidate) {
-                if (!party.getMemberByNPC(candidate)) {
-                    return candidate;
-                }
-            }
-            return -1;
-        };
-        auto present = [&party](int npc, const std::shared_ptr<Creature> &creature) {
-            if (npc < 0 || party.isMember(*creature)) {
-                return;
-            }
-            if (!party.isMemberAvailable(npc)) {
-                party.addAvailableMember(npc, creature);
-            }
-            party.addMember(npc, creature);
-        };
         if (other && controlled && _slot.status == SlotStatus::Guest) {
             // The partner first: it keeps its own roster number, which the
             // guest's character would otherwise take.
-            present(freeNpc(_slot.npc), other);
+            present(_slot.npc, other);
         }
         if (controlled && _slot.status == SlotStatus::Guest) {
             // A guest's own character is outside the host's party; in this presentation
             // party it takes a free roster number so it can lead.
-            if (!party.isMember(*controlled)) {
-                int npc = freeNpc(-1);
-                if (npc >= 0) {
-                    party.addAvailableMember(npc, controlled);
-                    party.addMember(npc, controlled);
-                }
-            }
-            for (const auto &member : party.members()) {
-                if (member.creature == controlled) {
-                    party.setPartyLeader(member.npc);
-                    break;
-                }
-            }
+            present(-1, controlled);
+            leadCreature(controlled);
         } else if (controlled && _slot.npc >= 0) {
-            present(freeNpc(_slot.npc), controlled);
-            // By the creature: kept from when the guest played its own
-            // character, the partner may hold another roster number.
-            for (const auto &member : party.members()) {
-                if (member.creature == controlled) {
-                    party.setPartyLeader(member.npc);
-                    break;
-                }
-            }
-            if (other && !party.isMember(*other)) {
+            present(_slot.npc, controlled);
+            leadCreature(controlled);
+            if (other) {
                 // The guest's own character, while it plays its partner.
-                int npc = freeNpc(-1);
-                if (npc >= 0) {
-                    party.addAvailableMember(npc, other);
-                    party.addMember(npc, other);
-                }
+                present(-1, other);
             }
         }
     } catch (const std::exception &e) {
