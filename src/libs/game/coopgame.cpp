@@ -234,8 +234,9 @@ void Game::recordCoopState(float frameTime) {
                                             {"render", meanMax(perf.render)},
                                             {"swap", meanMax(perf.swap)},
                                             // Finer parts (2026-12-06): which co-op work, the model
-                                            // animation in "sim", synchronous loads, the wait of a
-                                            // window out of sight, and what goes with a long swap.
+                                            // animation in "sim", synchronous loads, the deliberate
+                                            // wait of a window without focus, and what goes with a
+                                            // long swap.
                                             {"coopNet", meanMax(perf.coopNet)},
                                             {"coopTick", meanMax(perf.coopTick)},
                                             {"coopBind", meanMax(perf.coopBind)},

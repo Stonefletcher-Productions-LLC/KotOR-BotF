@@ -410,14 +410,18 @@ int Engine::run() {
         if (!focused && !_options.graphics.headless) {
             frameperf::markUnfocused();
         }
-        if (input::FocusTracker::throttlesUnfocused(focused, serving, _window->isVisible()) && !_options.graphics.headless) {
-            // A co-op session nobody can see (minimised, covered) keeps the
-            // world going; it only draws less, on a steady 30 frames a second.
-            // A 25 ms sleep on top of each frame came out at an uneven 20 to
-            // 30 (issue #164). A window in sight keeps the display's rate.
+        const bool visible = _window->isVisible();
+        if (input::FocusTracker::throttlesUnfocused(focused, serving) && !_options.graphics.headless) {
+            // A co-op session without focus keeps the world going; it only
+            // draws less, so that it does not spin the display's rate (144 to
+            // 165, borderless windows included) in the background and starve
+            // the foreground: 60 frames a second while its window is in plain
+            // sight, 30 while it is out of sight (minimised, covered). The
+            // wait is paced on a steady beat: a 25 ms sleep on top of each
+            // frame came out at an uneven 20 to 30 (issue #164).
             frameperf::Scope paceScope(frameperf::Phase::Pace);
             const auto now = static_cast<int64_t>(clock.micros());
-            const int64_t start = input::FocusTracker::nextUnfocusedFrame(_unfocusedFrameStart, now);
+            const int64_t start = input::FocusTracker::nextUnfocusedFrame(_unfocusedFrameStart, now, visible);
             if (start > now) {
                 SDL_DelayPrecise(static_cast<Uint64>(start - now) * 1000);
             }

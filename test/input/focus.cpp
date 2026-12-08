@@ -102,15 +102,13 @@ TEST(FocusTracker, OnlyASessionOthersDependOnKeepsRunningWithoutFocus) {
     EXPECT_FALSE(FocusTracker::sleepsUnfocused(false, false, false, true, false)); // --run-unfocused
     // A co-op host (or dedicated host) keeps simulating for its guests.
     EXPECT_FALSE(FocusTracker::sleepsUnfocused(false, false, false, false, true));
+    // ...and paces its frames whether or not its window can be seen: a
+    // borderless window stays "visible" while another window has the
+    // keyboard, and left unpaced the game ran at the display's rate in the
+    // background.
     EXPECT_TRUE(FocusTracker::throttlesUnfocused(false, true));
     EXPECT_FALSE(FocusTracker::throttlesUnfocused(true, true));
     EXPECT_FALSE(FocusTracker::throttlesUnfocused(false, false));
-    // Only out of sight (minimised, covered): a window in view keeps the
-    // display's rate while another window has the keyboard.
-    EXPECT_FALSE(FocusTracker::throttlesUnfocused(false, true, true));
-    EXPECT_TRUE(FocusTracker::throttlesUnfocused(false, true, false));
-    EXPECT_FALSE(FocusTracker::throttlesUnfocused(true, true, false));
-    EXPECT_FALSE(FocusTracker::throttlesUnfocused(false, false, false));
     // Headless: only the harness's injected loss counts.
     EXPECT_FALSE(FocusTracker::sleepsUnfocused(false, true, false, false, false));
     EXPECT_TRUE(FocusTracker::sleepsUnfocused(false, true, true, false, false));
@@ -119,21 +117,35 @@ TEST(FocusTracker, OnlyASessionOthersDependOnKeepsRunningWithoutFocus) {
 
 // Issue #164: an unfocused co-op session drew after a 25 ms sleep on top of
 // each frame, which Windows rounds up to its 15.6 ms timer: an uneven 20 to
-// 30 frames a second. Its frames now start on a steady 30 Hz beat.
-TEST(FocusTracker, AnUnfocusedSessionDrawsOnASteadyBeat) {
-    constexpr int64_t kPeriod = FocusTracker::kUnfocusedFrameMicros;
-    // The first throttled frame, or one long after the last: at once.
+// 30 frames a second. Its frames now start on a steady beat: 30 Hz while the
+// window is out of sight, 60 Hz while it is in plain sight (a window nobody
+// has the keyboard for still need not spin the display's rate).
+TEST(FocusTracker, APacedSessionDrawsOnASteadyBeat) {
+    constexpr int64_t kHidden = FocusTracker::kUnfocusedFrameMicros;
+    constexpr int64_t kVisible = FocusTracker::kBackgroundFrameMicros;
+    EXPECT_EQ(1000000 / 30, kHidden);
+    EXPECT_EQ(1000000 / 60, kVisible);
+    EXPECT_EQ(kHidden, FocusTracker::unfocusedFrameMicros(false));
+    EXPECT_EQ(kVisible, FocusTracker::unfocusedFrameMicros(true));
+
+    // The first paced frame, or one long after the last: at once.
     EXPECT_EQ(5000000, FocusTracker::nextUnfocusedFrame(0, 5000000));
     // A quick frame waits out the rest of its period, whatever its length.
-    EXPECT_EQ(5000000 + kPeriod, FocusTracker::nextUnfocusedFrame(5000000, 5000000 + 4000));
-    EXPECT_EQ(5000000 + kPeriod, FocusTracker::nextUnfocusedFrame(5000000, 5000000 + 20000));
+    EXPECT_EQ(5000000 + kHidden, FocusTracker::nextUnfocusedFrame(5000000, 5000000 + 4000));
+    EXPECT_EQ(5000000 + kVisible, FocusTracker::nextUnfocusedFrame(5000000, 5000000 + 4000, true));
+    EXPECT_EQ(5000000 + kHidden, FocusTracker::nextUnfocusedFrame(5000000, 5000000 + 20000));
     // A slow frame starts the next at once; the beat is not made up for.
-    EXPECT_EQ(5000000 + kPeriod + 9000, FocusTracker::nextUnfocusedFrame(5000000, 5000000 + kPeriod + 9000));
-    // Thirty frames of 3 ms each take a second, start to start.
-    const int64_t first = FocusTracker::nextUnfocusedFrame(0, 1000000);
-    int64_t start = first;
-    for (int i = 0; i < 30; ++i) {
-        start = FocusTracker::nextUnfocusedFrame(start, start + 3000);
+    EXPECT_EQ(5000000 + kHidden + 9000, FocusTracker::nextUnfocusedFrame(5000000, 5000000 + kHidden + 9000));
+    // Thirty frames of 3 ms each take a second, start to start; sixty of a
+    // visible window's, too.
+    for (int64_t period : {kHidden, kVisible}) {
+        const bool visible = period == kVisible;
+        const int64_t first = FocusTracker::nextUnfocusedFrame(0, 1000000, visible);
+        int64_t start = first;
+        const int frames = static_cast<int>(1000000 / period);
+        for (int i = 0; i < frames; ++i) {
+            start = FocusTracker::nextUnfocusedFrame(start, start + 3000, visible);
+        }
+        EXPECT_NEAR(1000000, start - first, frames) << period;
     }
-    EXPECT_NEAR(1000000, start - first, 30);
 }
