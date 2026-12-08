@@ -22,6 +22,7 @@
 #include "reone/game/coopsession.h"
 #include "reone/game/d20/classes.h"
 #include "reone/game/di/services.h"
+#include "reone/game/displayname.h"
 #include "reone/game/game.h"
 #include "reone/game/gui/ingame.h"
 #include "reone/game/object/creature.h"
@@ -436,6 +437,16 @@ void CharacterMenu::refreshControls() {
     if (_controls.SLD_ALIGN) {
         // The meter's value grows downwards, so the light side sits at the top.
         _controls.SLD_ALIGN->setValue(kMaxGoodEvil - partyLeader->goodEvil());
+    }
+    // The name bar over the 3D view was never filled in and showed empty
+    // (v0.2.17 playtest, 2026-12-07). It names the leader as the in-game
+    // menu's header does: notes dropped, and TSL's tokens resolved.
+    if (_controls.LBL_NAME) {
+        std::string name(displayName(partyLeader->name()));
+        if (_game.isTSL()) {
+            name = _game.substituteLogTokens(std::move(name), *partyLeader);
+        }
+        _controls.LBL_NAME->setTextMessage(name);
     }
 
     if (!isTSL()) {

@@ -832,9 +832,17 @@ Texture &SceneGraph::render(const glm::ivec2 &dim) {
     auto &pipeline = *_renderPipeline;
     pipeline.reset();
     pipeline.setFrameTime(_presentationTime);
-    pipeline.setGuiScene(!_modelRoots.empty() && std::all_of(_modelRoots.begin(), _modelRoots.end(), [](auto &root) {
-        return root->usage() == ModelUsage::GUI;
-    }));
+    // A GUI view stands its GUI model in the GUI room (gui::newGUIRoom), so a
+    // room root does not make the scene a place. Counted as one, it turned
+    // eye adaptation and volumetric light back on in the character sheet's
+    // view, which then drew a white panel (v0.2.17 playtest, 2026-12-07).
+    // A creature or other object root still makes the scene a place.
+    bool anyGui = false;
+    bool onlyGuiOrRoom = std::all_of(_modelRoots.begin(), _modelRoots.end(), [&anyGui](auto &root) {
+        anyGui = anyGui || root->usage() == ModelUsage::GUI;
+        return root->usage() == ModelUsage::GUI || root->usage() == ModelUsage::Room;
+    });
+    pipeline.setGuiScene(anyGui && onlyGuiOrRoom);
 
     auto cameraNode = this->camera();
     if (cameraNode) {

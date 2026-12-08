@@ -146,8 +146,8 @@ public:
     virtual void warmUp() {}
 
     /**
-     * The scene is a GUI control's model (character screen, main menu), not
-     * a place: effects of a medium the camera sits in (volumetric light) and
+     * The scene is a GUI control's model (character screen, main menu), with
+     * the GUI room it may stand in, not a place: effects of a medium the camera sits in (volumetric light) and
      * eye adaptation are left out.
      */
     virtual void setGuiScene(bool gui) {}
