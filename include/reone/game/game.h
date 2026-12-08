@@ -3906,7 +3906,7 @@ private:
     void updateConversationFocus();
     float _dofFrameTime {0.0f};
     void renderGUI();
-    void renderCoopBanner(const std::string &text, float heightFraction);
+    void renderCoopBanner(const std::string &text, float heightFraction, float scale = 1.0f);
     void renderCoopStatusLines();
     bool coopMenuOpen() const;
     /** Apply the brightness's gamma to the finished frame; nothing at an exponent of 1. */

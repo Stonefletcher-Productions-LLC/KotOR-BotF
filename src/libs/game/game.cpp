@@ -6787,7 +6787,10 @@ void Game::renderGUI() {
     }
     if (isPaused() && acceptsPairedPauseInput()) {
         const auto &name = _coop->pauseOwner();
-        renderCoopBanner(name.empty() ? "Paused by the host" : "Paused by " + name, 0.06f);
+        // Large and toward the middle of the screen, above the characters,
+        // so neither player misses whose pause holds the game (2026-12-07).
+        const float scale = glm::clamp(static_cast<float>(_options.graphics.height) / 540.0f, 1.5f, 3.0f);
+        renderCoopBanner(name.empty() ? "Paused by the host" : "Paused by " + name, 0.3f, scale);
     }
     renderCoopStatusLines();
     if (tutorialOver) {
@@ -7201,7 +7204,7 @@ void Game::renderMiniGameResult() {
     renderCoopBanner(_coop->clientMiniGameBanner(), 0.42f);
 }
 
-void Game::renderCoopBanner(const std::string &text, float heightFraction) {
+void Game::renderCoopBanner(const std::string &text, float heightFraction, float scale) {
     if (text.empty()) {
         return;
     }
@@ -7213,8 +7216,9 @@ void Game::renderCoopBanner(const std::string &text, float heightFraction) {
     }
     glm::vec3 position(_options.graphics.width * 0.5f, _options.graphics.height * heightFraction, 0.0f);
     _services.graphics.context.withBlendMode(graphics::BlendMode::Normal, [&]() {
-        _resultFont->render(text, position + glm::vec3(2.0f, 2.0f, 0.0f), glm::vec3(0.0f), graphics::TextGravity::CenterCenter);
-        _resultFont->render(text, position, glm::vec3(1.0f, 0.86f, 0.45f), graphics::TextGravity::CenterCenter);
+        const float shadow = 2.0f * scale;
+        _resultFont->render(text, position + glm::vec3(shadow, shadow, 0.0f), glm::vec3(0.0f), graphics::TextGravity::CenterCenter, scale);
+        _resultFont->render(text, position, glm::vec3(1.0f, 0.86f, 0.45f), graphics::TextGravity::CenterCenter, scale);
     });
 }
 
@@ -7231,7 +7235,8 @@ void Game::renderCoopStatusLines() {
     const bool hudNoticeVisible = _screen == Screen::InGame && _cameraType == CameraType::ThirdPerson &&
                                   _globalFade.renderOpacity(tickAlpha()) < 0.5f;
     const auto lines = coopStatusLines(hudNoticeVisible);
-    // Under the pause banner (0.06), one line after another.
+    // Near the top of the screen (the pause banner is lower, at 0.3), one
+    // line after another.
     static constexpr size_t kMaxLines = 4;
     for (size_t i = 0; i < lines.size() && i < kMaxLines; ++i) {
         renderCoopBanner(lines[i], 0.11f + 0.045f * static_cast<float>(i));
