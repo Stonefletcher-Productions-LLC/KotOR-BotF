@@ -17,6 +17,14 @@
 
 #pragma once
 
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <unordered_map>
+#include <vector>
+
 #include "reone/system/logutil.h"
 
 #include "exception/readfailed.h"
@@ -144,6 +152,34 @@ public:
     void clear() {
         _entries.clear();
         _watched.clear();
+    }
+
+    std::size_t size() const {
+        return _entries.size();
+    }
+
+    /**
+     * Drops stale entries and evicts every entry whose decoded value has no
+     * external holders (`use_count() == 1`). Repeats until no more entries
+     * become unreferenced (for example, a model dropping its supermodel ref).
+     */
+    std::size_t sweepUnreferenced() {
+        dropStale();
+        std::size_t totalErased = 0;
+        bool erasedAny = true;
+        while (erasedAny) {
+            erasedAny = false;
+            for (auto it = _entries.begin(); it != _entries.end();) {
+                if (it->second.value && it->second.value.use_count() == 1) {
+                    it = _entries.erase(it);
+                    ++totalErased;
+                    erasedAny = true;
+                } else {
+                    ++it;
+                }
+            }
+        }
+        return totalErased;
     }
 
     /**

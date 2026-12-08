@@ -162,6 +162,8 @@ public:
     void capture(SaveResourceKey key, const resource::Gff &source);
     const SaveGffShadow *find(const SaveResourceKey &key) const;
     void clear() { _shadows.clear(); }
+    /** Drops per-module shadows (IFO/ARE/GIT) while preserving session-wide records. */
+    void clearModuleScoped();
     size_t size() const { return _shadows.size(); }
 
 private:

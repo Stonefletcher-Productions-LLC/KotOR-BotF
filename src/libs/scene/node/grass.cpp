@@ -59,8 +59,24 @@ void GrassSceneNode::init() {
     }
 
     // Pre-allocate grass clusters
+    _clusterPool.reserve(kNumClustersInPool);
     for (int i = 0; i < kNumClustersInPool; ++i) {
-        _clusterPool.push(_sceneGraph.newGrassCluster(*this).get());
+        _clusterPool.push_back(_sceneGraph.newGrassCluster(*this).get());
+    }
+}
+
+void GrassSceneNode::collectOwnedChildren(std::vector<SceneNode *> &out) const {
+    for (GrassClusterSceneNode *cluster : _clusterPool) {
+        if (cluster) {
+            out.push_back(cluster);
+        }
+    }
+    for (const auto &entry : _materializedClusters) {
+        for (GrassClusterSceneNode *cluster : entry.second) {
+            if (cluster) {
+                out.push_back(cluster);
+            }
+        }
     }
 }
 
@@ -92,7 +108,7 @@ void GrassSceneNode::update(float dt) {
         auto &clusters = _materializedClusters.find(faceIdx)->second;
         for (auto &cluster : clusters) {
             _children.erase(cluster);
-            _clusterPool.push(cluster);
+            _clusterPool.push_back(cluster);
         }
         _materializedClusters.erase(faceIdx);
     }
@@ -134,8 +150,8 @@ void GrassSceneNode::update(float dt) {
             if (_hasLightmapUV) {
                 lightmapUV = *mesh->tryFaceUV2(face, baryPosition);
             }
-            auto cluster = _clusterPool.top();
-            _clusterPool.pop();
+            auto cluster = _clusterPool.back();
+            _clusterPool.pop_back();
             cluster->setLocalTransform(glm::translate(position));
             cluster->setVariant(getRandomGrassVariant());
             cluster->setLightmapUV(std::move(lightmapUV));

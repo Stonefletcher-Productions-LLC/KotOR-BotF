@@ -38,6 +38,10 @@ void Models::clear() {
     _cache.clear();
 }
 
+void Models::pruneUnused() {
+    _cache.sweepUnreferenced();
+}
+
 std::shared_ptr<Model> Models::get(const std::string &resRef) {
     // "null" (MDL) and "****" (2DA) are the data's spellings of "none".
     if (resRef.empty() || resRef == "null" || resRef == "NULL" || resRef == "****") {

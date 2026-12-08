@@ -464,6 +464,14 @@ public:
 
     void clear() override;
 
+    /**
+     * Reclaims every node in `_nodes` that is unreachable from registered
+     * roots, active/probe cameras, fading models, and externally held
+     * `std::shared_ptr<SceneNode>` handles.
+     */
+    void sweepUnreferenced();
+    size_t nodeCount() const { return _nodes.size(); }
+
     void setSpeedBlur(bool enabled) override { _frameEffects.speedBlur = enabled; }
     void setSpeedBlurRatio(float ratio) override { _frameEffects.speedBlurRatio = ratio; }
     bool isSpeedBlurEnabled() const override { return _frameEffects.speedBlur; }

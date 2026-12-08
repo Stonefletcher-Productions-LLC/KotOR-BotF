@@ -8,6 +8,7 @@
  */
 
 #include <algorithm>
+#include <memory>
 #include <set>
 
 #include <gmock/gmock.h>
@@ -3624,4 +3625,70 @@ TEST(RuntimeSession, played_time_counts_whole_seconds_and_carries_the_rest) {
     EXPECT_EQ(11u, game.party().persistedState().playedSeconds);
     TestGameModule::advancePlayedTime(game, 0.5f);
     EXPECT_EQ(12u, game.party().persistedState().playedSeconds);
+}
+
+TEST(RuntimeSession, unregister_runtime_object_breaks_mutual_action_target_cycles) {
+    TestEngine engine;
+    engine.init();
+    NiceMock<scene::MockSceneGraph> sceneGraph;
+    configureRuntimeMocks(engine, sceneGraph);
+    StubConsole console;
+    Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
+
+    int executions = 0;
+    std::weak_ptr<Creature> weakA;
+    std::weak_ptr<Creature> weakB;
+    std::weak_ptr<Creature> weakSelf;
+    {
+        auto creatureA = game.newCreature();
+        auto creatureB = game.newCreature();
+        auto selfTarget = game.newCreature();
+
+        creatureA->addAction(game.newAction<TargetCountingAction>(creatureB, executions));
+        creatureB->addAction(game.newAction<TargetCountingAction>(creatureA, executions));
+        selfTarget->addAction(game.newAction<TargetCountingAction>(selfTarget, executions));
+
+        weakA = creatureA;
+        weakB = creatureB;
+        weakSelf = selfTarget;
+    }
+
+    ASSERT_FALSE(weakA.expired());
+    ASSERT_FALSE(weakB.expired());
+    ASSERT_FALSE(weakSelf.expired());
+
+    game.retireActiveModuleRuntime();
+
+    EXPECT_TRUE(weakA.expired());
+    EXPECT_TRUE(weakB.expired());
+    EXPECT_TRUE(weakSelf.expired());
+    EXPECT_EQ(0, executions);
+}
+
+TEST(RuntimeSession, retire_active_module_clears_module_shadows_and_preserves_session_shadows) {
+    TestEngine engine;
+    engine.init();
+    NiceMock<scene::MockSceneGraph> sceneGraph;
+    configureRuntimeMocks(engine, sceneGraph);
+    StubConsole console;
+    Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
+
+    auto stubGff = resource::Gff::Builder().build();
+    game.captureSaveResourceShadow({SaveResourceKind::Nfo, {}}, *stubGff);
+    game.captureSaveResourceShadow({SaveResourceKind::GlobalVars, {}}, *stubGff);
+    game.captureSaveResourceShadow({SaveResourceKind::PartyTable, {}}, *stubGff);
+    game.captureSaveResourceShadow({SaveResourceKind::ModuleIfo, "mod_a"}, *stubGff);
+    game.captureSaveResourceShadow({SaveResourceKind::AreaAre, "area_a"}, *stubGff);
+    game.captureSaveResourceShadow({SaveResourceKind::AreaGit, "area_a"}, *stubGff);
+
+    ASSERT_EQ(6u, game.saveResourceShadows().size());
+
+    game.retireActiveModuleRuntime();
+
+    EXPECT_EQ(nullptr, game.saveResourceShadows().find({SaveResourceKind::ModuleIfo, "mod_a"}));
+    EXPECT_EQ(nullptr, game.saveResourceShadows().find({SaveResourceKind::AreaAre, "area_a"}));
+    EXPECT_EQ(nullptr, game.saveResourceShadows().find({SaveResourceKind::AreaGit, "area_a"}));
+    EXPECT_NE(nullptr, game.saveResourceShadows().find({SaveResourceKind::Nfo, {}}));
+    EXPECT_NE(nullptr, game.saveResourceShadows().find({SaveResourceKind::GlobalVars, {}}));
+    EXPECT_NE(nullptr, game.saveResourceShadows().find({SaveResourceKind::PartyTable, {}}));
 }

@@ -17,6 +17,9 @@
 
 #pragma once
 
+#include <map>
+#include <vector>
+
 #include "reone/graphics/modelnode.h"
 #include "reone/graphics/types.h"
 
@@ -59,6 +62,7 @@ public:
     void update(float dt) override;
 
     void renderLeafs(IRenderPass &pass, const std::vector<SceneNode *> &leafs) override;
+    void collectOwnedChildren(std::vector<SceneNode *> &out) const override;
 
     int getNumClustersInFace(float area) const;
     int getRandomGrassVariant() const;
@@ -68,7 +72,7 @@ private:
     graphics::ModelNode &_aabbNode;
 
     std::vector<int> _grassFaces;
-    std::stack<GrassClusterSceneNode *> _clusterPool;                          /**< pre-allocated pool of clusters */
+    std::vector<GrassClusterSceneNode *> _clusterPool;                         /**< pre-allocated pool of clusters */
     std::map<int, std::vector<GrassClusterSceneNode *>> _materializedClusters; /**< materialized clusters grouped by face */
     bool _hasLightmapUV {true};
 };

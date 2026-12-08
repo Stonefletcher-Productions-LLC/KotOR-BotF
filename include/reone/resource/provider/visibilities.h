@@ -29,6 +29,7 @@ public:
     virtual ~IVisibilities() = default;
 
     virtual void clear() = 0;
+    virtual void pruneUnused() {}
 
     virtual std::shared_ptr<Visibility> get(const std::string &key) = 0;
 };
@@ -41,6 +42,10 @@ public:
 
     void clear() override {
         _objects.clear();
+    }
+
+    void pruneUnused() override {
+        _objects.sweepUnreferenced();
     }
 
     std::shared_ptr<Visibility> get(const std::string &key) override {

@@ -17,6 +17,8 @@
 
 #pragma once
 
+#include <vector>
+
 #include "reone/graphics/aabb.h"
 
 #include "childlist.h"
@@ -65,6 +67,15 @@ public:
     virtual void update(float dt);
 
     virtual void renderLeafs(IRenderPass &pass, const std::vector<SceneNode *> &leafs) {
+    }
+
+    /**
+     * Collects child scene nodes owned by this node outside `_children` (such
+     * as pre-allocated particle or grass-cluster pools) so
+     * `SceneGraph::sweepUnreferenced()` keeps them alive while this node lives.
+     */
+    virtual void collectOwnedChildren(std::vector<SceneNode *> &out) const {
+        (void)out;
     }
 
     bool isEnabled() const { return _enabled; }

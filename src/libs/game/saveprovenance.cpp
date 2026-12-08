@@ -137,5 +137,20 @@ const SaveGffShadow *SaveResourceShadows::find(const SaveResourceKey &key) const
     return found == _shadows.end() ? nullptr : &found->second;
 }
 
+void SaveResourceShadows::clearModuleScoped() {
+    for (auto it = _shadows.begin(); it != _shadows.end();) {
+        switch (it->first.kind) {
+        case SaveResourceKind::ModuleIfo:
+        case SaveResourceKind::AreaAre:
+        case SaveResourceKind::AreaGit:
+            it = _shadows.erase(it);
+            break;
+        default:
+            ++it;
+            break;
+        }
+    }
+}
+
 } // namespace game
 } // namespace reone
