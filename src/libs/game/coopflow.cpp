@@ -74,9 +74,16 @@ CoopReadyCheck::Outcome CoopReadyCheck::evaluate(float now) {
     size_t ready = std::count_if(_players.begin(), _players.end(), [](const Player &player) {
         return player.answer == net::ReadyAnswer::Ready;
     });
+    size_t notReady = std::count_if(_players.begin(), _players.end(), [](const Player &player) {
+        return player.answer == net::ReadyAnswer::NotReady;
+    });
     Outcome outcome = Outcome::Pending;
     if (_forced || (!_players.empty() && ready == _players.size())) {
         outcome = Outcome::Passed;
+    } else if (notReady > 0 && (_players.size() - notReady) * 2 <= _players.size()) {
+        // "Not ready" answers already rule out a majority: end the check now,
+        // so the exit is usable again at once instead of after the timeout.
+        outcome = Outcome::Cancelled;
     } else if (now >= _deadline) {
         // Past the timeout a majority carries the vote; otherwise nobody moves.
         outcome = ready * 2 > _players.size() ? Outcome::Passed : Outcome::Cancelled;

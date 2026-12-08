@@ -59,7 +59,8 @@ public:
     /** End an active check when its participants can no longer vote. */
     void cancel();
 
-    /** Passed or Cancelled end the check (active() turns false). */
+    /** Passed or Cancelled end the check (active() turns false). It is Cancelled
+     * as soon as "Not ready" answers rule out a majority, not only at the timeout. */
     Outcome evaluate(float now);
 
     uint16_t secondsLeft(float now) const;
