@@ -29,6 +29,7 @@ the co-op campaign mod by [Stonefletcher Productions](https://stonefletcher.com)
 | [Roadmaps and playtest evidence](tracker/ROADMAPS.md) | Milestones for both co-op modes, shared gates and the issue index |
 | [Hub playtests](dev/campaign-hubs.md) | Ebon Hawk, Taris hideout and story-controlled party changes |
 | [Mod compatibility](dev/mod-compatibility.md) | The tested mod setup and known gaps |
+| [Upstream pull requests](dev/upstream-prs.md) | What we send back to McChaffeeFAF/reone's `coop/next`, and what stays here |
 
 ## Build and contribute
 

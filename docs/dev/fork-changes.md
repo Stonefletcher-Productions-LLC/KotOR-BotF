@@ -12,7 +12,8 @@ Both Windows machines passed 4,151 tests. The physical replay covered
 the earned Hawk banter, companion reassignment, save/reload and normal departure.
 
 [Initial migration](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/40) |
-[Upstream sync and validation](upstream-integration-42.md)
+[Upstream sync and validation](upstream-integration-42.md) |
+[Upstream pull requests](upstream-prs.md)
 
 ## Changes on the current base
 

@@ -346,9 +346,6 @@ void Game::consoleMoveTo(const ConsoleArgs &args) {
     if (parsed.positional.size() < 2 || parsed.positional.size() > 4) {
         throw std::runtime_error("Usage: moveto x y [z] [run=1] [@id|tag]");
     }
-    if (isDialogUnderWay()) {
-        throw std::runtime_error("Cannot queue movement while dialogue is under way");
-    }
     auto actor = findConsoleActor(parsed.actor);
     auto area = getConsoleArea();
 
@@ -386,10 +383,12 @@ void Game::consoleMoveTo(const ConsoleArgs &args) {
     // Queue as a player click does: drop what the creature was doing, then
     // act. MoveToLocation is the action ActionMoveToLocation queues; it walks
     // through Creature::navigateTo, and has the run flag MoveToPoint lacks.
+    // Deliberately not flagged a user action: a diagnostic order is not the
+    // steering full-screen dialogue takes away, and the co-op gate scripts
+    // walk the party while a bark or a held conversation is up.
     actor->clearAllActions();
-    auto move = newAction<MoveToLocationAction>(std::make_shared<Location>(dest, actor->getFacing()), run);
-    move->setUserAction(true);
-    actor->addAction(std::move(move));
+    actor->addAction(newAction<MoveToLocationAction>(
+        std::make_shared<Location>(dest, actor->getFacing()), run));
 
     std::string line = str(boost::format("moveto queued id=%u tag=%s from=%s to=%s run=%d z=%s dist=%.2f") %
                            actor->id() % actor->tag() % formatVec3(from) % formatVec3(dest) %
@@ -404,9 +403,6 @@ void Game::consoleMoveToObject(const ConsoleArgs &args) {
     if (parsed.positional.empty() || parsed.positional.size() > 3) {
         throw std::runtime_error("Usage: movetoobject id|tag [run=1] [distance] [@id|tag]");
     }
-    if (isDialogUnderWay()) {
-        throw std::runtime_error("Cannot queue movement while dialogue is under way");
-    }
     auto actor = findConsoleActor(parsed.actor);
     auto target = findConsoleObject(parsed.positional[0]);
     auto runArg = parsed.value(1, "run");
@@ -415,10 +411,9 @@ void Game::consoleMoveToObject(const ConsoleArgs &args) {
     float distance = distanceArg ? parseFloatArg(*distanceArg, "distance") : 1.0f;
 
     glm::vec3 from(actor->position());
+    // Not a user action, for the same reason as consoleMoveTo.
     actor->clearAllActions();
-    auto move = newAction<MoveToObjectAction>(target, run, distance);
-    move->setUserAction(true);
-    actor->addAction(std::move(move));
+    actor->addAction(newAction<MoveToObjectAction>(target, run, distance));
 
     std::string line = str(boost::format("movetoobject queued id=%u tag=%s target=%u tag=%s from=%s to=%s run=%d distance=%.2f") %
                            actor->id() % actor->tag() % target->id() % target->tag() % formatVec3(from) %
