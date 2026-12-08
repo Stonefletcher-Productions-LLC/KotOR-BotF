@@ -11136,14 +11136,16 @@ TEST_F(CoopStatusTest, the_status_asks_for_a_route_only_where_it_wants_one) {
     EXPECT_EQ(0, _fake->pingQueries) << "the link's real-time status carries the ping";
 
     // The recorder drops the route: asked for none, the status leaves it out
-    // and makes no detailed query for it.
+    // and makes no detailed query for it. It still reads the link once per
+    // connection, the real-time status that carries the ping.
+    _fake->forgetQueries();
     auto lean = _session->statusJson(false);
     auto &leanClient = lean.at("clients").as_array().at(0).as_object();
     EXPECT_FALSE(leanClient.contains("route"));
-    EXPECT_EQ(1, _fake->routeQueries) << "no second detailed status";
-    EXPECT_EQ(1, _fake->linkQueries);
+    EXPECT_EQ(0, _fake->routeQueries) << "no detailed status for a route the line drops";
+    EXPECT_EQ(1, _fake->linkQueries) << "one real-time status, for the ping and the link";
     EXPECT_EQ(42, leanClient.at("pingMs").to_number<int>());
-    EXPECT_EQ(0, _fake->pingQueries);
+    EXPECT_EQ(0, _fake->pingQueries) << "the link's real-time status carries the ping";
 }
 
 class CoopHostileTest : public CoopNetTest {
