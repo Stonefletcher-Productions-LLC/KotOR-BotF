@@ -16,6 +16,7 @@ set(NET_HEADERS
     ${NET_INCLUDE_DIR}/routerace.h
     ${NET_INCLUDE_DIR}/routermapping.h
     ${NET_INCLUDE_DIR}/signallink.h
+    ${NET_INCLUDE_DIR}/stallwatch.h
     ${NET_INCLUDE_DIR}/transport.h)
 
 set(NET_SOURCES

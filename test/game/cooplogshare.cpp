@@ -3,6 +3,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <sstream>
 
 #include <gtest/gtest.h>
@@ -184,4 +185,106 @@ TEST(CoopLogShare, folder_names_are_safe) {
     EXPECT_EQ("player", coopLogFolderName("..."));
     EXPECT_EQ("player", coopLogFolderName(""));
     EXPECT_EQ(32u, coopLogFolderName(std::string(64, 'a')).size());
+}
+
+TEST(CoopLogShare, outbox_detects_truncation_to_zero_and_regrowth_to_same_size) {
+    TemporaryFolder folder;
+    auto log = folder.path / "engine.log";
+    append(log, "first!\n");
+    CoopLogOutbox outbox({{LogFile::Current, log}}, {});
+
+    auto first = outbox.next();
+    ASSERT_TRUE(first);
+    EXPECT_EQ("first!\n", first->text);
+    EXPECT_FALSE(outbox.next());
+
+    // Truncate to empty, observe empty, then write the exact same byte count.
+    {
+        std::ofstream truncated(log, std::ios::binary | std::ios::trunc);
+    }
+    EXPECT_FALSE(outbox.next());
+    append(log, "again!\n");
+    auto second = outbox.next();
+    ASSERT_TRUE(second);
+    EXPECT_EQ("again!\n", second->text);
+}
+
+TEST(CoopLogShare, feed_reads_on_a_background_thread_and_restarts_numbering_for_preread_chunks) {
+    TemporaryFolder folder;
+    auto log = folder.path / "engine.log";
+    auto previous = previousLogPath(log);
+    append(previous, "previous run\n");
+    append(log, "first line\n");
+
+    auto outbox = std::make_unique<CoopLogOutbox>(
+        std::vector<CoopLogOutbox::Source> {{LogFile::Current, log}, {LogFile::Previous, previous}},
+        std::vector<std::string> {},
+        kCoopLogShareMaxBytes,
+        64);
+    CoopLogFeed feed(std::move(outbox), 4, std::chrono::milliseconds(10));
+
+    // Previous log goes first, then current; each file is numbered from 0 on take().
+    ASSERT_TRUE(feed.waitReady(std::chrono::seconds(2)));
+    EXPECT_TRUE(feed.hasReady());
+    auto first = feed.take();
+    ASSERT_TRUE(first);
+    EXPECT_EQ(LogFile::Previous, first->file);
+    EXPECT_EQ(0u, first->seq);
+    EXPECT_EQ("previous run\n", first->text);
+
+    ASSERT_TRUE(feed.waitReady(std::chrono::seconds(2)));
+    auto second = feed.take();
+    ASSERT_TRUE(second);
+    EXPECT_EQ(LogFile::Current, second->file);
+    EXPECT_EQ(0u, second->seq);
+    EXPECT_EQ("first line\n", second->text);
+    EXPECT_FALSE(feed.take());
+
+    // Pre-read chunks already waiting in the queue still start from 0 after a reconnect.
+    append(log, "after reconnect\n");
+    ASSERT_TRUE(feed.waitReady(std::chrono::seconds(2)));
+    feed.restartNumbering();
+    auto third = feed.take();
+    ASSERT_TRUE(third);
+    EXPECT_EQ(LogFile::Current, third->file);
+    EXPECT_EQ(0u, third->seq);
+    EXPECT_EQ("after reconnect\n", third->text);
+}
+
+TEST(CoopLogShare, feed_pauses_on_consent_withdrawal_and_resumes_in_sequence) {
+    TemporaryFolder folder;
+    auto log = folder.path / "engine.log";
+    append(log, "before pause\n");
+
+    auto outbox = std::make_unique<CoopLogOutbox>(
+        std::vector<CoopLogOutbox::Source> {{LogFile::Current, log}},
+        std::vector<std::string> {},
+        kCoopLogShareMaxBytes,
+        64);
+    // readAhead == 1: once the first chunk is ready, the reader cannot start another until it is taken.
+    CoopLogFeed feed(std::move(outbox), 1, std::chrono::milliseconds(10));
+
+    ASSERT_TRUE(feed.waitReady(std::chrono::seconds(2)));
+    feed.setPaused(true);
+
+    auto first = feed.take();
+    ASSERT_TRUE(first);
+    EXPECT_EQ(LogFile::Current, first->file);
+    EXPECT_EQ(0u, first->seq);
+    EXPECT_EQ("before pause\n", first->text);
+
+    // While paused (consent withdrawn), new log lines are not read.
+    append(log, "written while paused\n");
+    EXPECT_FALSE(feed.waitReady(std::chrono::milliseconds(50)));
+    EXPECT_FALSE(feed.hasReady());
+    EXPECT_FALSE(feed.take());
+
+    // Resuming (consent restored) picks up where it left off with continuous sequence numbering.
+    feed.setPaused(false);
+    ASSERT_TRUE(feed.waitReady(std::chrono::seconds(2)));
+    auto second = feed.take();
+    ASSERT_TRUE(second);
+    EXPECT_EQ(LogFile::Current, second->file);
+    EXPECT_EQ(1u, second->seq);
+    EXPECT_EQ("written while paused\n", second->text);
 }

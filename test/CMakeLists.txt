@@ -80,6 +80,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/net/signallink.cpp
     ${TESTS_SOURCE_DIR}/net/routermapping.cpp
     ${TESTS_SOURCE_DIR}/net/routerace.cpp
+    ${TESTS_SOURCE_DIR}/net/stallwatch.cpp
     ${TESTS_SOURCE_DIR}/game/actionactor.cpp
     ${TESTS_SOURCE_DIR}/game/area.cpp
     ${TESTS_SOURCE_DIR}/game/c10movement.cpp

@@ -23,9 +23,12 @@
 #include <cstdlib>
 #include <ctime>
 #include <fstream>
+#include <functional>
 #include <sstream>
 
 #include <boost/json.hpp>
+
+#include "reone/system/threadutil.h"
 
 namespace reone {
 
@@ -214,11 +217,25 @@ std::optional<net::LogChunk> CoopLogOutbox::nextFrom(State &state) {
     if (state.finished) {
         return std::nullopt;
     }
+    if (state.sent >= _maxBytesPerFile) {
+        state.finished = true;
+        return std::nullopt;
+    }
     std::error_code ec;
     auto size = std::filesystem::file_size(state.source.path, ec);
     if (ec) {
         if (state.source.file == net::LogFile::Previous) {
             state.finished = true; // no previous run, or its log is gone
+        }
+        return std::nullopt;
+    }
+    if (state.started && size < state.offset) {
+        state.offset = 0; // the file started over
+    }
+    if (size == 0 || (state.started && size == state.offset)) {
+        state.started = true;
+        if (state.source.file == net::LogFile::Previous) {
+            state.finished = true;
         }
         return std::nullopt;
     }
@@ -240,10 +257,6 @@ std::optional<net::LogChunk> CoopLogOutbox::nextFrom(State &state) {
     }
     if (size < state.offset) {
         state.offset = 0; // the file started over
-    }
-    if (state.sent >= _maxBytesPerFile) {
-        state.finished = true;
-        return std::nullopt;
     }
     uint64_t available = std::min<uint64_t>(size - state.offset, _maxBytesPerFile - state.sent);
     if (available == 0) {
@@ -289,6 +302,98 @@ std::optional<net::LogChunk> CoopLogOutbox::nextFrom(State &state) {
         chunk.seq = state.seq++;
         chunk.text = std::move(text);
         return chunk;
+    }
+}
+
+CoopLogFeed::CoopLogFeed(std::unique_ptr<CoopLogOutbox> outbox, size_t readAhead, std::chrono::milliseconds lookEvery) :
+    _outbox(std::move(outbox)),
+    _readAhead(std::max<size_t>(1, readAhead)),
+    _lookEvery(std::max(std::chrono::milliseconds(1), lookEvery)),
+    _thread(startThread("logshare", [this]() { run(); })) {
+}
+
+CoopLogFeed::~CoopLogFeed() {
+    {
+        std::lock_guard<std::mutex> lock(_mutex);
+        _stop = true;
+    }
+    _changed.notify_all();
+    if (_thread.joinable()) {
+        _thread.join();
+    }
+}
+
+bool CoopLogFeed::hasReady() const {
+    std::lock_guard<std::mutex> lock(_mutex);
+    return !_ready.empty();
+}
+
+std::optional<net::LogChunk> CoopLogFeed::take() {
+    std::optional<net::LogChunk> chunk;
+    {
+        std::lock_guard<std::mutex> lock(_mutex);
+        if (_ready.empty()) {
+            return std::nullopt;
+        }
+        chunk = std::move(_ready.front());
+        _ready.pop_front();
+    }
+    _changed.notify_all(); // room for the reader to read one more
+    auto index = static_cast<size_t>(chunk->file);
+    if (index < _nextSeq.size()) {
+        chunk->seq = _nextSeq[index]++;
+    }
+    return chunk;
+}
+
+void CoopLogFeed::setPaused(bool paused) {
+    {
+        std::lock_guard<std::mutex> lock(_mutex);
+        if (_paused == paused) {
+            return;
+        }
+        _paused = paused;
+    }
+    _changed.notify_all();
+}
+
+void CoopLogFeed::restartNumbering() {
+    _nextSeq.fill(0);
+}
+
+bool CoopLogFeed::waitReady(std::chrono::milliseconds timeout) {
+    std::unique_lock<std::mutex> lock(_mutex);
+    _changed.wait_for(lock, timeout, [this]() { return _stop || !_ready.empty(); });
+    return !_ready.empty();
+}
+
+void CoopLogFeed::run() {
+    std::unique_lock<std::mutex> lock(_mutex);
+    while (!_stop) {
+        if (_paused || _ready.size() >= _readAhead) {
+            _changed.wait(lock, [this]() { return _stop || (!_paused && _ready.size() < _readAhead); });
+            continue;
+        }
+        lock.unlock();
+        std::optional<net::LogChunk> chunk;
+        if (_outbox) {
+            try {
+                chunk = _outbox->next(); // the file work, with nothing held
+            } catch (const std::exception &) {
+                // A log that cannot be read now is looked at again later.
+            }
+        }
+        lock.lock();
+        if (_stop) {
+            break;
+        }
+        if (chunk) {
+            _ready.push_back(std::move(*chunk));
+            _changed.notify_all();
+        } else if (!_paused) {
+            // Nothing new (or a line still being written): look again in a while.
+            _changed.wait_for(lock, _lookEvery, [this]() { return _stop || _paused; });
+        }
     }
 }
 

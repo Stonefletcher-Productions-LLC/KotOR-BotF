@@ -3559,8 +3559,8 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
             _reconnectPromptShown = false;
             _everJoined = true;
             _rejoinToken = _welcome.rejoinToken;
-            if (_logOutbox) {
-                _logOutbox->restartNumbering(); // a new connection: the host counts its chunks from 0
+            if (_logFeed) {
+                _logFeed->restartNumbering(); // a new connection: the host counts its chunks from 0
             }
             saveRejoinToken(_config.rejoinStore, _config.sessionKey, _config.playerName, _rejoinToken, unixNow());
             if (_config.mode.empty()) {

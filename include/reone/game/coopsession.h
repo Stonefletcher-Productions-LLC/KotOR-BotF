@@ -1599,7 +1599,7 @@ private:
     uint64_t _rejoinToken {0};
     bool _everJoined {false};
     // Client: this game's logs on their way to the host (cooplogshare.h).
-    std::unique_ptr<CoopLogOutbox> _logOutbox;
+    std::unique_ptr<CoopLogFeed> _logFeed;
     std::chrono::steady_clock::time_point _logSendNext;
     bool _logShareAnnounced {false};
     // Host: each guest's shared logs, by client id.
