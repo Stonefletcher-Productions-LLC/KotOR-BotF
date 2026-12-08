@@ -3377,6 +3377,39 @@ TEST_F(CoopCompanionCombatTest, an_idle_party_ai_companion_joins_a_fight_against
     EXPECT_EQ(_sith, traskTarget());
 }
 
+// Playtest v0.2.17 (Taris, Paired Mode): Carth, the lone companion partnering
+// the guest, followed the guest's character through its fights and never
+// joined in. The host keeps the idle partner on a FollowLeader after the
+// guest's character that never completes, and the retail party scripts only
+// see the host's leader fight: that follow must not keep it out of the fight.
+TEST_F(CoopCompanionCombatTest, the_guest_s_following_partner_joins_the_guest_s_fight) {
+    joinWithCharacter(); // the guest drives its own character; Trask partners it
+    tick();
+    auto guest = _game->getObjectById<Creature>(guestCharacterId());
+    ASSERT_TRUE(guest);
+    ASSERT_TRUE(_session->isPlayerControlled(guest->id()));
+    ASSERT_FALSE(_session->isPlayerControlled(_trask->id()));
+    ASSERT_EQ(guest, _session->pairedFollowLeader(_trask->id())) << "Trask follows the guest's character";
+
+    _trask->clearAllActions();
+    _trask->addAction(_game->newAction<FollowLeaderAction>());
+    _trask->setObjectSeen(_sith, true);
+    idle(2.0f);
+    ASSERT_EQ(1u, _trask->actions().size());
+    EXPECT_EQ(ActionType::FollowLeader, _trask->getCurrentAction()->type()) << "no fight to join: it keeps following";
+
+    // The Sith fights the guest's character, not the host's party.
+    auto attack = _game->newAction<AttackObjectAction>(guest);
+    _sith->addAction(attack);
+    _game->combat().addAction(attack, *_sith);
+    idle(1.25f);
+    EXPECT_EQ(_sith, traskTarget()) << "the partner joins its guest's fight";
+    for (const auto &action : _trask->actions()) {
+        EXPECT_NE(ActionType::FollowLeader, action->type()) << "the follow no longer holds the attack back";
+        EXPECT_FALSE(action->isUserAction());
+    }
+}
+
 TEST_F(CoopCompanionCombatTest, the_leader_does_not_idle_engage) {
     traskJoins();
     auto leader = _game->party().getLeader();

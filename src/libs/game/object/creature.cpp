@@ -14925,9 +14925,23 @@ void Creature::updateIdleEngage(float dt) {
         _brainFollowBack = current && current->type() == ActionType::FollowLeader &&
                            coopcontrol::idleEngageAsksRoundScript(controlFacts(*this));
     }
+    // Paired Mode: the companion partnering the guest follows the guest's
+    // character with a FollowLeader that never completes while the guest
+    // stands (FollowLeaderAction keeps running once caught up), and the host
+    // queues it again whenever the queue empties (CoopSession's paired
+    // follower upkeep, updateIdleFollow). The retail party scripts only see
+    // the host's leader fight, so this scan is how the partner joins its
+    // guest's fight: that follow counts as idle (playtest v0.2.17: Carth
+    // followed the guest through its fights and never joined in).
+    auto *coop = _game.coop();
+    const bool partnerFollow =
+        !actions().empty() && coop && coop->pairedFollowLeader(id()) &&
+        std::all_of(actions().begin(), actions().end(), [](const auto &action) {
+            return action && action->type() == ActionType::FollowLeader && !action->isUserAction();
+        });
     // Only a character with nothing to do: any order of its own (a walk, an
     // attack, a skill, a following step) is left to run.
-    if ((!actions().empty() && !_brainFollowBack) || _dead || isTemporarilyDead()) {
+    if ((!actions().empty() && !_brainFollowBack && !partnerFollow) || _dead || isTemporarilyDead()) {
         _engageIdle = 0.0f;
         return;
     }
@@ -14948,7 +14962,6 @@ void Creature::updateIdleEngage(float dt) {
     if (!area) {
         return;
     }
-    auto *coop = _game.coop();
     auto ownSide = [&](const Object *object) {
         auto *creature = object ? dyn_cast<Creature>(object) : nullptr;
         return creature && !creature->isDead() &&
@@ -15005,6 +15018,11 @@ void Creature::updateIdleEngage(float dt) {
         return;
     }
     debug(LogChannel::Global, "Idle %s engages %s", tag(), nearest->tag());
+    if (partnerFollow && !_brainFollowBack) {
+        // Left queued, the follow would hold the round's orders behind it for
+        // good. (The brain's own follow-back it replaces itself.)
+        removeActionsOfType(ActionType::FollowLeader);
+    }
     if (coopcontrol::idleEngageAsksRoundScript(controlFacts(*this))) {
         // A companion under the party AI: let its own round script choose
         // (talents, the target it prefers) and fall back on a plain attack.
