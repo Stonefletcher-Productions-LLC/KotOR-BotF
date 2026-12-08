@@ -107,6 +107,7 @@
 #include "reone/graphics/animation.h"
 #include "reone/graphics/model.h"
 #include "reone/graphics/modelnode.h"
+#include "reone/scene/node/camera.h"
 #include "reone/scene/node/model.h"
 #include "reone/scene/node/trigger.h"
 #include "reone/audio/source.h"
@@ -19505,6 +19506,13 @@ TEST_F(CoopGuestCommandTest, a_mine_the_host_shows_is_listed_for_a_guests_pointe
     ASSERT_TRUE(mine->isTrapped());
     TestCoopSession::bindReplica(*_session, kHostMine, mine->id());
     _player->setPosition({0.0f, 0.0f, -2.0f});
+    ON_CALL(_sceneGraph, newCamera()).WillByDefault(Invoke([this]() {
+        return std::make_shared<scene::CameraSceneNode>(
+            _sceneGraph,
+            _engine.services().graphics,
+            _engine.services().audio,
+            _engine.services().resource);
+    }));
     auto camera = _game->newStaticCamera();
     auto cameraGff = Gff::Builder()
                          .field(Gff::Field::newInt("CameraID", 1))
