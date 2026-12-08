@@ -211,6 +211,14 @@ void EmitterSceneNode::init() {
     }
 }
 
+void EmitterSceneNode::collectOwnedChildren(std::vector<SceneNode *> &out) const {
+    for (ParticleSceneNode *particle : _particlePool) {
+        if (particle) {
+            out.push_back(particle);
+        }
+    }
+}
+
 void EmitterSceneNode::applyAnimatedControllers(
     const std::vector<std::pair<uint16_t, float>> &floats,
     const std::vector<std::pair<uint16_t, glm::vec3>> &vectors) {

@@ -50,6 +50,7 @@ public:
     void update(float dt) override;
 
     void renderLeafs(IRenderPass &pass, const std::vector<SceneNode *> &leafs) override;
+    void collectOwnedChildren(std::vector<SceneNode *> &out) const override;
 
     /** Scales how opaque the emitter draws its particles (presentation only). */
     void setAlphaScale(float scale) { _alphaScale = scale; }

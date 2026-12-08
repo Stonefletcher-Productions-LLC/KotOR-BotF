@@ -1,18 +1,23 @@
 /* Copyright (c) 2026 The reone project contributors */
 
+#include <memory>
 #include <optional>
 
 #include <gtest/gtest.h>
 
 #include "reone/graphics/animation.h"
+#include "reone/graphics/mesh.h"
 #include "reone/graphics/model.h"
 #include "reone/graphics/modelnode.h"
 #include "reone/graphics/options.h"
 #include "reone/graphics/texture.h"
+#include "reone/graphics/types.h"
 #include "reone/graphics/walkmesh.h"
 #include "reone/scene/graph.h"
 #include "reone/scene/graphs.h"
 #include "reone/scene/node/camera.h"
+#include "reone/scene/node/emitter.h"
+#include "reone/scene/node/grass.h"
 #include "reone/scene/node/light.h"
 #include "reone/scene/node/model.h"
 #include "reone/scene/node/walkmesh.h"
@@ -381,4 +386,104 @@ TEST(SceneGraph, shadow_light_of_a_model_the_camera_culls_still_counts) {
     fixture.moveCamera(glm::vec3(0.0f, 500.0f, 0.0f));
     EXPECT_EQ(fixture.shadowAt(), glm::vec3(2.0f, 0.0f, 0.0f));
     EXPECT_TRUE(model.isCulled());
+}
+
+namespace {
+
+std::shared_ptr<Model> makeFountainEmitterModel(const std::string &name) {
+    auto rootNode = std::make_shared<ModelNode>(0, "root", glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), true, nullptr);
+    auto emitter = std::make_shared<ModelNode::Emitter>();
+    emitter->updateMode = ModelNode::Emitter::UpdateMode::Fountain;
+    emitter->renderMode = ModelNode::Emitter::RenderMode::Normal;
+    auto emitterNode = std::make_shared<ModelNode>(1, "fountain", glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), true, rootNode.get());
+    emitterNode->setEmitter(emitter);
+    emitterNode->floatTracks()[ControllerTypes::birthrate].add(0.0f, 10.0f);
+    emitterNode->floatTracks()[ControllerTypes::lifeExp].add(0.0f, 1.0f);
+    rootNode->addChild(emitterNode);
+    auto model = std::make_shared<Model>(name, 0, rootNode, std::vector<std::shared_ptr<Animation>>(), "", 1.0f);
+    model->init();
+    return model;
+}
+
+std::shared_ptr<ModelNode> makeGrassAabbNode() {
+    auto aabbNode = std::make_shared<ModelNode>(0, "aabb", glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), false, nullptr);
+    auto triMesh = std::make_shared<ModelNode::TriangleMesh>();
+    triMesh->mesh = std::make_shared<Mesh>(
+        std::vector<Mesh::Vertex>(),
+        Mesh::VertexLayoutBuilder().stride(3 * sizeof(float)).offPosition(0).build(),
+        std::vector<Mesh::Face>());
+    aabbNode->setMesh(triMesh);
+    return aabbNode;
+}
+
+} // namespace
+
+TEST(SceneGraph, clear_sweeps_unreferenced_roots_children_and_pools_while_preserving_externally_held_subtrees) {
+    GraphFixture fixture;
+    auto emitterModel = makeFountainEmitterModel("emitter_model");
+    auto aabbNode = makeGrassAabbNode();
+
+    // Externally held model (simulating a surviving party member) with an emitter particle pool.
+    auto survivorModel = fixture.scene->newModel(emitterModel, ModelUsage::Creature);
+    fixture.scene->addRoot(survivorModel);
+    const size_t survivorNodeCount = fixture.scene->nodeCount();
+    ASSERT_EQ(static_cast<size_t>(3 + kMaxParticles), survivorNodeCount);
+
+    // Transient model and grass roots with no external owners once added to the scene.
+    std::weak_ptr<SceneNode> transientWeak;
+    std::weak_ptr<SceneNode> grassWeak;
+    {
+        auto transientModel = fixture.scene->newModel(emitterModel, ModelUsage::Placeable);
+        transientWeak = transientModel;
+        fixture.scene->addRoot(std::move(transientModel));
+
+        auto grass = fixture.scene->newGrass(GrassProperties(), *aabbNode);
+        grassWeak = grass;
+        fixture.scene->addRoot(std::move(grass));
+    }
+
+    auto camera = fixture.scene->newCamera();
+    camera->setPerspectiveProjection(glm::radians(60.0f), 1.0f, 0.1f, 100.0f);
+    fixture.scene->setActiveCamera(camera.get());
+    ASSERT_GT(fixture.scene->nodeCount(), survivorNodeCount + 2048u);
+
+    fixture.scene->clear();
+
+    EXPECT_TRUE(transientWeak.expired());
+    EXPECT_TRUE(grassWeak.expired());
+    // Only the externally held model subtree (including its pooled particles) and camera remain.
+    EXPECT_EQ(survivorNodeCount + 1u, fixture.scene->nodeCount());
+
+    // Re-attaching the surviving model and stepping it uses its preserved particle pool safely.
+    survivorModel->setCullingEnabled(false);
+    fixture.scene->addRoot(survivorModel);
+    fixture.scene->update(0.2f);
+    auto *survivorEmitter = static_cast<EmitterSceneNode *>(survivorModel->getNodeByName("fountain"));
+    ASSERT_NE(nullptr, survivorEmitter);
+    EXPECT_FALSE(survivorEmitter->children().empty());
+
+    fixture.scene->setActiveCamera(nullptr);
+    camera.reset();
+    survivorModel.reset();
+    fixture.scene->clear();
+    EXPECT_EQ(0u, fixture.scene->nodeCount());
+}
+
+TEST(SceneGraph, sweep_preserves_externally_held_grass_cluster_pool_and_frees_when_released) {
+    GraphFixture fixture;
+    auto aabbNode = makeGrassAabbNode();
+
+    auto grass = fixture.scene->newGrass(GrassProperties(), *aabbNode);
+    const size_t grassNodeCount = fixture.scene->nodeCount();
+    ASSERT_GT(grassNodeCount, 1u);
+
+    // Not registered as a root, only held externally: grass and all pooled clusters stay alive.
+    fixture.scene->clear();
+    EXPECT_EQ(grassNodeCount, fixture.scene->nodeCount());
+
+    std::weak_ptr<SceneNode> grassWeak = grass;
+    grass.reset();
+    fixture.scene->sweepUnreferenced();
+    EXPECT_TRUE(grassWeak.expired());
+    EXPECT_EQ(0u, fixture.scene->nodeCount());
 }

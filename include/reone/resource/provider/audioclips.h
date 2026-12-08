@@ -37,6 +37,7 @@ public:
     virtual ~IAudioClips() = default;
 
     virtual void clear() = 0;
+    virtual void pruneUnused() {}
 
     virtual std::shared_ptr<audio::AudioClip> get(const std::string &key) = 0;
 
@@ -72,6 +73,10 @@ public:
 
     void clear() override {
         _objects.clear();
+    }
+
+    void pruneUnused() override {
+        _objects.sweepUnreferenced();
     }
 
     bool hasMp3(const std::string &resRef) override {

@@ -35,6 +35,10 @@ void Walkmeshes::clear() {
     _cache.clear();
 }
 
+void Walkmeshes::pruneUnused() {
+    _cache.sweepUnreferenced();
+}
+
 std::shared_ptr<Walkmesh> Walkmeshes::get(const std::string &resRef, ResType type) {
     ResourceId id(resRef, type);
     return _cache.get(id, [this, &id](ResourceReads &reads) -> std::shared_ptr<Walkmesh> {

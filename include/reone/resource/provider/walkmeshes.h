@@ -34,6 +34,7 @@ public:
     virtual ~IWalkmeshes() = default;
 
     virtual void clear() = 0;
+    virtual void pruneUnused() {}
 
     virtual std::shared_ptr<graphics::Walkmesh> get(const std::string &resRef, ResType type) = 0;
 };
@@ -43,6 +44,7 @@ public:
     Walkmeshes(resource::IResources &resources);
 
     void clear() override;
+    void pruneUnused() override;
 
     std::shared_ptr<graphics::Walkmesh> get(const std::string &resRef, ResType type) override;
 

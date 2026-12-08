@@ -31,6 +31,7 @@ public:
     virtual ~IGffs() = default;
 
     virtual void clear() = 0;
+    virtual void pruneUnused() {}
 
     virtual std::shared_ptr<Gff> get(const std::string &resRef, ResType type) = 0;
 };
@@ -44,6 +45,11 @@ public:
     void clear() override {
         _cache.clear();
         _k2Cache.clear();
+    }
+
+    void pruneUnused() override {
+        _cache.sweepUnreferenced();
+        _k2Cache.sweepUnreferenced();
     }
 
     std::shared_ptr<Gff> get(const std::string &resRef, ResType type) override {

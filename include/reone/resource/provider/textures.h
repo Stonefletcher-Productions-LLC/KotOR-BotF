@@ -42,6 +42,7 @@ public:
     }
 
     virtual void clear() = 0;
+    virtual void pruneUnused() {}
 
     virtual std::shared_ptr<graphics::Texture> get(const std::string &resRef, graphics::TextureUsage usage = graphics::TextureUsage::Default) = 0;
 
@@ -105,6 +106,7 @@ public:
     void init();
 
     void clear() override;
+    void pruneUnused() override;
 
     std::shared_ptr<graphics::Texture> get(const std::string &resRef, graphics::TextureUsage usage = graphics::TextureUsage::Default) override;
 

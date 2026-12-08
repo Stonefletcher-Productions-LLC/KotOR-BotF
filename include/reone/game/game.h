@@ -3702,6 +3702,7 @@ private:
     void signalKeptEquippedOnLoad();
     void abortRuntimeObjectGraphReplacement();
     void unregisterRuntimeObject(const std::shared_ptr<Object> &object);
+    void pruneUnusedResourceCaches();
     bool isRuntimeObjectAttachable(const Object &object) const;
     std::vector<std::shared_ptr<Object>> collectRuntimeObjectGraph(
         const std::vector<std::shared_ptr<Object>> &roots) const;

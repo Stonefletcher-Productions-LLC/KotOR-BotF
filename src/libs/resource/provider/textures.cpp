@@ -60,6 +60,20 @@ void Textures::clear() {
     ++_surfaceGeneration;
 }
 
+void Textures::pruneUnused() {
+    // Clear derived icon cache first so entries sharing a base Texture with
+    // `_cache` drop their extra reference before `_cache` sweeps.
+    _iconCache.clear();
+    _cache.sweepUnreferenced();
+    for (auto it = _surfaceCache.begin(); it != _surfaceCache.end();) {
+        if (it->second && it->second.use_count() == 1) {
+            it = _surfaceCache.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
 std::shared_ptr<Texture> Textures::get(const std::string &resRef, TextureUsage usage) {
     // "null" (MDL) and "****" (2DA) are the data's spellings of "none".
     if (resRef.empty() || resRef == "null" || resRef == "NULL" || resRef == "****") {

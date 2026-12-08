@@ -15,6 +15,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include <memory>
+
 #include <gtest/gtest.h>
 
 #include "reone/resource/container/utils.h"
@@ -290,4 +292,59 @@ TEST(ResourceReads, stays_current_after_an_unreadable_resource_until_another_sou
     resources.addFolder(folder.path, ResourceOwner::Global, ResourceSourceBucket::LooseDirectory);
 
     EXPECT_FALSE(reads.current());
+}
+
+TEST(DecodedCache, sweep_unreferenced_drops_single_ref_entries_and_keeps_externally_held_entries) {
+    DecodedCache<std::string, int> cache;
+
+    auto held = cache.get("held", [](ResourceReads &) {
+        return std::make_shared<int>(42);
+    }).value;
+    std::weak_ptr<int> unreferencedWeak;
+    {
+        auto unreferenced = cache.get("unreferenced", [](ResourceReads &) {
+            return std::make_shared<int>(99);
+        }).value;
+        unreferencedWeak = unreferenced;
+    }
+
+    ASSERT_EQ(2u, cache.size());
+    EXPECT_EQ(1u, cache.sweepUnreferenced());
+    EXPECT_EQ(1u, cache.size());
+    EXPECT_TRUE(unreferencedWeak.expired());
+    EXPECT_EQ(nullptr, cache.find("unreferenced"));
+    ASSERT_NE(nullptr, cache.find("held"));
+    EXPECT_EQ(held.get(), cache.find("held")->value.get());
+
+    held.reset();
+    EXPECT_EQ(1u, cache.sweepUnreferenced());
+    EXPECT_EQ(0u, cache.size());
+}
+
+TEST(DecodedCache, sweep_unreferenced_reclaims_chained_references_to_fixpoint) {
+    struct Node {
+        std::shared_ptr<Node> dependency;
+    };
+    DecodedCache<std::string, Node> cache;
+
+    std::weak_ptr<Node> superWeak;
+    std::weak_ptr<Node> childWeak;
+    {
+        auto super = cache.get("super", [](ResourceReads &) {
+            return std::make_shared<Node>();
+        }).value;
+        auto child = cache.get("child", [&super](ResourceReads &) {
+            auto node = std::make_shared<Node>();
+            node->dependency = super;
+            return node;
+        }).value;
+        superWeak = super;
+        childWeak = child;
+    }
+
+    ASSERT_EQ(2u, cache.size());
+    EXPECT_EQ(2u, cache.sweepUnreferenced());
+    EXPECT_EQ(0u, cache.size());
+    EXPECT_TRUE(childWeak.expired());
+    EXPECT_TRUE(superWeak.expired());
 }

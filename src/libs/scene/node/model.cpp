@@ -188,6 +188,14 @@ void ModelSceneNode::renderLeafs(IRenderPass &pass, const std::vector<SceneNode 
     }
 }
 
+void ModelSceneNode::collectOwnedChildren(std::vector<SceneNode *> &out) const {
+    for (const auto &entry : _attachments) {
+        if (entry.second) {
+            out.push_back(entry.second);
+        }
+    }
+}
+
 void ModelSceneNode::renderAABB(IRenderPass &pass) {
     auto aabbWorld = _aabb * _absTransform;
     std::vector<glm::vec4> corners;

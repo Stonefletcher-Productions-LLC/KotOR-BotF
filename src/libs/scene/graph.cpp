@@ -17,6 +17,10 @@
 
 #include "reone/scene/graph.h"
 
+#include <algorithm>
+#include <unordered_set>
+#include <vector>
+
 #include "reone/audio/context.h"
 #include "reone/audio/di/services.h"
 #include "reone/audio/source.h"
@@ -103,6 +107,135 @@ void SceneGraph::clear() {
     _shadowLight = nullptr;
     _shadowActive = false;
     _shadowStrength = 0.0f;
+
+    sweepUnreferenced();
+}
+
+void SceneGraph::sweepUnreferenced() {
+    if (_nodes.empty()) {
+        return;
+    }
+
+    std::unordered_set<const SceneNode *> marked;
+    std::vector<const SceneNode *> worklist;
+    marked.reserve(_nodes.size());
+
+    auto mark = [&marked, &worklist](const SceneNode *node) {
+        if (node && marked.insert(node).second) {
+            worklist.push_back(node);
+        }
+    };
+
+    for (const auto &root : _modelRoots) {
+        mark(root.get());
+    }
+    for (const auto &root : _walkmeshRoots) {
+        mark(root.get());
+    }
+    for (const auto &root : _triggerRoots) {
+        mark(root.get());
+    }
+    for (const auto &root : _grassRoots) {
+        mark(root.get());
+    }
+    for (const auto &root : _soundRoots) {
+        mark(root.get());
+    }
+    for (const auto &room : _roomWalkmeshes) {
+        mark(room.get());
+    }
+    for (const auto &fading : _fadingModels) {
+        mark(fading.get());
+    }
+    if (_activeCamera) {
+        mark(_activeCamera);
+    }
+    if (_probeCamera) {
+        mark(_probeCamera.get());
+    }
+    for (const auto &node : _nodes) {
+        if (node && node.use_count() > 1) {
+            mark(node.get());
+        }
+    }
+
+    std::vector<SceneNode *> owned;
+    while (!worklist.empty()) {
+        const SceneNode *current = worklist.back();
+        worklist.pop_back();
+        for (const SceneNode *child : current->children()) {
+            mark(child);
+        }
+        owned.clear();
+        current->collectOwnedChildren(owned);
+        for (const SceneNode *child : owned) {
+            mark(child);
+        }
+    }
+
+    // Detach any surviving node whose parent is about to be swept so no
+    // surviving node retains a dangling _parent pointer.
+    for (const auto &node : _nodes) {
+        if (node && marked.count(node.get()) > 0) {
+            if (SceneNode *parent = node->parent(); parent && marked.count(parent) == 0) {
+                parent->removeChild(*node);
+            }
+        }
+    }
+
+    std::vector<std::shared_ptr<SceneNode>> garbage;
+    for (auto it = _nodes.begin(); it != _nodes.end();) {
+        if (!*it || marked.count(it->get()) == 0) {
+            garbage.push_back(*it);
+            it = _nodes.erase(it);
+        } else {
+            ++it;
+        }
+    }
+
+    if (!garbage.empty()) {
+        if (_shadowLight && marked.count(_shadowLight) == 0) {
+            _shadowLight = nullptr;
+            _shadowActive = false;
+            _shadowStrength = 0.0f;
+        }
+        auto dropUnmarked = [&marked](auto &vec) {
+            vec.erase(
+                std::remove_if(vec.begin(), vec.end(), [&marked](const SceneNode *n) {
+                    return !n || marked.count(n) == 0;
+                }),
+                vec.end());
+        };
+        dropUnmarked(_opaqueMeshes);
+        dropUnmarked(_transparentMeshes);
+        dropUnmarked(_glowMeshes);
+        dropUnmarked(_overlayMeshes);
+        dropUnmarked(_blendedDepthMeshes);
+        dropUnmarked(_shadowMeshes);
+        dropUnmarked(_lights);
+        dropUnmarked(_emitters);
+        dropUnmarked(_activeLights);
+        dropUnmarked(_flareLights);
+
+        auto dropUnmarkedLeafs = [&marked](std::vector<std::pair<SceneNode *, std::vector<SceneNode *>>> &buckets) {
+            buckets.erase(
+                std::remove_if(buckets.begin(), buckets.end(), [&marked](auto &bucket) {
+                    if (!bucket.first || marked.count(bucket.first) == 0) {
+                        return true;
+                    }
+                    auto &leafs = bucket.second;
+                    leafs.erase(
+                        std::remove_if(leafs.begin(), leafs.end(), [&marked](const SceneNode *leaf) {
+                            return !leaf || marked.count(leaf) == 0;
+                        }),
+                        leafs.end());
+                    return leafs.empty();
+                }),
+                buckets.end());
+        };
+        dropUnmarkedLeafs(_opaqueLeafs);
+        dropUnmarkedLeafs(_transparentLeafs);
+    }
 }
 
 static void startLightPresence(SceneNode &node) {

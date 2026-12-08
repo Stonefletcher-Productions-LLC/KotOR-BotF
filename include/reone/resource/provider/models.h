@@ -39,6 +39,7 @@ public:
     }
 
     virtual std::shared_ptr<graphics::Model> get(const std::string &resRef) = 0;
+    virtual void pruneUnused() {}
 };
 
 class Models : public IModels, boost::noncopyable {
@@ -52,6 +53,7 @@ public:
     }
 
     void clear();
+    void pruneUnused() override;
 
     std::shared_ptr<graphics::Model> get(const std::string &resRef) override;
 

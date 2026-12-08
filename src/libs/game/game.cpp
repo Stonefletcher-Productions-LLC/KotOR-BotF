@@ -165,9 +165,11 @@
 #include "reone/resource/provider/lips.h"
 #include "reone/resource/provider/models.h"
 #include "reone/resource/provider/movies.h"
+#include "reone/resource/provider/paths.h"
 #include "reone/resource/provider/scripts.h"
 #include "reone/resource/provider/soundsets.h"
 #include "reone/resource/provider/textures.h"
+#include "reone/resource/provider/visibilities.h"
 #include "reone/resource/provider/walkmeshes.h"
 #include "reone/resource/resources.h"
 #include "reone/resource/saveworkingstate.h"
@@ -3373,6 +3375,7 @@ bool Game::loadPreparedModule(
 
                 _visualEffectPresenter.clear();
                 _services.scene.graphs.get(kSceneMain).clear();
+                pruneUnusedResourceCaches();
                 // A module starts with no conversation under way or asked for.
                 setDialogUnderWay(false);
                 dropConversationRequest();
@@ -3618,9 +3621,35 @@ void Game::retireActiveModuleRuntime() {
         }
     }
     for (const auto &object : retiredObjects) {
-        destroyRuntimeObjectGraph(object);
+        auto graph = collectRuntimeObjectGraph({object});
+        for (auto it = graph.rbegin(); it != graph.rend(); ++it) {
+            unregisterRuntimeObject(*it);
+            // Break Object -> Action -> target Object shared_ptr cycles without
+            // invoking arbitrary cancellation scripts during module retirement.
+            (*it)->_actions.clear();
+            (*it)->_executingActionNode.reset();
+        }
     }
     retireSavedObjectGraph();
+    // Source module snapshot capture has already completed before
+    // endSourceSession() invokes module retirement; drop per-module GFF
+    // shadows while preserving session-wide records (NFO/GVT/PT/FAC/INV).
+    _saveResourceShadows.clearModuleScoped();
+}
+
+void Game::pruneUnusedResourceCaches() {
+    // SoundSets own AudioClip refs; sweep them before AudioClips so retired
+    // voice/creature sound sets release their clips in the same pass.
+    _services.resource.soundSets.pruneUnused();
+    _services.resource.audioClips.pruneUnused();
+    _services.resource.models.pruneUnused();
+    _services.resource.textures.pruneUnused();
+    _services.resource.walkmeshes.pruneUnused();
+    _services.resource.dialogs.pruneUnused();
+    _services.resource.lips.pruneUnused();
+    _services.resource.paths.pruneUnused();
+    _services.resource.visibilities.pruneUnused();
+    _services.resource.gffs.pruneUnused();
 }
 
 void Game::retireActiveAreaRuntime() {
@@ -3772,7 +3801,17 @@ void Game::retireRuntimeSession() {
         // Copy: unregistering erases the map node that owns the reference.
         auto object = _objectById.begin()->second;
         unregisterRuntimeObject(object);
+        // Break Object -> Action -> target Object shared_ptr cycles without
+        // invoking arbitrary cancellation scripts during session retirement.
+        if (object) {
+            object->_actions.clear();
+            object->_executingActionNode.reset();
+        }
     }
+    // Party and runtime objects have all been retired, so kSceneMain can be
+    // renewed (preserving its render pipeline) to release its node arena.
+    _services.scene.graphs.renew(kSceneMain);
+    pruneUnusedResourceCaches();
     retireSavedObjectGraph();
     _publishedRuntimeObjectIds.clear();
     _nextObjectId = kFirstRuntimeObjectId;
