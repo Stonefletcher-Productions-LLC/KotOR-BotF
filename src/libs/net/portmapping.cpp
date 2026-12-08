@@ -17,6 +17,8 @@
 #include <arpa/inet.h>
 #endif
 
+#include "reone/system/logutil.h"
+
 #ifdef REONE_HAVE_MINIUPNPC
 #include <memory>
 #include <random>
@@ -340,6 +342,7 @@ bool PortMapping::isCurrent(uint64_t request) const {
 void PortMapping::finish(uint64_t request, const std::string &statusText) {
     std::lock_guard lock(_mutex);
     if (_request == request) {
+        info("Co-op invite: no internet invite: " + statusText);
         _port = 0;
         _invite.clear();
         _status = statusText;
@@ -351,6 +354,9 @@ bool PortMapping::publish(uint64_t request, const std::string &invite, const cha
     std::lock_guard lock(_mutex);
     if (_closing || _request != request) {
         return false;
+    }
+    if (_invite != invite) {
+        info(std::string("Co-op invite: the router mapped ") + invite + " with " + method);
     }
     _invite = invite;
     _status = statusText ? std::string(statusText)
@@ -477,6 +483,8 @@ void PortMapping::keepPinhole(uint16_t port, const Ipv6Address &address, uint64_
             }
         }
     }
+    info(std::string("Co-op invite: IPv6 firewall pinhole by PCP: ") + (pcpMapped ? "made" : "not made") +
+         (!pcpMapped && _routes.upnp ? "; trying UPnP" : ""));
     if (!pcpMapped && _routes.upnp && isCurrent(request)) {
         keepPinholeWithUpnp(port, address, request);
     }
@@ -486,8 +494,16 @@ void PortMapping::mapPort(uint16_t port, uint64_t request) {
     // The most specific reason any route gave; a later route that got an
     // answer from the router replaces an earlier one.
     std::string failure;
-    if (mapWithUpnp(port, request, failure) == Attempt::Done ||
-        mapWithRouter(port, request, failure) == Attempt::Done) {
+    // Each route's outcome goes to the log: an invite that failed on a
+    // player's router said nothing a bug report could show (playtests
+    // 2026-12-06 and 2026-12-07).
+    info("Co-op invite: asking the router for UDP port " + std::to_string(port) + " (UPnP first)");
+    if (mapWithUpnp(port, request, failure) == Attempt::Done) {
+        return;
+    }
+    info("Co-op invite: UPnP gave no mapping" + (failure.empty() ? std::string(" (no answer)") : ": " + failure) +
+         "; trying PCP and NAT-PMP");
+    if (mapWithRouter(port, request, failure) == Attempt::Done) {
         return;
     }
     finish(request, failure.empty() ? "No router answered a UPnP, PCP or NAT-PMP request. Try a Tailscale invite, or see Port forwarding in Connection help." : failure);

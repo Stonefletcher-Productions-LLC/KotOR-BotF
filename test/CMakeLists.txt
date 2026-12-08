@@ -409,6 +409,9 @@ if(REONE_HAVE_GNS)
         target_include_directories(port_mapping_test PRIVATE ${REONE_INCLUDE_DIR}
             $<TARGET_PROPERTY:miniupnpc::miniupnpc,INTERFACE_INCLUDE_DIRECTORIES>)
         target_compile_definitions(port_mapping_test PRIVATE REONE_HAVE_MINIUPNPC=1 MINIUPNP_STATICLIB)
+        # portmapping.cpp logs (logutil.h), which relies on src/pch.h and the system library.
+        target_precompile_headers(port_mapping_test PRIVATE ${CMAKE_SOURCE_DIR}/src/pch.h)
+        target_link_libraries(port_mapping_test PRIVATE system)
         if(WIN32)
             target_link_libraries(port_mapping_test PRIVATE ws2_32 iphlpapi)
         endif()

@@ -706,6 +706,15 @@ void Game::requestInternetInvite() {
     if (open != std::string::npos && close != std::string::npos && close > open) {
         ipv6Address = _coopInternetIpv6.substr(open + 1, close - open - 1);
     }
+    // What the invite will offer, for bug reports: the router's mapping and
+    // the pinhole report their own outcome (PortMapping).
+    std::string lan;
+    for (const auto &entry : _coopInternetLan) {
+        lan += (lan.empty() ? "" : ", ") + entry;
+    }
+    info("Co-op invite: host port " + std::to_string(_coopHostPort) + "; IPv6: " +
+         (_coopInternetIpv6.empty() ? std::string("none (no global IPv6 address)") : _coopInternetIpv6) + "; LAN: " +
+         (lan.empty() ? std::string("none") : lan));
     _coopPortMapping->start(_coopHostPort, ipv6Address);
 }
 

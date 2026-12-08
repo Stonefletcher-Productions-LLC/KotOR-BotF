@@ -747,6 +747,39 @@ class ShortcutAndSupportTests(Fixture):
             self.assertIsNone(installer.create_shortcuts(self.home, engine))
             self.assertNotIn(installer.SHORTCUT_NAME, installer.finish_setup(self.home, engine, self.installed / "game"))
 
+    def test_a_firewall_rule_is_asked_for_when_a_network_type_lacks_one(self):
+        # Playtests 2026-12-06/07: Windows' first-host prompt allowed only
+        # Public networks, so a guest over Tailscale (Private) was refused.
+        engine = self.make_setup()
+        states = [({"Public"}, []), ({"Domain", "Private", "Public"}, [])]
+        with mock.patch.object(installer, "firewall_enabled", return_value=True),                 mock.patch.object(installer, "firewall_state", side_effect=states) as state,                 mock.patch.object(installer, "add_firewall_rule", return_value=True) as add:
+            note = installer.ensure_firewall_rule(engine)
+        add.assert_called_once_with(engine / "engine.exe")
+        self.assertEqual(state.call_count, 2)
+        self.assertIn("lets co-op guests reach this PC", note)
+
+    def test_no_prompt_when_every_network_type_is_allowed(self):
+        engine = self.make_setup()
+        with mock.patch.object(installer, "firewall_enabled", return_value=True),                 mock.patch.object(installer, "firewall_state", return_value=({"Domain", "Private", "Public"}, [])),                 mock.patch.object(installer, "add_firewall_rule") as add:
+            self.assertEqual(installer.ensure_firewall_rule(engine), "")
+        add.assert_not_called()
+
+    def test_a_declined_prompt_or_a_block_rule_is_reported_and_setup_goes_on(self):
+        engine = self.make_setup()
+        with mock.patch.object(installer, "firewall_enabled", return_value=True),                 mock.patch.object(installer, "firewall_state", return_value=(set(), ["engine.exe"])),                 mock.patch.object(installer, "add_firewall_rule", return_value=False):
+            note = installer.ensure_firewall_rule(engine)
+        self.assertIn("Verify existing setup", note)
+        self.assertIn("'engine.exe'", note)
+        with mock.patch.object(installer, "firewall_enabled", return_value=True),                 mock.patch.object(installer, "firewall_state", return_value=None),                 mock.patch.object(installer, "add_firewall_rule") as add:
+            self.assertEqual(installer.ensure_firewall_rule(engine), "")
+        add.assert_not_called()
+
+    def test_the_firewall_is_left_alone_when_run_from_source(self):
+        with mock.patch.dict(os.environ, {"BOTF_FIREWALL": ""}),                 mock.patch.object(installer, "_run_hidden") as run:
+            if not getattr(sys, "frozen", False):
+                self.assertEqual(installer.ensure_firewall_rule(self.make_setup()), "")
+        run.assert_not_called()
+
     def test_shortcuts_are_left_alone_when_run_from_source(self):
         with mock.patch.dict(os.environ, {"BOTF_SHORTCUTS": ""}), \
                 mock.patch.object(installer, "_run_hidden") as run:
