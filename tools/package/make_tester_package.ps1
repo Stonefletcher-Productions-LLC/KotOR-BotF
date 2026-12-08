@@ -71,8 +71,16 @@ Copy-Item $texgenExe $stage
 # says vc145, so ask for that CRT first and fall back to the newest.
 $engine = Join-Path $Bin "engine.exe"
 $toolset = $null
+$crtArch = "x64"
 if (Test-Path $engine) {
     $bytes = [System.IO.File]::ReadAllBytes($engine)
+    if ($bytes.Length -ge 0x40 -and $bytes[0] -eq 0x4D -and $bytes[1] -eq 0x5A) {
+        $peOff = [BitConverter]::ToInt32($bytes, 0x3C)
+        if ($peOff -ge 0 -and ($peOff + 6) -le $bytes.Length) {
+            $machine = [BitConverter]::ToUInt16($bytes, $peOff + 4)
+            if ($machine -eq 0xAA64) { $crtArch = "arm64" }
+        }
+    }
     $text = [System.Text.Encoding]::ASCII.GetString($bytes)
     $m = [regex]::Match($text, 'boost_program_options-vc(\d{3})-')
     if ($m.Success) { $toolset = "VC$($m.Groups[1].Value)" }
@@ -81,7 +89,7 @@ $vsRoots = @("$env:ProgramFiles\Microsoft Visual Studio", "${env:ProgramFiles(x8
 $candidates = foreach ($root in $vsRoots) {
     if (-not (Test-Path $root)) { continue }
     Get-ChildItem $root -Recurse -Directory -Filter "Microsoft.VC*.CRT" -ErrorAction SilentlyContinue |
-        Where-Object { $_.FullName -match '\\Redist\\MSVC\\[^\\]+\\x64\\' } |
+        Where-Object { $_.FullName -match "\\Redist\\MSVC\\[^\\]+\\$crtArch\\" } |
         Select-Object -ExpandProperty FullName
 }
 $crt = $null

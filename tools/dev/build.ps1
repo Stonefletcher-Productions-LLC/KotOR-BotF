@@ -51,7 +51,9 @@ param(
     [switch]$Clean,                 # delete the build dir first
     [switch]$ConfigureOnly,
     [string]$Root = $(if ($env:REONE_DEV_ROOT) { $env:REONE_DEV_ROOT } else { "E:\kotor-coop" }),
-    [string]$VsPath = "",           # Visual Studio install; default: vswhere's latest with the C++ x64 tools
+    [ValidateSet("x64", "arm64")]
+    [string]$Arch = "x64",
+    [string]$VsPath = "",           # Visual Studio install; default: vswhere's latest with the C++ tools for -Arch
     [string]$DepsDir = "",          # prebuilt deps when <Root>\tools\vcpkg is absent; see .DESCRIPTION
     [string]$LockOwner = "",        # shared build lock owner; default build-<worktree folder name>
     [switch]$NoLock                 # emergencies only: build without taking the shared build lock
@@ -59,6 +61,11 @@ param(
 $ErrorActionPreference = "Stop"
 $Target = @($Target | ForEach-Object { $_ -split "," } | Where-Object { $_ })   # -File passes a,b as one string
 $repo = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
+$triplet = "$Arch-windows"
+$vsComponent = if ($Arch -eq "arm64") { "Microsoft.VisualStudio.Component.VC.Tools.ARM64" } else { "Microsoft.VisualStudio.Component.VC.Tools.x86.x64" }
+$rootQual = Split-Path -Path $Root -Qualifier -ErrorAction SilentlyContinue
+$rootDriveExists = [bool]($rootQual -and (Test-Path -LiteralPath "$rootQual\"))
+$rootExists = $rootDriveExists -and (Test-Path -LiteralPath $Root)
 if (-not [System.IO.Path]::IsPathRooted($BuildDir)) { $BuildDir = Join-Path $repo $BuildDir }
 # -Clean deletes this folder, so it must be a real build folder: not empty, not
 # the repo, not a folder that contains the repo and not a drive root.
@@ -76,15 +83,15 @@ if ($Target -contains "engine" -and $Target -notcontains "create_shaderpack") { 
 
 # Shared build lock (one build or tests.exe on the PC at a time); see eval\tools\buildlock.ps1
 if (-not $LockOwner) { $LockOwner = "build-" + (Split-Path $repo -Leaf) }
-$lockScript = Join-Path $Root "eval\tools\buildlock.ps1"
-$lockFile = Join-Path $Root "build.lock"
+$lockScript = if ($rootDriveExists) { Join-Path $Root "eval\tools\buildlock.ps1" } else { $null }
+$lockFile = if ($rootDriveExists) { Join-Path $Root "build.lock" } else { $null }
 $tookLock = $false
 $mutex = $null
 if ($NoLock) {
     "build lock: skipped (-NoLock)"
 } elseif ($env:REONE_BUILD_LOCK_OWNER -eq $LockOwner) {
     "build lock: already held by $LockOwner, not re-acquiring"
-} elseif (Test-Path $lockScript) {
+} elseif ($lockScript -and (Test-Path $lockScript)) {
     if ((Test-Path $lockFile) -and ((Get-Content $lockFile -Raw) -like "$LockOwner *")) {
         "build lock: already held by $LockOwner, not re-acquiring"
     } else {
@@ -107,28 +114,34 @@ if ($NoLock) {
 if ($tookLock) { $env:REONE_BUILD_LOCK_OWNER = $LockOwner }   # child build.ps1 calls see it as held
 
 try {
-    # Visual Studio (any edition with the x64 C++ tools)
+    # Visual Studio (any edition with the C++ tools for -Arch)
     $vs = $VsPath
     if (-not $vs) {
         $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
         if (Test-Path $vswhere) {
-            $vs = & $vswhere -latest -prerelease -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath |
+            $vs = & $vswhere -latest -prerelease -products * -requires $vsComponent -property installationPath |
                 Select-Object -First 1
         }
     }
     if (-not $vs -or -not (Test-Path "$vs\Common7\Tools\Launch-VsDevShell.ps1")) {
-        throw "Visual Studio with the C++ x64 tools was not found; pass -VsPath <install folder>"
+        throw "Visual Studio with the C++ $Arch tools ($vsComponent) was not found; pass -VsPath <install folder>"
     }
-    "Visual Studio: $vs"
+    "Visual Studio: $vs ($Arch)"
 
-    # Dependencies: the -Root layout if present, else a prebuilt deps folder
-    $rootVcpkg = Join-Path $Root "tools\vcpkg"
-    $useRoot = Test-Path "$rootVcpkg\scripts\buildsystems\vcpkg.cmake"
+    # Dependencies: explicit -DepsDir takes precedence, else -Root\tools\vcpkg (with installed ports), else prebuilt deps folder
+    $rootVcpkg = if ($rootDriveExists) { Join-Path $Root "tools\vcpkg" } else { $null }
+    $useRoot = (-not $DepsDir) -and $rootVcpkg -and (Test-Path "$rootVcpkg\scripts\buildsystems\vcpkg.cmake") -and (Test-Path "$rootVcpkg\installed\$triplet")
+    $useToolchain = $true
+    $toolchain = $null
+    $installed = $null
+    $prefixDir = $null
     $depArgs = @()
     $dllDirs = @()
+    $ninjaDir = $null
     if ($useRoot) {
         $toolchain = "$rootVcpkg/scripts/buildsystems/vcpkg.cmake"
         $installed = "$Root/tools/vcpkg/installed"
+        $prefixDir = "$Root\tools\vcpkg\installed\$triplet"
         $ninjaDir = "$Root\tools\vcpkg\downloads\tools\ninja-1.13.2-windows"
     } else {
         if (-not $DepsDir) { $DepsDir = $env:REONE_DEPS_DIR }
@@ -137,45 +150,75 @@ try {
             $common = (& git -C $repo rev-parse --path-format=absolute --git-common-dir 2>$null)
             if ($common) { $DepsDir = Join-Path (Split-Path $common -Parent) "build-paired\deps" }
         }
-        if (-not $DepsDir -or -not (Test-Path "$DepsDir\vcpkg_installed")) {
-            throw "No dependencies found: neither $rootVcpkg nor a deps folder ('$DepsDir'). Pass -Root or -DepsDir, or set REONE_DEPS_DIR."
+        if (-not $DepsDir -or -not (Test-Path -LiteralPath $DepsDir)) {
+            throw "No dependencies found: neither $rootVcpkg\installed\$triplet nor a deps folder ('$DepsDir'). Pass -Root or -DepsDir, or set REONE_DEPS_DIR."
         }
-        $DepsDir = (Resolve-Path $DepsDir).Path
+        $DepsDir = (Resolve-Path -LiteralPath $DepsDir).Path
         $d = $DepsDir -replace '\\', '/'
-        $toolchain = "$($vs -replace '\\', '/')/VC/vcpkg/scripts/buildsystems/vcpkg.cmake"
-        $installed = "$d/vcpkg_installed"
-        $ninjaDir = $null   # the developer shell puts Visual Studio's CMake and Ninja on PATH
-        $sdlDir = Get-ChildItem "$DepsDir\local-sdl" -Directory -Filter "SDL3-*" -ErrorAction SilentlyContinue |
-            Sort-Object Name -Descending | Select-Object -First 1 | ForEach-Object { $_.FullName }
-        foreach ($p in @("$DepsDir\local-openal", "$DepsDir\local-gns", $sdlDir)) {
-            if (-not $p -or -not (Test-Path $p)) { throw "Deps folder $DepsDir is missing $p" }
+        if (Test-Path -LiteralPath "$DepsDir\vcpkg_installed") {
+            # Legacy build-paired\deps layout (vcpkg_installed + local-openal/sdl/gns + boost-stacktrace)
+            $toolchain = "$($vs -replace '\\', '/')/VC/vcpkg/scripts/buildsystems/vcpkg.cmake"
+            $installed = "$d/vcpkg_installed"
+            $prefixDir = "$DepsDir\vcpkg_installed\$triplet"
+            $sdlDir = Get-ChildItem "$DepsDir\local-sdl" -Directory -Filter "SDL3-*" -ErrorAction SilentlyContinue |
+                Sort-Object Name -Descending | Select-Object -First 1 | ForEach-Object { $_.FullName }
+            foreach ($p in @("$DepsDir\local-openal", "$DepsDir\local-gns", $sdlDir)) {
+                if (-not $p -or -not (Test-Path $p)) { throw "Deps folder $DepsDir is missing $p" }
+            }
+            $s = $sdlDir -replace '\\', '/'
+            $depArgs = @("-DOpenAL_DIR=$d/local-openal", "-DSDL3_DIR=$s/cmake", "-DGameNetworkingSockets_DIR=$d/local-gns",
+                "-DCMAKE_CXX_FLAGS=/DWIN32 /D_WINDOWS /GR /EHsc /I$d/boost-stacktrace/include /I$installed/$triplet/include/AL")
+            $dllDirs = @("$DepsDir\vcpkg_installed\$triplet\bin", "$DepsDir\local-openal", "$DepsDir\local-gns", "$sdlDir\lib\$Arch")
+            "Dependencies (legacy deps): $DepsDir"
+        } elseif ((Test-Path -LiteralPath "$DepsDir\installed\$triplet") -or ((Test-Path -LiteralPath "$DepsDir\include") -and (Test-Path -LiteralPath "$DepsDir\share"))) {
+            # Bare prebuilt vcpkg root or installed\<triplet> prefix (e.g. C:\vcpkg or C:\DevWork\tools\rig-vcpkg)
+            $prefixDir = if (Test-Path -LiteralPath "$DepsDir\installed\$triplet") { "$DepsDir\installed\$triplet" } else { $DepsDir }
+            if ((Test-Path -LiteralPath "$DepsDir\scripts\buildsystems\vcpkg.cmake") -and (Test-Path -LiteralPath "$DepsDir\installed\$triplet")) {
+                $toolchain = "$d/scripts/buildsystems/vcpkg.cmake"
+                $installed = "$d/installed"
+            } else {
+                $useToolchain = $false
+                $pSlash = $prefixDir -replace '\\', '/'
+                $depArgs = @("-DCMAKE_PREFIX_PATH=$pSlash")
+                if (Test-Path -LiteralPath "$prefixDir\share\ffmpeg\FindFFMPEG.cmake") {
+                    $depArgs += "-DCMAKE_MODULE_PATH=$pSlash/share/ffmpeg"
+                }
+            }
+            if (Test-Path -LiteralPath "$prefixDir\bin") { $dllDirs = @("$prefixDir\bin") }
+            "Dependencies (vcpkg prefix): $prefixDir"
+        } else {
+            throw "No dependencies found in '$DepsDir' for triplet '$triplet' (expected vcpkg_installed, installed\$triplet, or a direct prefix with include/ and share/)."
         }
-        $s = $sdlDir -replace '\\', '/'
-        $depArgs = @("-DOpenAL_DIR=$d/local-openal", "-DSDL3_DIR=$s/cmake", "-DGameNetworkingSockets_DIR=$d/local-gns",
-            "-DCMAKE_CXX_FLAGS=/DWIN32 /D_WINDOWS /GR /EHsc /I$d/boost-stacktrace/include /I$installed/x64-windows/include/AL")
-        $dllDirs = @("$DepsDir\vcpkg_installed\x64-windows\bin", "$DepsDir\local-openal", "$DepsDir\local-gns", "$sdlDir\lib\x64")
-        "Dependencies: $DepsDir"
     }
-    $haveFfmpeg = Test-Path "$installed/x64-windows/include/libavcodec"
+    $haveFfmpeg = [bool]($prefixDir -and (Test-Path -LiteralPath "$prefixDir\include\libavcodec"))
     if (-not $haveFfmpeg) { "FFmpeg not installed: building without movie playback" }
 
-    # VS x64 environment (vcvars64 via the dev shell script; not interactive)
-    & "$vs\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation | Out-Null
+    # VS developer environment (not interactive). Prepend VS Installer to PATH so Launch-VsDevShell finds vswhere cleanly.
+    $vsInstallerDir = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer"
+    if ((Test-Path -LiteralPath $vsInstallerDir) -and ($env:PATH -notlike "*$vsInstallerDir*")) {
+        $env:PATH = "$vsInstallerDir;$env:PATH"
+    }
+    if ($Arch -eq "arm64") {
+        # Launch-VsDevShell.ps1's -HostArch ValidateSet only accepts x86/amd64; omitting it selects HostARM64 natively on ARM64 Windows.
+        & "$vs\Common7\Tools\Launch-VsDevShell.ps1" -Arch arm64 -SkipAutomaticLocation | Out-Null
+    } else {
+        & "$vs\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation | Out-Null
+    }
     if ($ninjaDir -and (Test-Path $ninjaDir)) { $env:PATH = "$ninjaDir;$env:PATH" }
 
     # shared compile cache for every worktree, when sccache is available
     $useCache = -not $NoCache
     $sccacheExe = $null
     if ($useCache) {
-        $sccacheDir = "$Root\tools\sccache-v0.19.0-x86_64-pc-windows-msvc"
-        if (Test-Path "$sccacheDir\sccache.exe") { $sccacheExe = "$sccacheDir\sccache.exe" }
+        $sccacheDir = if ($rootDriveExists) { "$Root\tools\sccache-v0.19.0-x86_64-pc-windows-msvc" } else { $null }
+        if ($sccacheDir -and (Test-Path "$sccacheDir\sccache.exe")) { $sccacheExe = "$sccacheDir\sccache.exe" }
         else { $cmd = Get-Command sccache -ErrorAction SilentlyContinue; if ($cmd) { $sccacheExe = $cmd.Source; $sccacheDir = Split-Path $sccacheExe } }
         if (-not $sccacheExe) {
             "sccache not found: building without the compile cache (Ninja + PCH)"
             $useCache = $false
         } else {
             if (-not $env:SCCACHE_DIR) {
-                $env:SCCACHE_DIR = if (Test-Path $Root) { "$Root\cache\sccache" } else { Join-Path $env:LOCALAPPDATA "reone\sccache" }
+                $env:SCCACHE_DIR = if ($rootExists) { "$Root\cache\sccache" } else { Join-Path $env:LOCALAPPDATA "reone\sccache" }
             }
             $env:SCCACHE_CACHE_SIZE = "30G"
             $env:REONE_SCCACHE_DIR = $sccacheDir
@@ -187,10 +230,12 @@ try {
 
     if ($Clean -and (Test-Path -LiteralPath $BuildDir)) { Remove-Item -LiteralPath $BuildDir -Recurse -Force }
 
-    $cfg = @("-S", $repo, "-B", $BuildDir, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=$Config",
-        "-DCMAKE_TOOLCHAIN_FILE=$toolchain", "-DVCPKG_TARGET_TRIPLET=x64-windows",
-        "-DVCPKG_MANIFEST_MODE=OFF", "-DVCPKG_INSTALLED_DIR=$installed",
-        "-DBUILD_LAUNCHER=OFF", "-DBUILD_TOOLKIT=OFF", "-DBUILD_TESTS=ON", "-DBUILD_TEXGEN=ON",
+    $cfg = @("-S", $repo, "-B", $BuildDir, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=$Config")
+    if ($useToolchain) {
+        $cfg += @("-DCMAKE_TOOLCHAIN_FILE=$toolchain", "-DVCPKG_TARGET_TRIPLET=$triplet",
+            "-DVCPKG_MANIFEST_MODE=OFF", "-DVCPKG_INSTALLED_DIR=$installed")
+    }
+    $cfg += @("-DBUILD_LAUNCHER=OFF", "-DBUILD_TOOLKIT=OFF", "-DBUILD_TESTS=ON", "-DBUILD_TEXGEN=ON",
         "-DENABLE_MOVIE=$(if ($haveFfmpeg) {'ON'} else {'OFF'})", "-DREONE_NETWORK=ON",
         "-DREONE_PCH=$(if ($usePch) {'ON'} else {'OFF'})",
         "-DREONE_COMPILER_CACHE=$(if ($useCache) {'ON'} else {'OFF'})") + $depArgs
@@ -204,7 +249,9 @@ try {
     $marker = Join-Path $BuildDir ".depsfix-v1"
     if ($useCache -and -not (Test-Path $marker) -and (Test-Path (Join-Path $BuildDir ".ninja_deps"))) {
         $sw0 = [Diagnostics.Stopwatch]::StartNew()
-        $allowed = @($repo, "$Root/tools", $vs, "C:\Program Files", "C:\Program Files (x86)", "C:\Windows") + @($DepsDir | Where-Object { $_ }) |
+        $allowed = @($repo, $vs, "C:\Program Files", "C:\Program Files (x86)", "C:\Windows") +
+            @(if ($rootDriveExists) { "$Root/tools" }) +
+            @($DepsDir | Where-Object { $_ }) |
             ForEach-Object { ([System.IO.Path]::GetFullPath($_)).TrimEnd([char]92) + [char]92 }
         $bdFull = [System.IO.Path]::GetFullPath($BuildDir)
         $stale = New-Object System.Collections.Generic.List[string]
