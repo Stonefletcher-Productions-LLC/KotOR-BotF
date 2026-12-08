@@ -57,6 +57,13 @@ public:
         const SerializedIdentityContext &identityContext);
 
     void update(float dt) override;
+    /**
+     * What update() plays: the sound's fade, its loop while it is audible and
+     * the next sound of its list when it is due. Presentation only, with no
+     * actions, effects or scripts: a co-op guest, which never updates its
+     * objects, runs this for the sounds placed in its area.
+     */
+    void updatePlayback(float dt);
 
     bool isActive() const { return _active; }
 

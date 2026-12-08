@@ -1355,6 +1355,12 @@ private:
     void presentMineRemoval(Trigger &mine);
     /** Fade and remove released bodies and effect models, and show kept ones. */
     void updateReleasedPresentation(float dt);
+    /**
+     * Play the area's placed sound objects for a viewer that does not update
+     * its objects (a co-op guest): each sound's playback only, held as
+     * update() holds the objects, while the game is paused or a movie plays.
+     */
+    void updateSoundPlayback(float dt);
 
     // END Objects
 

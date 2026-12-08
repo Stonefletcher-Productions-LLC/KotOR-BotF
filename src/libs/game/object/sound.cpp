@@ -198,6 +198,10 @@ float Sound::nextPitch() const {
 
 void Sound::update(float dt) {
     Object::update(dt);
+    updatePlayback(dt);
+}
+
+void Sound::updatePlayback(float dt) {
     if (!_active || !_sceneNode) {
         return;
     }
