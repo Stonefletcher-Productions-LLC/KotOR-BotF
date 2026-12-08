@@ -24,6 +24,7 @@
 #include "../fixtures/scene.h"
 #include "reone/game/d20/class.h"
 #include "reone/game/d20/classes.h"
+#include "reone/game/d20/feats.h"
 #include "reone/game/action.h"
 #include "reone/game/coopcommand.h"
 #include "reone/script/program.h"
@@ -10291,6 +10292,100 @@ TEST_F(CoopFreeSessionTest, a_locked_prestige_class_is_refused_as_locked_and_a_s
     ASSERT_EQ(2u, guest->attributes().classLevels().size());
     EXPECT_EQ(ClassType::Scout, guest->attributes().getEffectiveClass());
     EXPECT_EQ(1, guest->attributes().getClassLevel(ClassType::Scout));
+}
+
+// v0.2.17 playtest: a Paired Mode guest's own level-3 Soldier (Galor Organ)
+// reached level 4 and chose STR +1, Treat Injury +1 and Improved Two-Weapon
+// Fighting (feat 9, minimum character level 4). The level-up screen offered
+// the feat, judging it at the new level; the host judged it at the old level
+// 3 and refused "c0|a0|s7:1|f9|p" three times as level_up_invalid. The host
+// now judges feats at the new level, and says which check refused a level-up.
+TEST_F(CoopPairedSessionTest, a_guest_s_own_character_takes_a_feat_its_new_level_opens) {
+    auto table = [](const std::vector<std::string> &columns, const std::vector<std::vector<std::string>> &rows) {
+        TwoDA::Builder builder;
+        builder.columns(columns);
+        for (const auto &row : rows) {
+            builder.row(row);
+        }
+        return std::shared_ptr<TwoDA>(builder.build());
+    };
+    // feat.2da, as KotOR has the rows: Two-Weapon Fighting (3), Improved
+    // Two-Weapon Fighting (9: level 4, after 3), Two-Weapon Mastery (85:
+    // level 8, after 3 and 9); Soldiers choose all three.
+    std::vector<std::vector<std::string>> featRows(86, std::vector<std::string>(6));
+    featRows[3] = {"1", "", "", "", "1", "-1"};
+    featRows[9] = {"1", "4", "3", "", "1", "-1"};
+    featRows[85] = {"1", "8", "3", "9", "1", "-1"};
+    ON_CALL(_twoDas, get("feat"))
+        .WillByDefault(Return(table({"name", "mincharlevel", "prereqfeat1", "prereqfeat2", "sol_list", "sol_granted"}, featRows)));
+    ON_CALL(_twoDas, get("featgain"))
+        .WillByDefault(Return(table({"label", "sol_reg", "sol_bon"}, {{"1", "8", "0"}, {"2", "1", "0"}, {"3", "1", "0"}, {"4", "1", "0"}})));
+    ON_CALL(_twoDas, get("skills"))
+        .WillByDefault(Return(table({"label", "sol_class"}, {{"ComputerUse", "0"}, {"Demolitions", "1"}, {"Stealth", "0"}, {"Awareness", "1"}, {"Persuade", "0"}, {"Repair", "0"}, {"Security", "0"}, {"TreatInjury", "1"}})));
+    ON_CALL(_twoDas, get("save"))
+        .WillByDefault(Return(table({"fortsave", "refsave", "willsave"}, {{"2", "0", "0"}, {"3", "0", "0"}, {"3", "1", "1"}, {"4", "1", "1"}})));
+    ON_CALL(_twoDas, get("attack")).WillByDefault(Return(table({"bab"}, {{"1"}, {"2"}, {"3"}, {"4"}})));
+    auto classesTable = table(
+        {"name", "description", "hitdie", "skillpointbase", "str", "dex", "con", "int", "wis", "cha", "primaryabil",
+         "skillstable", "savingthrowtable", "attackbonustable", "featstable", "featgain", "spellgaintable"},
+        {{"1", "2", "10", "2", "16", "14", "14", "10", "12", "10", "STR", "SOL", "save", "attack", "SOL", "SOL", ""}});
+    auto soldier = std::make_shared<CreatureClass>(ClassType::Soldier, *_classes, _strings, _twoDas);
+    soldier->load(*classesTable, 0);
+    _made[ClassType::Soldier] = soldier;
+    // The host's feat rules are the game's own, on that table.
+    Feats rules(_engine.resourceModule().textures(), _strings, _twoDas, _engine.gameModule().races(), _engine.services().game.skills);
+    rules.init(GameID::KotOR);
+    ON_CALL(_engine.gameModule().feats(), getLevelUpChoiceCount(_, _))
+        .WillByDefault(Invoke([&rules](const CreatureAttributes &attributes, const CreatureClass &clazz) {
+            return rules.getLevelUpChoiceCount(attributes, clazz);
+        }));
+    ON_CALL(_engine.gameModule().feats(), getChoosableFeats(_))
+        .WillByDefault(Invoke([&rules](const FeatChoice &choice) { return rules.getChoosableFeats(choice); }));
+
+    // Galor: a level-3 Soldier with Two-Weapon Fighting, the XP for level 4.
+    auto galor = sampleGuest();
+    galor.name = "Galor Organ";
+    galor.classes = {{static_cast<int16_t>(ClassType::Soldier), 3}};
+    join(galor);
+    tick();
+    uint32_t id = guestId();
+    ASSERT_NE(0u, id);
+    auto guest = _game->getObjectById<Creature>(id);
+    ASSERT_TRUE(guest);
+    ASSERT_EQ(3, guest->attributes().getAggregateLevel());
+    ASSERT_EQ(ClassType::Soldier, guest->attributes().getEffectiveClass());
+    guest->attributes().addFeat(static_cast<FeatType>(3));
+    guest->setXP(1000000);
+    ASSERT_TRUE(guest->isLevelUpPending());
+    guestLevelUpAnswer(*_session, _client, id, "", {});
+    auto answer = [&](const std::string &item) {
+        return guestLevelUpAnswer(*_session, _client, id, item, [this]() { tick(); });
+    };
+    auto refusals = [&]() {
+        std::vector<std::string> texts;
+        for (const auto &notice : _client.take<net::Notice>(net::MessageType::Notice)) {
+            if (notice.text.rfind("Level-up refused: ", 0) == 0) {
+                texts.push_back(notice.text);
+            }
+        }
+        return texts;
+    };
+
+    // A feat past the new level is still refused, and the refusal says why.
+    EXPECT_EQ(net::CommandReject::LevelUpInvalid, answer("c0|a0|s7:1|f85|p"));
+    auto said = refusals();
+    ASSERT_EQ(1u, said.size());
+    EXPECT_NE(std::string::npos, said[0].find("feat 85 is not a candidate at level 4")) << said[0];
+    EXPECT_EQ(3, guest->attributes().getAggregateLevel()) << "a refusal changes nothing";
+
+    // The playtest's exact choice.
+    EXPECT_EQ(net::CommandReject::None, answer("c0|a0|s7:1|f9|p"));
+    EXPECT_TRUE(refusals().empty());
+    EXPECT_EQ(4, guest->attributes().getAggregateLevel());
+    EXPECT_EQ(4, guest->attributes().getClassLevel(ClassType::Soldier));
+    EXPECT_TRUE(guest->attributes().hasFeat(static_cast<FeatType>(9)));
+    EXPECT_EQ(13, guest->attributes().getAbilityScore(Ability::Strength));
+    EXPECT_EQ(1, guest->attributes().getSkillRank(SkillType::TreatInjury));
 }
 
 TEST_F(CoopFreeSessionTest, a_declined_guest_is_told_and_let_go) {
