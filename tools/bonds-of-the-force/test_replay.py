@@ -156,5 +156,81 @@ class PatcherTests(unittest.TestCase):
         self.assertFalse((self.game / replay.STAGED_COPY_MARKER).exists())
 
 
+class ShadowedTextureTests(unittest.TestCase):
+    """The recipe must stop Redrob and K1CP TPCs from hiding installed HD TGA reskins (#145)."""
+
+    SHADOWED = (
+        "lts_kataarn.tpc",
+        "lts_swpg.tpc",
+        "n_mandalorian02.tpc",
+        "n_qarrenb01.tpc",
+        "n_quarrenh01.tpc",
+        "n_twilekf01.tpc",
+        "n_twilekfa01.tpc",
+        "p_carthba01.tpc",
+        "pfbal01.tpc",
+        "pfbam01.tpc",
+        "pfbas01.tpc",
+        "pmbala01.tpc",
+        "pmbama01.tpc",
+        "pmbasa01.tpc",
+    )
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        self.game = self.root / "game"
+        self.extracted = self.root / "extracted"
+        self.game.mkdir()
+        self.extracted.mkdir()
+        (self.game / "Override").mkdir()
+
+    def make_replay(self):
+        return replay.Replay(
+            self.game, self.extracted, self.root / "HoloPatcher.exe", log=lambda line: None
+        )
+
+    def shadowed_delete_steps(self, runner):
+        return [
+            (index, operation)
+            for index, step in enumerate(runner.steps)
+            for operation in step["operations"]
+            if operation["action"] == "delete"
+            and set(operation["names"]) & set(self.SHADOWED)
+        ]
+
+    def test_the_fourteen_shadowed_tpcs_are_removed(self):
+        self.assertEqual(len(self.SHADOWED), 14)
+        runner = self.make_replay()
+        steps = self.shadowed_delete_steps(runner)
+        self.assertEqual(len(steps), 1, "exactly one step should remove the shadowed TPCs")
+        _, operation = steps[0]
+        self.assertEqual(sorted(name.lower() for name in operation["names"]), sorted(self.SHADOWED))
+
+        for name in self.SHADOWED:
+            (runner.override / name).write_bytes(b"synthetic")
+        runner.apply(operation)
+        for name in self.SHADOWED:
+            self.assertFalse((runner.override / name).exists(), f"{name} still shadows its TGA")
+
+    def test_removal_runs_after_the_redrob_step(self):
+        runner = self.make_replay()
+        redrob = max(
+            index
+            for index, step in enumerate(runner.steps)
+            for operation in step["operations"]
+            if operation["action"] == "redrob"
+        )
+        removal = min(index for index, _ in self.shadowed_delete_steps(runner))
+        self.assertGreater(removal, redrob)
+
+    def test_no_high_resolution_tga_is_deleted(self):
+        runner = self.make_replay()
+        for _, operation in self.shadowed_delete_steps(runner):
+            for name in operation["names"]:
+                self.assertFalse(name.lower().endswith(".tga"), name)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -2068,6 +2068,30 @@
     ]
   },
   {
+    "name": "Restore HD reskins shadowed by Redrob and K1CP TPCs",
+    "operations": [
+      {
+        "action": "delete",
+        "names": [
+          "lts_kataarn.tpc",
+          "lts_swpg.tpc",
+          "n_mandalorian02.tpc",
+          "n_qarrenb01.tpc",
+          "n_quarrenh01.tpc",
+          "n_twilekf01.tpc",
+          "n_twilekfa01.tpc",
+          "p_carthba01.tpc",
+          "pfbal01.tpc",
+          "pfbam01.tpc",
+          "pfbas01.tpc",
+          "pmbala01.tpc",
+          "pmbama01.tpc",
+          "pmbasa01.tpc"
+        ]
+      }
+    ]
+  },
+  {
     "name": "Turret Minigame Remover",
     "operations": [
       {
