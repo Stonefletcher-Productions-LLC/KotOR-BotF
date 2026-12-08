@@ -445,8 +445,18 @@ TEST(CreatureAvoidance, a_way_round_a_creature_never_runs_over_flat_ground_a_ste
         }));
 
     fixture.pc->setPosition(glm::vec3(-18.0f, 0.0f, 0.0f));
-    auto walker = fixture.spawn(glm::vec3(-10.0f, 0.0f, 0.0f));
+    // The walker sets out within the blocker's avoidance hexagon, behind it,
+    // so the way in is the corner nearest the walker. A walk set out from
+    // beyond the hexagon crosses it twice on one straight line, and the
+    // crossing found is then the one it leaves by, behind the walker: the way
+    // round rejoined the path behind it and the walker bumped the same
+    // creature again.
+    auto walker = fixture.spawn(glm::vec3(-6.4f, 0.0f, 0.0f));
     auto blocker = fixture.spawn(blockerAt);
+    const float ring = walker->creaturePersonalSpace() + blocker->creaturePersonalSpace() + kAvoidanceSpace;
+    const auto level = [](const glm::vec2 &) { return 0.0f; };
+    ASSERT_TRUE(isPointInAvoidanceHex(computeAvoidanceHex(blockerAt, glm::vec3(1.0f, 0.0f, 0.0f), ring, level), walker->position()))
+        << "the walker sets out within the blocker's avoidance hexagon";
     ASSERT_FALSE(fixture.area->isStepGround(glm::vec3(-5.0f, 1.2f, 0.0f))) << "the patch lies across the north way";
     ASSERT_TRUE(fixture.area->isStepGround(glm::vec3(-5.81f, 1.2f, 0.0f)));
     ASSERT_TRUE(fixture.area->isStepGround(glm::vec3(-4.19f, 1.2f, 0.0f)));
