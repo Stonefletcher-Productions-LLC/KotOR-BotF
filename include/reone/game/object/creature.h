@@ -1528,8 +1528,20 @@ public:
      */
     void interruptActivities(bool keepStealth = false);
     /** A creature that paused its conversation keeps its place in it until it resumes. */
-    void setConversationPaused(bool paused) { _conversationPaused = paused; }
+    void setConversationPaused(bool paused) {
+        _conversationPaused = paused;
+        _pausedActionsQueued = false;
+    }
     bool isConversationPaused() const { return _conversationPaused; }
+    /**
+     * A pause with no resume of its own ends once the actions queued after it
+     * are done, as in the original game: k_ptar_zelkarm1x pauses Zelka's
+     * conversation, walks him to the lab door and opens it, and queues no
+     * ActionResumeConversation (playtest 2026-12-07, v0.2.17: the back-room
+     * scene never went on). A pause with nothing queued after it waits for
+     * its resume as before.
+     */
+    void updateConversationPauseRelease();
     /** A cast or item use takes the round. */
     void beginSpellActivity(int spellId, bool itemCast);
     /** A cast or item use breaks off stealth and conversation as its kind does. */
@@ -3448,6 +3460,7 @@ private:
     bool _withinSafetyRange {false};
     bool _treatInjuryWorkDone {false};
     bool _conversationPaused {false};
+    bool _pausedActionsQueued {false}; // actions were queued after the pause (updateConversationPauseRelease)
     /** Milliseconds of excitement left, counted down by the frame time; 0 when not excited. */
     uint32_t _excitedMilliseconds {0};
     /** System clock time, in microseconds, at which the weapon swap is ready again. */

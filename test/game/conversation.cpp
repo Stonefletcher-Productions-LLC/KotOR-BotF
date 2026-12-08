@@ -24,6 +24,7 @@
 #include "reone/audio/mixer.h"
 #include "reone/audio/source.h"
 #include "reone/game/action/resumeconversation.h"
+#include "reone/game/action/wait.h"
 #include "reone/game/console.h"
 #include "reone/game/game.h"
 #include "reone/game/gui/conversation.h"
@@ -292,6 +293,44 @@ TEST_F(ConversationTest, queued_resume_action_is_consumed_without_a_conversation
     actor->update(0.0f);
 
     EXPECT_TRUE(actor->actions().empty());
+}
+
+// Playtest 2026-12-07 (v0.2.17): k_ptar_zelkarm1x pauses Zelka's conversation,
+// walks him to the lab door and opens it, with no ActionResumeConversation; the
+// original game goes on once those actions are done.
+TEST_F(ConversationTest, a_pause_with_no_resume_ends_when_the_actions_after_it_are_done) {
+    startSilent();
+    attachConversation(Game::Screen::Conversation);
+    auto zelka = _game->newCreature();
+
+    _game->pauseConversationBy(*zelka);
+    zelka->addAction(_game->newAction<WaitAction>(0.5f));
+    ASSERT_TRUE(_conversation->isPaused());
+
+    zelka->update(0.25f);
+    EXPECT_TRUE(_conversation->isPaused()) << "still walking to the door";
+    for (int i = 0; i < 8 && zelka->hasOrdinaryActionsPending(); ++i) {
+        zelka->update(0.25f);
+    }
+    ASSERT_FALSE(zelka->hasOrdinaryActionsPending());
+    zelka->update(0.0f);
+    EXPECT_FALSE(_conversation->isPaused());
+    EXPECT_FALSE(zelka->isConversationPaused());
+}
+
+TEST_F(ConversationTest, a_pause_with_nothing_queued_after_it_waits_for_its_resume) {
+    startSilent();
+    attachConversation(Game::Screen::Conversation);
+    auto speaker = _game->newCreature();
+
+    _game->pauseConversationBy(*speaker);
+    for (int i = 0; i < 4; ++i) {
+        speaker->update(0.25f);
+    }
+    EXPECT_TRUE(_conversation->isPaused()) << "a DelayCommand'd resume may still come";
+
+    _game->resumeConversationBy(*speaker);
+    EXPECT_FALSE(_conversation->isPaused());
 }
 
 TEST_F(ConversationTest, game_pause_and_resume_ignore_a_retained_inactive_conversation) {
