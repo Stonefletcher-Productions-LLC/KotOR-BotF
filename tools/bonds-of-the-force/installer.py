@@ -1518,9 +1518,7 @@ def finish_setup(home, engine, game, log=None):
     except OSError as error:
         append_log(log, f"Could not write the setup folder's launcher: {error}")
         append_log(log, "Older engine runtimes were left in place, as older shortcuts may still start them")
-        return "
-" + "
-".join(notes) if notes else ""
+        return "\n" + "\n".join(notes) if notes else ""
     repointed = create_shortcuts(home, engine)
     if repointed is None:
         append_log(log, "Shortcuts were not created or updated")
