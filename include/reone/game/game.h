@@ -470,6 +470,18 @@ public:
      * shows the progress; a failure leaves it on the join page with the reason.
      */
     bool quickReconnectCoop(std::string &error);
+    /**
+     * Leave or Quick reconnect asked from a screen the session's end takes
+     * down (the in-game Co-op screen, Exit Game): a guest's leave opens the
+     * main menu, which drops the in-game menu and every screen in it. Run
+     * from their own update, those screens went on in freed memory
+     * (playtest 2026-12-07, v0.2.17: the guest crashed on Quick reconnect).
+     * The request runs at the start of the next frame instead.
+     */
+    void requestEndCoopSession() { _coopSessionRequest = CoopSessionRequest::Leave; }
+    void requestQuickReconnectCoop() { _coopSessionRequest = CoopSessionRequest::QuickReconnect; }
+    /** Runs the request above, if any (each frame, before anything else; tests call it). */
+    void processCoopSessionRequest();
     /** A Quick reconnect is under way: the files are checked or the host has not welcomed us yet. */
     bool coopQuickReconnecting() const;
     /** The session a Quick reconnect opened could not join; the Co-op screen says why. */
@@ -3113,6 +3125,12 @@ private:
     std::shared_ptr<CoopLaunch> _coopPendingLaunch;
     std::shared_ptr<CoopLaunch> _coopJoinTarget; // the running client session's join (Quick reconnect)
     bool _coopQuickReconnect {false};            // a Quick reconnect started and has not finished yet
+    enum class CoopSessionRequest {
+        None,
+        Leave,
+        QuickReconnect
+    };
+    CoopSessionRequest _coopSessionRequest {CoopSessionRequest::None}; // requestEndCoopSession, requestQuickReconnectCoop
     std::shared_ptr<CoopPreparedFiles> _coopPreparedFiles;
     std::string _coopPreparationError;
     std::chrono::steady_clock::time_point _coopPreparationStarted;

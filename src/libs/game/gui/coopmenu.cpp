@@ -788,6 +788,15 @@ void CoopMenu::update(float dt) {
     if (!_open) {
         return;
     }
+    if (_endRequested && _place == Place::InGame && _game.coop() && _game.coop()->isClient()) {
+        // A guest's leave opens the main menu, which takes this screen down
+        // with the in-game menu: the game ends the session next frame.
+        _endRequested = false;
+        closeEntry();
+        _game.requestEndCoopSession();
+        close();
+        return;
+    }
     if (_endRequested) {
         _endRequested = false;
         closeEntry();
@@ -797,6 +806,16 @@ void CoopMenu::update(float dt) {
             // host keeps playing alone.
             _shownLayout.clear();
         }
+    }
+    if (_reconnectRequested && _place == Place::InGame) {
+        // Leaving opens the main menu, which takes this screen down with the
+        // in-game menu; the game reconnects next frame, and the main menu's
+        // Co-op screen shows the progress (Game::quickReconnectCoop).
+        _reconnectRequested = false;
+        closeEntry();
+        _game.requestQuickReconnectCoop();
+        close();
+        return;
     }
     if (_reconnectRequested) {
         _reconnectRequested = false;

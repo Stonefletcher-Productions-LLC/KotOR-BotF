@@ -1950,6 +1950,9 @@ void Game::update(float frameTime) {
 
 void Game::updateFrame(float frameTime) {
     ++_frameCount;
+    // Asked last frame from a screen the session's end takes down: now that
+    // its call stack has unwound.
+    processCoopSessionRequest();
     updateCoopLogPrompt();
     pollCoopPreparation(); // file workers finish on the main thread, even in menus/movies
     updatePad(frameTime);

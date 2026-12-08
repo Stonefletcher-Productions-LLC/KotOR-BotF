@@ -16656,11 +16656,18 @@ TEST_F(CoopQuickReconnectTest, a_guest_rejoins_the_same_target_as_the_same_playe
     ASSERT_TRUE(press("Quick reconnect"));
     _menu->update(0.0f);
     ASSERT_TRUE(press("Reconnect"));
+    auto *session = _game->coop();
     _menu->update(0.0f);
+    // Playtest 2026-12-07 (v0.2.17): leaving opens the main menu, which takes
+    // the in-game menu and this screen down; run from the screen's own update
+    // it went on in freed memory and the guest crashed. The screen closes and
+    // the game reconnects at its next frame.
+    EXPECT_FALSE(_menu->isOpen()) << "the in-game screen gives way to the main menu's";
+    EXPECT_EQ(session, _game->coop()) << "nothing is torn down under the screen's update";
+    _game->processCoopSessionRequest();
 
     // The old session goes with a goodbye, and the same join starts again.
     EXPECT_EQ(nullptr, _game->coop());
-    EXPECT_FALSE(_menu->isOpen()) << "the in-game screen gives way to the main menu's";
     EXPECT_TRUE(_game->coopPreparing());
     EXPECT_TRUE(_game->coopQuickReconnecting());
     EXPECT_EQ("the host at " + target(), _game->coopPreparationTarget());
@@ -16698,6 +16705,29 @@ TEST_F(CoopQuickReconnectTest, a_guest_rejoins_the_same_target_as_the_same_playe
     for (const auto &line : lines) {
         EXPECT_EQ(std::string::npos, line.find("Reconnecting to the host")) << line;
     }
+}
+
+TEST_F(CoopQuickReconnectTest, a_guests_leave_from_the_in_game_screen_runs_after_the_screen_is_done) {
+    if (!net::socketTransportAvailable()) {
+        GTEST_SKIP() << "built without GameNetworkingSockets";
+    }
+    RawHost host;
+    ASSERT_TRUE(hostReady(host));
+    ASSERT_TRUE(joinAndPlay(host, 91));
+    const auto first = host.hellos.back();
+    _menu->update(0.0f);
+    auto *session = _game->coop();
+    ASSERT_TRUE(press("Leave the game"));
+    _menu->update(0.0f);
+    // Leaving opens the main menu, which destroys the in-game menu and this
+    // screen with it (playtest 2026-12-07, v0.2.17: a crash on Quick reconnect).
+    EXPECT_FALSE(_menu->isOpen());
+    EXPECT_EQ(session, _game->coop()) << "the session ends after the screen's update, not inside it";
+    _game->processCoopSessionRequest();
+    EXPECT_EQ(nullptr, _game->coop());
+    EXPECT_FALSE(_game->coopPreparing()) << "a leave, not a reconnect";
+    ASSERT_TRUE(pumpGuest(host, [&]() { return host.disconnected.count(first.first) > 0; }, false));
+    EXPECT_EQ((std::vector<net::ConnectionId> {first.first}), host.byes) << "a clean leave: the host was told goodbye";
 }
 
 // Playtest 2026-12-06: the host quit (its session's goodbye, then its
