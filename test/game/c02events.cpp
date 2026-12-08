@@ -463,6 +463,53 @@ TEST_F(C02EventsTest, player_death_recovered_member_no_longer_lies_in_its_dead_p
     EXPECT_FALSE(trask->liesDead());
 }
 
+// Review of #313: a creature outside the party is renamed "Remains" as it
+// falls (kStrRefRemains) and a raise gives it back its name
+// (applyResurrectionEffect). One whose vitality comes back without a raise
+// got up still called "Remains".
+TEST_F(C02EventsTest, a_non_party_creature_that_gets_up_takes_back_its_name) {
+    loadModuleInfo({});
+    addPartyMember("player", kNpcPlayer);
+    ON_CALL(_engine.resourceModule().strings(), getText(_)).WillByDefault(Return(""));
+    auto npc = addCreature("end_trask");
+    npc->setPC(false);
+    npc->setMaxHitPoints(10);
+    npc->setCurrentHitPoints(10);
+    npc->setName("Trask");
+
+    npc->damage(100, nullptr);
+    ASSERT_TRUE(npc->liesDead());
+    ASSERT_NE(std::string("Trask"), npc->name()) << "named as remains as it fell";
+
+    npc->setCurrentHitPoints(5);
+
+    EXPECT_FALSE(npc->liesDead());
+    EXPECT_EQ("Trask", npc->name());
+}
+
+// Review of #313: an immobile creature's missing legs come from its movement
+// rate, not from a state effect (setMovementRate, RecomputedAIStateEffects at
+// a load): getting up gave it the unrestricted mask and let a creature that
+// never walks walk off.
+TEST_F(C02EventsTest, an_immobile_creature_that_gets_up_stays_rooted) {
+    loadModuleInfo({});
+    addPartyMember("player", kNpcPlayer);
+    ON_CALL(_engine.resourceModule().strings(), getText(_)).WillByDefault(Return(""));
+    auto droid = addCreature("end_droid");
+    droid->setPC(false);
+    droid->setMaxHitPoints(10);
+    droid->setCurrentHitPoints(10);
+    droid->setWalkRate(1); // creaturespeed.2da's Immobile row
+    ASSERT_FALSE(droid->canMove());
+
+    droid->damage(100, nullptr);
+    ASSERT_TRUE(droid->liesDead());
+    droid->setCurrentHitPoints(5);
+
+    EXPECT_FALSE(droid->liesDead());
+    EXPECT_FALSE(droid->canMove()) << "up, but still without its legs";
+}
+
 // A hostile that sees a standing member keeps the fallen down too.
 TEST_F(C02EventsTest, player_death_fallen_stay_down_while_a_hostile_sees_a_standing_member) {
     loadModuleInfo({});

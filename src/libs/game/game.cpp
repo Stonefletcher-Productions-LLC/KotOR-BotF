@@ -601,6 +601,12 @@ bool Game::holdsWorld() const {
     return _paused || (pausesWorld(_screen) && !worldRunsOnScreen());
 }
 
+bool Game::isWorldFrozen() const {
+    // The test that stops the scene's update roots (updateSceneGraph): the
+    // pause, a time stop, or a screen that freezes the area behind it.
+    return _paused || _timeStopped || pausesWorld(_screen);
+}
+
 // The menus over a module keep music, its stingers and the GUI's sounds
 // playing; the player's pause also keeps area-wide ambients.
 static const std::set<int> kMenuKeptSoundGroups {kStingerSoundGroup, kMusicSoundGroup, kGuiSoundGroup};
@@ -7762,11 +7768,11 @@ void Game::updateSceneGraph(float dt) {
     } else {
         sceneGraph.clearShadowPoint();
     }
-    const bool areaFrozen = pausesWorld(_screen);
-    sceneGraph.setUpdateRoots(!_paused && !_timeStopped && !areaFrozen);
+    const bool worldFrozen = isWorldFrozen();
+    sceneGraph.setUpdateRoots(!worldFrozen);
     // While time is stopped only the excluded objects' models animate; a
     // frozen area stops them too.
-    if (!_paused && !areaFrozen && _timeStopped) {
+    if (_timeStopped && !_paused && !pausesWorld(_screen)) {
         for (const auto &excluded : _timeStopExclusions) {
             auto object = excluded.resolve();
             auto model = object ? std::dynamic_pointer_cast<ModelSceneNode>(object->sceneNode()) : nullptr;
@@ -10184,12 +10190,29 @@ std::shared_ptr<Object> Game::nearestObjectToPointer(const Creature &leader, int
 // A co-op guest's objects for the pointer, as collectNearestObjects lists the
 // host's: what is present, selectable and in range. A living creature is
 // listed when the host shows it, since the guest's own leader perceives
-// nothing; another player's character and mines are left out.
+// nothing; another player's character is left out, and a mine stays because
+// the host's party has found it (a mine is no selectable model of its own: the
+// guest draws it from the host's trap markers).
 std::vector<Game::NearestObject> Game::collectShownObjects(const Creature &leader, const Area &area) const {
     const float otherRange = isTSL() ? kNearestOtherRangeTSL : kNearestOtherRange;
+    // The mines the host's party sees, on this screen's own objects
+    // (CoopSession::visibleTraps; the trigger of a mine carries no detection
+    // of its own on a guest).
+    std::set<const Object *> shownMines;
+    if (_coop && _coop->isClient()) {
+        for (const auto &marker : _coop->visibleTraps()) {
+            if (auto mine = _coop->localObjectForHost(marker.id)) {
+                shownMines.insert(mine.get());
+            }
+        }
+    }
     std::vector<NearestObject> shown;
     for (const auto &object : area.objects()) {
-        if (!object || object.get() == &leader || !object->isPresent() || !object->isSelectable()) {
+        if (!object || object.get() == &leader || !object->isPresent()) {
+            continue;
+        }
+        const bool mine = shownMines.count(object.get()) != 0;
+        if (!mine && !object->isSelectable()) {
             continue;
         }
         bool hostile = false;
@@ -10203,6 +10226,11 @@ std::vector<Game::NearestObject> Game::collectShownObjects(const Creature &leade
                 }
                 hostile = _module->isHostileToPartyLeader(*creature);
             }
+        } else if (auto *trigger = dyn_cast<Trigger>(object.get())) {
+            if (!mine) {
+                continue;
+            }
+            hostile = trigger->isTrapHostileTo(leader);
         } else if (auto *placeable = dyn_cast<Placeable>(object.get())) {
             if (!placeable->isUsable()) {
                 continue;

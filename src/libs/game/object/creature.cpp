@@ -190,6 +190,12 @@ static constexpr float kIdleFollowResumeDistance = 4.0f;
 // Co-op idle engage: a client's character joins a fight it stands in.
 static constexpr float kIdleEngageDelay = 1.0f;
 static constexpr float kIdleEngageRange = 15.0f;
+// The creaturespeed.2da rows of a creature that cannot move and of one that
+// moves as its appearance does.
+static constexpr int kImmobileMovementRate = 1;
+static constexpr int kDefaultMovementRate = 7;
+// Every AI state but moving.
+static constexpr int kImmobileAIStateMask = Creature::kAIStateUnrestricted & Creature::kAIStateMaskRooted;
 
 namespace {
 
@@ -1750,14 +1756,16 @@ void Creature::updateModel() {
     // A pause holds every model's animation, so nothing would give the new
     // model a clip until play resumed: it keeps the body's clip, where that
     // stands (playtest v0.2.17, 2026-12-07: a weapon swapped while paused left
-    // the character in its bind pose).
+    // the character in its bind pose). Time stopped and the screens that
+    // freeze the area hold them the same way, so gear swapped on a store,
+    // container or upgrade screen would leave the same bind pose.
     struct HeldClip {
         std::string name;
         std::shared_ptr<graphics::LipAnimation> lipAnim;
         scene::AnimationProperties properties;
     };
     std::optional<HeldClip> pausedClip;
-    if (_game.isPaused()) {
+    if (_game.isWorldFrozen()) {
         const auto base = model->baseAnimationChannel();
         if (base && base->get().anim && !boost::iequals(base->get().anim->name(), "default")) {
             pausedClip = HeldClip {base->get().anim->name(), base->get().lipAnim, base->get().properties};
@@ -4139,7 +4147,16 @@ void Creature::riseFromDeadPoseIfRecovered() {
     // from the dead loop.
     _deathPose.reset();
     _listening = true;
-    _effectAIStateMask = kAIStateUnrestricted;
+    // An immobile creature's missing legs come from its movement rate, not
+    // from a state effect (setMovementRate): the unrestricted mask would have
+    // it walk off when it got up.
+    _effectAIStateMask = _walkRate == kImmobileMovementRate ? kImmobileAIStateMask : kAIStateUnrestricted;
+    // A creature outside the party was renamed "Remains" as it fell; getting
+    // up gives it back its name, as applyResurrectionEffect does for a raise.
+    if (_livingName) {
+        _name = *_livingName;
+        _livingName.reset();
+    }
     resumeStateDrivenAnimation();
     _animDirty = true;
 }
@@ -6128,13 +6145,6 @@ bool Creature::equip(const std::string &resRef) {
 
     return equipped;
 }
-
-// The creaturespeed.2da rows of a creature that cannot move and of one that
-// moves as its appearance does.
-static constexpr int kImmobileMovementRate = 1;
-static constexpr int kDefaultMovementRate = 7;
-// Every AI state but moving.
-static constexpr int kImmobileAIStateMask = Creature::kAIStateUnrestricted & Creature::kAIStateMaskRooted;
 
 void Creature::setMovementRate(int row) {
     if (row == kDefaultMovementRate) {

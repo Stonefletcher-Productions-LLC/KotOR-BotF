@@ -16,6 +16,7 @@
 #include <boost/json.hpp>
 
 #include <glm/gtc/constants.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 #include "../fixtures/engine.h"
 #include "../fixtures/gui.h"
@@ -84,6 +85,7 @@
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/door.h"
+#include "reone/game/object/camera/static.h"
 #include "reone/game/visualeffects.h"
 #include "reone/game/object/item.h"
 #include "reone/game/object/module.h"
@@ -4069,6 +4071,11 @@ public:
     static void setWorldParty(CoopSession &session, std::vector<net::PartyEntry> party, uint32_t leader) {
         session._world.party = std::move(party);
         session._world.leader = leader;
+    }
+
+    /** The mines the host's party sees (CoopSession::hostCaptureTraps). */
+    static void setWorldTraps(CoopSession &session, std::vector<net::TrapMarker> traps) {
+        session._world.traps = std::move(traps);
     }
 
     /** This guest was welcomed as clientId and brought the character \p guest. */
@@ -19469,12 +19476,55 @@ TEST_F(CoopGuestCommandTest, a_click_on_another_player_s_character_sends_nothing
     EXPECT_FALSE(_session->isOtherPlayersCharacter(*_player));
     EXPECT_TRUE(CoopReplication::pickable(*_game, *_player));
 
-    // The host's player in the presentation party is one with no name sent.
+    // The host's player in the presentation party may carry no name over it (a
+    // dedicated host): the party's player character is still another's. A
+    // party member that is nobody's character is not, though it stands in the
+    // presentation party too — the guest's own companion does, in Paired Mode
+    // (#302). Before, every non-leader party member was another's.
     TestCoopSession::setReplicaPlayerName(*_session, kHostTrask, "");
     ASSERT_FALSE(_session->isOtherPlayersCharacter(*_trask));
     traskJoins();
-    EXPECT_TRUE(_session->isOtherPlayersCharacter(*_trask));
+    EXPECT_FALSE(_session->isOtherPlayersCharacter(*_trask)) << "a companion of the party is nobody's character";
+    EXPECT_TRUE(CoopReplication::pickable(*_game, *_trask)) << "a click on it is the host's to answer";
+    _game->party().setPlayer(_trask);
+    EXPECT_TRUE(_session->isOtherPlayersCharacter(*_trask)) << "the host's player, with no name sent";
     EXPECT_FALSE(CoopReplication::pickable(*_game, *_trask));
+}
+
+// Review of #319: the guest's shown list left mines out, so a mine the host's
+// party had found and the guest draws (CoopSession::visibleTraps) was no
+// target of its pointer, and disarming it took a click right on its model with
+// nothing in front. collectNearestObjects lists a found mine for the host: a
+// guest's copy of the list lists it too.
+TEST_F(CoopGuestCommandTest, a_mine_the_host_shows_is_listed_for_a_guests_pointer) {
+    static constexpr uint32_t kHostMine = 9005;
+    auto mine = _game->newTrigger();
+    mine->setTag("mine01");
+    mine->initMine(*_area, 3, glm::vec3(0.0f, 0.0f, -6.0f), _sith, Faction::Hostile1, 20, 20, 0);
+    _area->add(mine);
+    ASSERT_TRUE(mine->isTrapped());
+    TestCoopSession::bindReplica(*_session, kHostMine, mine->id());
+    _player->setPosition({0.0f, 0.0f, -2.0f});
+    auto camera = _game->newStaticCamera();
+    auto cameraGff = Gff::Builder()
+                         .field(Gff::Field::newInt("CameraID", 1))
+                         .field(Gff::Field::newFloat("FieldOfView", 55.0f))
+                         .field(Gff::Field::newFloat("Height", 0.0f))
+                         .field(Gff::Field::newVector("Position", glm::vec3(0.0f)))
+                         .field(Gff::Field::newOrientation("Orientation", glm::quat(1.0f, 0.0f, 0.0f, 0.0f)))
+                         .field(Gff::Field::newFloat("Pitch", 0.0f))
+                         .build();
+    camera->deserialize(*cameraGff);
+    // The target pass has listed nothing, as on a guest.
+    TestGameModule::configurePointerSelection(*_game, *_area, *camera, {});
+    const int x = _engine.options().graphics.width / 2;
+    const int y = _engine.options().graphics.height / 2;
+
+    // A trigger has no detection of its own on a guest: the host's markers say
+    // which mines its party has found. Not one of them yet, it is passed over.
+    EXPECT_EQ(nullptr, _game->nearestObjectToPointer(*_player, x, y));
+    TestCoopSession::setWorldTraps(*_session, {{kHostMine, 3, {0.0f, 0.0f, -6.0f}}});
+    EXPECT_EQ(mine, _game->nearestObjectToPointer(*_player, x, y));
 }
 
 TEST_F(CoopGuestCommandTest, an_order_given_while_the_link_is_down_is_not_dropped_silently) {
