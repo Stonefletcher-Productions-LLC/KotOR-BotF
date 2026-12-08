@@ -89,6 +89,14 @@ public:
     static bool isLocomotionClip(const std::string &clip);
 
     /**
+     * A one-shot the host plays as a layer over the body's clip that a guest
+     * is sent in place of the body's clip while it runs: a grenade throw
+     * (throwgren, throwgren1; TSL's wrist launch b11a3). Every other layer
+     * (the talking head, a flinch, a greeting) stays the host's own.
+     */
+    static bool isReplicatedLayerClip(const std::string &clip);
+
+    /**
      * A loop a creature stands in: a pause, a talk or a listen loop. A
      * replica the host moves while it sends one of these shows its own gait
      * (presentGait); any other clip of the host's is a pose it means.

@@ -364,6 +364,13 @@ public:
     /** Host: a projectile left a weapon. */
     void onProjectileFired(const Creature &attacker, const Object &target, bool offhand, bool miss);
     /**
+     * Host: a spell's projectile was released (Projectiles::releaseSpell): a
+     * thrown grenade, a power's bolt. Guests fly their own copy of it, from
+     * \p caster to \p target (none: to \p destination), for \p seconds.
+     */
+    void onSpellProjectileReleased(const Object &caster, const Object *target, const glm::vec3 &destination, int spell,
+                                   int path, float seconds);
+    /**
      * Host: a conversation is starting (Game::startDialog). Right after a module load, while a
      * guest is still loading that module, it waits (true: not started now) until every guest
      * has its first state or kConversationHoldSeconds pass, so nobody misses its first line.
@@ -827,7 +834,7 @@ public:
     // Client input
 
     /** Send a command for the controlled creature. Returns its sequence number. */
-    uint32_t submitCommand(net::Command command);
+    uint32_t submitCommand(net::Command command, std::optional<net::QueueEntry> shownAs = std::nullopt);
     uint32_t controlledHostId() const {
         return _slot.status == net::SlotStatus::Assigned || _slot.status == net::SlotStatus::Guest
                    ? _slot.creatureId
@@ -1164,11 +1171,15 @@ private:
         float clipPace {1.0f};
     };
 
-    // MERGE-NOTE: a host bolt is drawn through upstream's IProjectiles
-    // (launchSafeProjectile); this only ages it to cap how many are in flight.
+    // A host bolt or spell projectile is drawn through upstream's IProjectiles
+    // (launchSafeProjectile / beginSpell + releaseSpell); this ages it to keep
+    // IProjectiles::update running while any is in flight and cap how many are
+    // active.
     struct ClientProjectile {
         float age {0.0f};
+        float maxAge {5.0f};
     };
+    static constexpr size_t kMaxClientProjectiles = 64;
 
     Game &_game;
     CoopConfig _config;
@@ -2094,6 +2105,7 @@ private:
     void clientRetireUnbound();
     void clientMirrorParty();
     void clientUpdateProjectiles(float dt);
+    void clientClearProjectiles();
     void clientShowConversation(const net::ConversationState &conversation);
     void clientShowMovie();
     /** A finished copy of the host's movie held long enough without the host's state: let it go. */

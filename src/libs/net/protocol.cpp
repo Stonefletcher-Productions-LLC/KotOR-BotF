@@ -110,7 +110,7 @@ bool validCommandReject(uint8_t value) {
 
 bool validEventKind(uint8_t value) {
     return value >= static_cast<uint8_t>(EventKind::VfxBegin) &&
-           value <= static_cast<uint8_t>(EventKind::VfxAt);
+           value <= static_cast<uint8_t>(EventKind::SpellProjectile);
 }
 
 void writeEntityState(ByteWriter &w, const EntityState &s, uint16_t f) {
@@ -1523,6 +1523,14 @@ std::vector<uint8_t> encode(const EventBatch &m) {
             w.u32(event.row);
             writeVec3(w, event.location);
             break;
+        case EventKind::SpellProjectile:
+            w.u32(event.row);
+            w.u32(event.a);
+            w.u32(event.b);
+            writeVec3(w, event.location);
+            w.u8(event.mode);
+            w.f32(event.duration);
+            break;
         }
     }
     return w.take();
@@ -1590,6 +1598,19 @@ bool decode(const std::vector<uint8_t> &bytes, EventBatch &out) {
             event.row = r.u32();
             event.location = readVec3(r);
             if (!std::isfinite(event.location.x) || !std::isfinite(event.location.y) || !std::isfinite(event.location.z)) {
+                return false;
+            }
+            break;
+        case EventKind::SpellProjectile:
+            event.row = r.u32();
+            event.a = r.u32();
+            event.b = r.u32();
+            event.location = readVec3(r);
+            event.mode = r.u8();
+            event.duration = r.f32();
+            if (!std::isfinite(event.location.x) || !std::isfinite(event.location.y) || !std::isfinite(event.location.z) ||
+                event.mode > kMaxProjectilePath || !std::isfinite(event.duration) || event.duration < 0.0f ||
+                event.duration > kMaxProjectileSeconds) {
                 return false;
             }
             break;

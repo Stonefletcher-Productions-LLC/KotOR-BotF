@@ -42,6 +42,7 @@
 #include "reone/game/object/item.h"
 #include "reone/game/object/module.h"
 #include "reone/game/party.h"
+#include "reone/game/talents.h"
 #include "reone/game/savedruntime.h"
 #include "reone/game/coopsession.h"
 #include "reone/graphics/context.h"
@@ -276,6 +277,28 @@ static std::shared_ptr<graphics::Texture> castIcon(const Spell &spell, const std
         return spell.icon;
     }
     return *item && (*item)->isRuntimeLive() ? (*item)->icon() : nullptr;
+}
+
+/**
+ * A co-op guest's queued item use: the host's queue lists it as the cast of
+ * the item's spell (kQueueSpell), and the item ability rows of spells.2da
+ * (grenades, medpacs) have no icon. It shows the icon of the item the guest's
+ * character uses it through, as castIcon shows the host's: carried or worn,
+ * or in the party's shared inventory.
+ */
+static std::shared_ptr<graphics::Texture> itemUseIcon(const Party &party, const std::shared_ptr<Creature> &user, SpellType spell) {
+    std::shared_ptr<Item> item = findItemGrantingSpell(*user, spell);
+    if (!item) {
+        if (auto holder = party.sharedInventoryReceiver(user)) {
+            for (const auto &carried : holder->items()) {
+                if (carried && carried->activateSpell() == spell) {
+                    item = carried;
+                    break;
+                }
+            }
+        }
+    }
+    return item ? item->icon() : nullptr;
 }
 
 /** Authored-canvas gap between the minimap frame and the TSL bark bubble. */
@@ -1778,7 +1801,9 @@ void HUD::refreshActionQueueItems() const {
             }
             case net::kQueueSpell: {
                 std::shared_ptr<Spell> spell(_services.game.spells.get(static_cast<SpellType>(entry.param)));
-                show(spell ? spell->icon : nullptr);
+                // A power shows its icon; an item use (a grenade) its item's.
+                show(spell && spell->icon ? spell->icon
+                                          : itemUseIcon(_game.party(), leader, static_cast<SpellType>(entry.param)));
                 break;
             }
             default:

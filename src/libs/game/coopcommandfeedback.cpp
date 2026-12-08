@@ -110,6 +110,10 @@ std::optional<QueueEntry> coopPendingQueueEntry(const Command &command) {
     }
 }
 
+QueueEntry coopItemUseQueueEntry(uint16_t spell) {
+    return QueueEntry {kQueueSpell, spell};
+}
+
 std::string coopRejectionNotice(CommandReject reason) {
     switch (reason) {
     case CommandReject::NoSlot:
@@ -201,7 +205,7 @@ CoopCommandFeedback::Admission CoopCommandFeedback::admit(const Command &command
     return {Verdict::Send, 0};
 }
 
-void CoopCommandFeedback::sent(const Command &command) {
+void CoopCommandFeedback::sent(const Command &command, std::optional<QueueEntry> shownAs) {
     if (command.type == CommandType::Cancel) {
         // The player's own order to clear: what was pending goes at once
         // (the host's queue as shown follows when the host has cleared it).
@@ -221,7 +225,7 @@ void CoopCommandFeedback::sent(const Command &command) {
     Record record;
     record.command = command;
     record.at = _now;
-    record.entry = coopPendingQueueEntry(command);
+    record.entry = shownAs ? shownAs : coopPendingQueueEntry(command);
     record.entryLive = record.entry.has_value();
     _records.push_back(std::move(record));
     while (_records.size() > kMaxRecords) {

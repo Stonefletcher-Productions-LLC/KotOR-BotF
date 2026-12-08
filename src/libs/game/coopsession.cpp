@@ -17,6 +17,8 @@
 #include <glm/geometric.hpp>
 
 #include "reone/game/attack.h"
+#include "reone/game/d20/spell.h"
+#include "reone/game/d20/spells.h"
 #include "reone/game/projectiles.h"
 #include "reone/game/coopprogress.h"
 #include "reone/game/coopreplication.h"
@@ -283,10 +285,7 @@ CoopSession::~CoopSession() {
             _transport->send(_hostConnection, bytes, SendMode::Reliable);
         }
     }
-    if (!_projectiles.empty()) {
-        _game._services.game.projectiles.clear();
-        _projectiles.clear();
-    }
+    clientClearProjectiles();
     if (isClient()) {
         if (pairedMode()) {
             clientClosePartnerChoice();
@@ -656,6 +655,7 @@ void CoopSession::clientHandleDisconnect(const std::string &reason) {
         clientReceivePartnerChoice({});
     }
     _hostConnection = 0;
+    clientClearProjectiles();
     _disconnectReason = reason;
     _disconnectRoutes = _transport ? _transport->connectionRoutes() : std::string();
     if (_clientState == ClientState::Rejected) {
@@ -2810,6 +2810,28 @@ void CoopSession::onProjectileFired(const Creature &attacker, const Object &targ
     _pendingEvents.push_back(event);
 }
 
+void CoopSession::onSpellProjectileReleased(const Object &caster, const Object *target, const glm::vec3 &destination,
+                                            int spell, int path, float seconds) {
+    if (!isHost() || _pendingEvents.size() >= kMaxEvents / 2 || spell < 0 || path < 0 || path > net::kMaxProjectilePath) {
+        return;
+    }
+    if (!std::isfinite(destination.x) || !std::isfinite(destination.y) || !std::isfinite(destination.z) ||
+        !std::isfinite(seconds)) {
+        return;
+    }
+    // v0.2.17 playtest: a guest's grenade blew up where it landed with
+    // nothing thrown on the guest's screen; only weapon discharges went out.
+    NetEvent event;
+    event.kind = net::EventKind::SpellProjectile;
+    event.row = static_cast<uint32_t>(spell);
+    event.a = caster.id();
+    event.b = target ? target->id() : 0;
+    event.location = {destination.x, destination.y, destination.z};
+    event.mode = static_cast<uint8_t>(path);
+    event.duration = std::clamp(seconds, 0.0f, net::kMaxProjectileSeconds);
+    _pendingEvents.push_back(event);
+}
+
 void CoopSession::afterTick(bool moreTicksFollow) {
     if (!isHost()) {
         return;
@@ -3948,10 +3970,7 @@ void CoopSession::clientEnterModule() {
     _clientVfx.clear();
     clientClearVisuals();
     clientClearTraps();
-    if (!_projectiles.empty()) {
-        _game._services.game.projectiles.clear();
-    }
-    _projectiles.clear();
+    clientClearProjectiles();
     _moduleLoaded = false;
     _idsEqual = 0;
     _idsBoundByKey = 0;
@@ -4960,7 +4979,7 @@ void CoopSession::clientApplyEvent(const NetEvent &event) {
     case net::EventKind::Projectile: {
         auto attacker = std::dynamic_pointer_cast<Creature>(localObjectForHost(event.a));
         auto target = localObjectForHost(event.b);
-        if (!attacker || !target || _projectiles.size() > 64) {
+        if (!attacker || !target || _projectiles.size() >= kMaxClientProjectiles) {
             break;
         }
         const bool offhand = (event.flags & 1) != 0;
@@ -4974,6 +4993,35 @@ void CoopSession::clientApplyEvent(const NetEvent &event) {
         shot.hand = offhand ? 1 : 0;
         _game._services.game.projectiles.launchSafeProjectile(*attacker, *target, *weapon, shot, _game, _game._services);
         _projectiles.push_back(ClientProjectile {});
+        break;
+    }
+    case net::EventKind::SpellProjectile: {
+        // The host's spell projectile (a thrown grenade): the same flight from
+        // this guest's copy of its caster. Its impact is the host's, which
+        // reaches the guest as the host's visuals and damage.
+        auto caster = localObjectForHost(event.a);
+        auto spell = _game._services.game.spells.get(static_cast<SpellType>(event.row));
+        auto module = _game.module();
+        if (!caster || !spell || !module || !module->area() || _projectiles.size() >= kMaxClientProjectiles) {
+            break;
+        }
+        std::shared_ptr<Object> target = event.b ? localObjectForHost(event.b) : nullptr;
+        std::optional<std::reference_wrapper<const Object>> aim;
+        if (target) {
+            aim = std::cref(*target);
+        }
+        auto &projectiles = _game._services.game.projectiles;
+        const uint64_t id = projectiles.beginSpell(*caster, aim, glm::vec3(event.location.x, event.location.y, event.location.z),
+                                                   *spell, static_cast<ProjectilePathType>(event.mode), _game, _game._services);
+        if (id) {
+            const float flight = std::isfinite(event.duration)
+                                     ? std::clamp(event.duration, 0.0f, net::kMaxProjectileSeconds)
+                                     : 0.0f;
+            projectiles.releaseSpell(id, flight, _game, _game._services);
+            ClientProjectile tracked;
+            tracked.maxAge = flight + 1.0f;
+            _projectiles.push_back(tracked);
+        }
         break;
     }
     }
@@ -5336,7 +5384,14 @@ void CoopSession::clientUpdateProjectiles(float dt) {
     _game._services.game.projectiles.update(dt, _game, _game._services);
     for (auto it = _projectiles.begin(); it != _projectiles.end();) {
         it->age += dt;
-        it = it->age > 5.0f ? _projectiles.erase(it) : std::next(it);
+        it = it->age > it->maxAge ? _projectiles.erase(it) : std::next(it);
+    }
+}
+
+void CoopSession::clientClearProjectiles() {
+    if (!_projectiles.empty()) {
+        _game._services.game.projectiles.clear();
+        _projectiles.clear();
     }
 }
 
@@ -5776,7 +5831,7 @@ bool CoopSession::interceptClick(const std::shared_ptr<Object> &object, bool sou
     return true;
 }
 
-uint32_t CoopSession::submitCommand(Command command) {
+uint32_t CoopSession::submitCommand(Command command, std::optional<QueueEntry> shownAs) {
     _inputTaken = false;
     if (!isClient()) {
         return 0;
@@ -5810,7 +5865,7 @@ uint32_t CoopSession::submitCommand(Command command) {
         return 0;
     }
     command.seq = _nextSeq++;
-    _commandFeedback.sent(command);
+    _commandFeedback.sent(command, shownAs);
     if (!_transport || !_transport->send(_hostConnection, encode(command), SendMode::Reliable)) {
         // The send buffer is full (a stalled link): the command is not
         // queued behind it to arrive seconds late.
