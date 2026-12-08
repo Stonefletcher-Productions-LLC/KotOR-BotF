@@ -118,27 +118,36 @@ static const scene::ModelSceneNode::AnimationChannel *replicatedChannel(const sc
     // the client the head alone, and a talking creature stood in its bind
     // pose (alpha-0.4.5 Trask in Story Mode).
     const auto &channels = model.animationChannels();
-    // A grenade throw is the exception: the host plays it as a layer over the
-    // body's pause (Creature::playTopFireForgetAnimation, playsAsOverlay
-    // 10129/10130), and sent the pause alone a guest never saw anybody throw
-    // (v0.2.17 playtest: "didnt see it queed or thrown, it blew up").
-    for (const auto &channel : channels) {
-        if (!(channel.properties.flags & scene::AnimationFlags::layer)) {
-            break; // the layers come first
+    const scene::ModelSceneNode::AnimationChannel *body = nullptr;
+    if (auto base = model.baseAnimationChannel()) {
+        body = &base->get();
+        if (body->properties.flags & scene::AnimationFlags::overlay) {
+            body = &channels.back();
         }
-        if (channel.anim && !channel.finished && CoopReplication::isReplicatedLayerClip(channel.anim->name())) {
-            return &channel;
+        if (!body->anim) {
+            body = nullptr;
         }
     }
-    auto base = model.baseAnimationChannel();
-    if (!base) {
-        return nullptr;
+    // A one-shot the host plays as a layer is the exception
+    // (Creature::playTopFireForgetAnimation, playsAsOverlay): a grenade throw
+    // (10129/10130), an injection (10070), a greeting or salute (10029/10034),
+    // a damage flinch (10302). Sent the pause under it alone, a guest never
+    // saw anybody throw ("didnt see it queed or thrown, it blew up") or take
+    // a hit (v0.2.17 playtest). It goes in place of a clip the creature only
+    // stands in, a pause, a talk or listen loop or its ready stance: an
+    // attack, a death, a walk, a cast or any other clip of the body is the
+    // one a guest is sent, whatever plays over it.
+    if (!body || CoopReplication::isStandingLoop(body->anim->name()) || CoopReplication::isReadyStance(body->anim->name())) {
+        for (const auto &channel : channels) {
+            if (!(channel.properties.flags & scene::AnimationFlags::layer)) {
+                break; // the layers come first
+            }
+            if (channel.anim && !channel.finished && CoopReplication::isReplicatedLayerClip(channel.anim->name())) {
+                return &channel;
+            }
+        }
     }
-    const auto *channel = &base->get();
-    if (channel->properties.flags & scene::AnimationFlags::overlay) {
-        channel = &channels.back();
-    }
-    return channel->anim ? channel : nullptr;
+    return body;
 }
 
 /**
@@ -453,8 +462,8 @@ void CoopReplication::apply(Game &game, Object &object, const EntityState &state
     if (fields & kFieldAnim) {
         auto model = modelOf(object);
         if (model && !state.anim.empty() && (state.animFlags & scene::AnimationFlags::layer)) {
-            // A layer the host sends (a grenade throw: isReplicatedLayerClip)
-            // plays over the body's clip, which goes on underneath, from the
+            // A layer the host sends (a grenade throw, a flinch:
+            // isReplicatedLayerClip) plays over the body's clip, which goes on underneath, from the
             // time the host is into it; once it runs it goes on by itself.
             const auto &channels = model->animationChannels();
             const bool running = std::any_of(channels.begin(), channels.end(), [&state](const auto &channel) {
@@ -532,9 +541,27 @@ bool CoopReplication::isLocomotionClip(const std::string &clip) {
     return false;
 }
 
+static bool isWieldClip(const std::string &lowerName, char kind) {
+    const auto digit = [](char c) { return std::isdigit(static_cast<unsigned char>(c)) != 0; };
+    const size_t pos = lowerName.find(kind);
+    return lowerName.size() >= 4 && lowerName[0] == 'g' && pos != std::string::npos && pos >= 2 &&
+           pos + 2 == lowerName.size() && digit(lowerName[pos + 1]) &&
+           std::all_of(lowerName.begin() + 1, lowerName.begin() + pos, digit);
+}
+
 bool CoopReplication::isReplicatedLayerClip(const std::string &clip) {
-    // The grenade throws of an item use (castspell.cpp itemUsePresentation).
-    return boost::iequals(clip, "throwgren") || boost::iequals(clip, "throwgren1") || boost::iequals(clip, "b11a3");
+    // The grenade throws of an item use (castspell.cpp itemUsePresentation)
+    // and its injection, the greeting and salute of a script or a dialog,
+    // and the damage flinch of a creature model.
+    static const char *const kClips[] = {"throwgren", "throwgren1", "b11a3", "inject", "greeting", "salute", "cdamages"};
+    for (const char *name : kClips) {
+        if (boost::iequals(clip, name)) {
+            return true;
+        }
+    }
+    // The damage flinch of a character model, by what its hands hold:
+    // g<wield>d1 (Creature::getDamageFlinchAnimation; TSL's g10d1).
+    return isWieldClip(boost::to_lower_copy(clip), 'd');
 }
 
 bool CoopReplication::isStandingLoop(const std::string &clip) {
@@ -550,10 +577,8 @@ bool CoopReplication::isRunClip(const std::string &clip) {
 
 bool CoopReplication::isReadyStance(const std::string &clip) {
     const auto name = boost::to_lower_copy(clip);
-    // Creature::getAnimationName(CombatAnimation::Ready): g<wield>r1, creadyr.
-    return name == "creadyr" ||
-           (name.size() == 4 && name[0] == 'g' && std::isdigit(static_cast<unsigned char>(name[1])) && name[2] == 'r' &&
-            std::isdigit(static_cast<unsigned char>(name[3])));
+    // Creature::getAnimationName(CombatAnimation::Ready): g<wield>r1 (including TSL's g10r1), creadyr.
+    return name == "creadyr" || isWieldClip(name, 'r');
 }
 
 bool CoopReplication::presentGait(Game &game, Creature &creature, const EntityState &host, float speed, bool shown) {

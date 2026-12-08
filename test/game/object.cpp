@@ -2129,6 +2129,225 @@ TEST(Creature, a_grenade_throw_the_host_plays_as_a_layer_reaches_the_replica) {
     EXPECT_EQ("pause1", CoopReplication::capture(*host, "k").anim);
 }
 
+// v0.2.17 playtest, Alex as the guest: no telling when the guest's character
+// or its companion took damage. The host plays the damage flinch
+// (animations.2da 10302: g<wield>d1, cdamages on a creature model) as a
+// fire-and-forget layer over the ready stance, as it does a grenade throw,
+// and capture() sent the stance alone.
+TEST(Creature, a_damage_flinch_the_host_plays_as_a_layer_reaches_the_replica) {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
+    DialogAnimScene scene(engine);
+    const auto clips = [] {
+        return std::vector<std::shared_ptr<graphics::Animation>> {makeAnimation("g8r1"), makeAnimation("g8d1"), makeAnimation("g8a1")};
+    };
+    auto host = scene.newCreature(game, engine, 1, "coop_guest_4", makeModel("p_flinch_host", clips()));
+    auto replica = scene.newCreature(game, engine, 2, "coop_guest_4", makeModel("p_flinch_guest", clips()));
+    auto hostNode = modelNodeOf(host);
+    auto replicaNode = modelNodeOf(replica);
+    const int loopFlags = scene::AnimationFlags::loopBlend | scene::AnimationFlags::propagate;
+    // The flags Creature::playTopFireForgetAnimation and playOverlayAnimation give a layered one-shot.
+    const int layerFlags = scene::AnimationFlags::overlay | scene::AnimationFlags::layer | scene::AnimationFlags::fireForget |
+                           scene::AnimationFlags::propagate;
+
+    hostNode->playAnimation("g8r1", nullptr, scene::AnimationProperties::fromFlags(loopFlags));
+    hostNode->update(0.05f);
+    const net::EntityState ready = CoopReplication::capture(*host, "k");
+    ASSERT_EQ("g8r1", ready.anim);
+    CoopReplication::apply(game, *replica, ready, net::kFieldAnim);
+    ASSERT_EQ("g8r1", baseClip(*replicaNode));
+
+    hostNode->playAnimation("g8d1", nullptr, scene::AnimationProperties::fromFlags(layerFlags));
+    hostNode->update(0.2f);
+    ASSERT_EQ("g8r1", baseClip(*hostNode)) << "the ready stance goes on under the flinch";
+    const net::EntityState flinching = CoopReplication::capture(*host, "k");
+    EXPECT_EQ("g8d1", flinching.anim) << "the guest is sent the flinch, not the stance under it";
+    EXPECT_TRUE(flinching.animFlags & scene::AnimationFlags::layer);
+    EXPECT_GT(flinching.animTime, 0.0f);
+    ASSERT_TRUE(net::diffEntity(ready, flinching) & net::kFieldAnim) << "the host sends the flinch";
+
+    CoopReplication::apply(game, *replica, flinching, net::kFieldAnim);
+    EXPECT_TRUE(showsClip(*replicaNode, "g8d1")) << "the guest sees the hit";
+    EXPECT_EQ("g8r1", baseClip(*replicaNode)) << "over its ready stance, as on the host";
+    // Sent again every tick it runs (a resync, a catch-up), it is not started over.
+    for (int i = 0; i < 3; ++i) {
+        hostNode->update(0.05f);
+        replicaNode->update(0.05f);
+        CoopReplication::apply(game, *replica, CoopReplication::capture(*host, "k"), net::kFieldAnim);
+    }
+    const auto names = channelNames(*replicaNode);
+    EXPECT_EQ(1, std::count(names.begin(), names.end(), "g8d1"));
+
+    // An attack that starts under the flinch is the clip a guest is sent, at once.
+    hostNode->playAnimation("g8a1", nullptr,
+                            scene::AnimationProperties::fromFlags(scene::AnimationFlags::blend | scene::AnimationFlags::propagate));
+    hostNode->update(0.05f);
+    ASSERT_TRUE(showsClip(*hostNode, "g8d1")) << "the flinch still runs on the host";
+    const net::EntityState attacking = CoopReplication::capture(*host, "k");
+    EXPECT_EQ("g8a1", attacking.anim) << "the attack, not the flinch over it";
+    CoopReplication::apply(game, *replica, attacking, net::kFieldAnim);
+    EXPECT_EQ("g8a1", baseClip(*replicaNode));
+
+    // Back in the stance once both are over.
+    hostNode->playAnimation("g8r1", nullptr, scene::AnimationProperties::fromFlags(loopFlags));
+    hostNode->update(2.0f);
+    EXPECT_EQ("g8r1", CoopReplication::capture(*host, "k").anim);
+}
+
+// The flinch goes in place of a clip the creature only stands in. Over an
+// attack, a death or a walk the body's clip is the one a guest needs: sent the
+// flinch for it, a guest would miss the swing or the fall, and a copy the
+// host walks would lose its walk (and the hold #295 puts on its idle fidgets
+// while the host shows it walking: Creature::isReplicaWalking).
+TEST(Creature, a_layered_one_shot_never_goes_in_place_of_an_attack_a_death_or_a_walk) {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
+    DialogAnimScene scene(engine);
+    const auto clips = [] {
+        return std::vector<std::shared_ptr<graphics::Animation>> {makeAnimation("pause1"), makeAnimation("g8d1"), makeAnimation("g8a1"),
+                                                                  makeAnimation("die"), makeAnimation("walk")};
+    };
+    auto host = scene.newCreature(game, engine, 1, "coop_guest_4", makeModel("p_prio_host", clips()));
+    auto replica = scene.newCreature(game, engine, 2, "coop_guest_4", makeModel("p_prio_guest", clips()));
+    auto hostNode = modelNodeOf(host);
+    auto replicaNode = modelNodeOf(replica);
+    const int loopFlags = scene::AnimationFlags::loopBlend | scene::AnimationFlags::propagate;
+    const int oneShotFlags = scene::AnimationFlags::blend | scene::AnimationFlags::propagate;
+    const int layerFlags = scene::AnimationFlags::overlay | scene::AnimationFlags::layer | scene::AnimationFlags::fireForget |
+                           scene::AnimationFlags::propagate;
+
+    for (const char *body : {"g8a1", "die"}) {
+        hostNode->playAnimation(body, nullptr, scene::AnimationProperties::fromFlags(oneShotFlags));
+        hostNode->update(0.05f);
+        hostNode->playAnimation("g8d1", nullptr, scene::AnimationProperties::fromFlags(layerFlags));
+        hostNode->update(0.05f);
+        ASSERT_TRUE(showsClip(*hostNode, "g8d1"));
+        EXPECT_EQ(body, CoopReplication::capture(*host, "k").anim) << "the flinch does not go in place of " << body;
+        hostNode->update(2.0f); // the flinch is over
+    }
+
+    // A copy the host walks keeps its walk through a flinch.
+    hostNode->playAnimation("walk", nullptr, scene::AnimationProperties::fromFlags(loopFlags));
+    hostNode->update(0.05f);
+    CoopReplication::apply(game, *replica, CoopReplication::capture(*host, "k"), net::kFieldAnim);
+    ASSERT_EQ("walk", baseClip(*replicaNode));
+    ASSERT_TRUE(replica->isReplicaWalking());
+    hostNode->playAnimation("g8d1", nullptr, scene::AnimationProperties::fromFlags(layerFlags));
+    hostNode->update(0.05f);
+    ASSERT_TRUE(showsClip(*hostNode, "g8d1"));
+    const net::EntityState walking = CoopReplication::capture(*host, "k");
+    EXPECT_EQ("walk", walking.anim) << "the walk, not the flinch over it";
+    CoopReplication::apply(game, *replica, walking, net::kFieldAnim);
+    EXPECT_EQ("walk", baseClip(*replicaNode));
+    EXPECT_TRUE(replica->isReplicaWalking()) << "the host still shows it walking";
+    hostNode->update(2.0f);
+
+    // A flinch that reaches a walking copy (the host stood it still and it was
+    // hit in the same tick) plays over the walk and leaves it be.
+    hostNode->playAnimation("pause1", nullptr, scene::AnimationProperties::fromFlags(loopFlags));
+    hostNode->update(0.05f);
+    hostNode->playAnimation("g8d1", nullptr, scene::AnimationProperties::fromFlags(layerFlags));
+    hostNode->update(0.05f);
+    const net::EntityState flinching = CoopReplication::capture(*host, "k");
+    ASSERT_EQ("g8d1", flinching.anim);
+    CoopReplication::apply(game, *replica, flinching, net::kFieldAnim);
+    EXPECT_TRUE(showsClip(*replicaNode, "g8d1"));
+    EXPECT_EQ("walk", baseClip(*replicaNode));
+    EXPECT_TRUE(replica->isReplicaWalking()) << "the flinch says nothing of the walk";
+}
+
+// The medpac's inject (10070) and the greeting and salute of a script or a
+// dialog (10029, 10034) play as layers over the pause too, and went unseen.
+TEST(Creature, an_inject_a_greeting_and_a_salute_the_host_plays_as_layers_reach_the_replica) {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
+    DialogAnimScene scene(engine);
+    const auto clips = [] {
+        return std::vector<std::shared_ptr<graphics::Animation>> {makeAnimation("pause1"), makeAnimation("inject"), makeAnimation("greeting"),
+                                                                  makeAnimation("salute")};
+    };
+    auto host = scene.newCreature(game, engine, 1, "coop_guest_4", makeModel("p_gesture_host", clips()));
+    auto replica = scene.newCreature(game, engine, 2, "coop_guest_4", makeModel("p_gesture_guest", clips()));
+    auto hostNode = modelNodeOf(host);
+    auto replicaNode = modelNodeOf(replica);
+    const int layerFlags = scene::AnimationFlags::overlay | scene::AnimationFlags::layer | scene::AnimationFlags::fireForget |
+                           scene::AnimationFlags::propagate;
+
+    hostNode->playAnimation("pause1", nullptr,
+                            scene::AnimationProperties::fromFlags(scene::AnimationFlags::loopBlend | scene::AnimationFlags::propagate));
+    hostNode->update(0.05f);
+    CoopReplication::apply(game, *replica, CoopReplication::capture(*host, "k"), net::kFieldAnim);
+    ASSERT_EQ("pause1", baseClip(*replicaNode));
+
+    for (const char *clip : {"inject", "greeting", "salute"}) {
+        hostNode->playAnimation(clip, nullptr, scene::AnimationProperties::fromFlags(layerFlags));
+        hostNode->update(0.2f);
+        const net::EntityState gesture = CoopReplication::capture(*host, "k");
+        EXPECT_EQ(clip, gesture.anim);
+        EXPECT_TRUE(gesture.animFlags & scene::AnimationFlags::layer);
+        CoopReplication::apply(game, *replica, gesture, net::kFieldAnim);
+        EXPECT_TRUE(showsClip(*replicaNode, clip)) << "the guest sees the " << clip;
+        EXPECT_EQ("pause1", baseClip(*replicaNode)) << "over its pause, as on the host";
+        hostNode->update(2.0f);
+        replicaNode->update(2.0f);
+        EXPECT_EQ("pause1", CoopReplication::capture(*host, "k").anim) << "the pause again once the " << clip << " is over";
+    }
+
+    // The flinch by what the hands hold, and the clips that are no flinch.
+    for (const char *clip : {"g1d1", "g8d1", "g10d1", "G3D1", "cdamages"}) {
+        EXPECT_TRUE(CoopReplication::isReplicatedLayerClip(clip)) << clip;
+    }
+    for (const char *clip : {"g8r1", "g8a1", "g8g1", "gd1", "g8d", "g8d12", "dead", "die", "pause1", "talk", "listen", "tlknorm"}) {
+        EXPECT_FALSE(CoopReplication::isReplicatedLayerClip(clip)) << clip;
+    }
+}
+
+// TSL wield type 10 uses 5-char ready stance ("g10r1") and flinch ("g10d1").
+TEST(Creature, a_tsl_multi_digit_wield_flinch_reaches_the_replica_over_its_ready_stance) {
+    for (const char *clip : {"g1r1", "g8r1", "g10r1", "G10R1", "creadyr"}) {
+        EXPECT_TRUE(CoopReplication::isReadyStance(clip)) << clip;
+    }
+    for (const char *clip : {"gr1", "g8r", "g8r12", "g10r12", "g1xr1", "g10d1", "pause1", "walk"}) {
+        EXPECT_FALSE(CoopReplication::isReadyStance(clip)) << clip;
+    }
+
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game(GameID::TSL, "", engine.options(), engine.services(), console);
+    DialogAnimScene scene(engine);
+    const auto clips = [] {
+        return std::vector<std::shared_ptr<graphics::Animation>> {makeAnimation("g10r1"), makeAnimation("g10d1")};
+    };
+    auto host = scene.newCreature(game, engine, 1, "coop_guest_4", makeModel("p_tsl_flinch_host", clips()));
+    auto replica = scene.newCreature(game, engine, 2, "coop_guest_4", makeModel("p_tsl_flinch_guest", clips()));
+    auto hostNode = modelNodeOf(host);
+    auto replicaNode = modelNodeOf(replica);
+    const int loopFlags = scene::AnimationFlags::loopBlend | scene::AnimationFlags::propagate;
+    const int layerFlags = scene::AnimationFlags::overlay | scene::AnimationFlags::layer | scene::AnimationFlags::fireForget |
+                           scene::AnimationFlags::propagate;
+
+    hostNode->playAnimation("g10r1", nullptr, scene::AnimationProperties::fromFlags(loopFlags));
+    hostNode->update(0.05f);
+    const net::EntityState ready = CoopReplication::capture(*host, "k");
+    ASSERT_EQ("g10r1", ready.anim);
+    CoopReplication::apply(game, *replica, ready, net::kFieldAnim);
+    ASSERT_EQ("g10r1", baseClip(*replicaNode));
+
+    hostNode->playAnimation("g10d1", nullptr, scene::AnimationProperties::fromFlags(layerFlags));
+    hostNode->update(0.2f);
+    ASSERT_EQ("g10r1", baseClip(*hostNode));
+    const net::EntityState flinching = CoopReplication::capture(*host, "k");
+    EXPECT_EQ("g10d1", flinching.anim) << "capture() sends g10d1 over the 5-char g10r1 ready stance";
+    EXPECT_TRUE(flinching.animFlags & scene::AnimationFlags::layer);
+
+    CoopReplication::apply(game, *replica, flinching, net::kFieldAnim);
+    EXPECT_TRUE(showsClip(*replicaNode, "g10d1"));
+    EXPECT_EQ("g10r1", baseClip(*replicaNode));
+}
+
 // Playtest 2026-12-06 (v0.2.14): on the guest's screen NPCs slid around in
 // conversations, standing still or in their talk pose. The guest's own
 // conversation screen poses the participants: a listen or talk loop as a

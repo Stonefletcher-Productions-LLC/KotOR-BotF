@@ -98,8 +98,11 @@ public:
     /**
      * A one-shot the host plays as a layer over the body's clip that a guest
      * is sent in place of the body's clip while it runs: a grenade throw
-     * (throwgren, throwgren1; TSL's wrist launch b11a3). Every other layer
-     * (the talking head, a flinch, a greeting) stays the host's own.
+     * (throwgren, throwgren1; TSL's wrist launch b11a3), an injection
+     * (inject), a greeting or salute, a damage flinch (g<wield>d1, cdamages).
+     * It goes in place of a clip the creature only stands in (isStandingLoop,
+     * isReadyStance), never of an attack, a death or a walk. Every other
+     * layer (the talking head) stays the host's own.
      */
     static bool isReplicatedLayerClip(const std::string &clip);
 
