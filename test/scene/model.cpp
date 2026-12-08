@@ -2246,3 +2246,306 @@ TEST(ModelSceneNodeShape, a_shape_carries_over_to_a_new_model_with_its_node_and_
     }
     expectNear(glm::vec3(0.0f, 0.08f, 0.12f), f.local("F_MdBrw_G"), "and stays on, never compounded");
 }
+
+namespace {
+
+struct DeferredCatchupFixture {
+    GraphicsOptions graphicsOpt;
+    MockRenderPipelineFactory pipelineFactory;
+    TestGraphicsModule graphicsModule;
+    TestAudioModule audioModule;
+    TestResourceModule resourceModule;
+    std::unique_ptr<SceneGraph> scene;
+    std::shared_ptr<ModelSceneNode> body;
+    std::shared_ptr<ModelSceneNode> head;
+    EventLog bodyEvents;
+    EventLog headEvents;
+
+    explicit DeferredCatchupFixture(bool withDefault = false) {
+        graphicsModule.init();
+        audioModule.init();
+        resourceModule.init();
+        scene = std::make_unique<SceneGraph>("test", pipelineFactory, graphicsOpt,
+                                             graphicsModule.services(),
+                                             audioModule.services(),
+                                             resourceModule.services());
+
+        const glm::quat identity(1.0f, 0.0f, 0.0f, 0.0f);
+        auto makeNode = [&identity](uint16_t number, const std::string &name, glm::vec3 pos, bool animated, ModelNode *parent) {
+            auto node = std::make_shared<ModelNode>(number, name, pos, identity, animated, parent);
+            if (parent) {
+                parent->addChild(node);
+            }
+            return node;
+        };
+
+        // Body skeleton: root_node -> torso -> headhook
+        auto bodyRoot = makeNode(0, "root_node", glm::vec3(0.0f), true, nullptr);
+        auto torso = makeNode(1, "torso", glm::vec3(0.0f, 0.0f, 1.0f), true, bodyRoot.get());
+        makeNode(2, "headhook", glm::vec3(0.0f, 0.0f, 0.7f), true, torso.get());
+
+        // Body "walk": looping clip with position, orientation and two events.
+        auto walkRoot = makeNode(0, "root_node", glm::vec3(0.0f), false, nullptr);
+        auto walkTorso = makeNode(1, "torso", glm::vec3(0.0f), false, walkRoot.get());
+        walkTorso->vectorTracks()[ControllerTypes::position].add(0.0f, glm::vec3(0.0f));
+        walkTorso->vectorTracks()[ControllerTypes::position].add(1.0f, glm::vec3(0.0f, 0.5f, 0.2f));
+        walkTorso->quaternionTracks()[ControllerTypes::orientation].add(0.0f, identity);
+        walkTorso->quaternionTracks()[ControllerTypes::orientation].add(
+            1.0f, glm::angleAxis(glm::half_pi<float>(), glm::vec3(0.0f, 0.0f, 1.0f)));
+        auto walkHook = makeNode(2, "headhook", glm::vec3(0.0f), false, walkTorso.get());
+        walkHook->vectorTracks()[ControllerTypes::position].add(0.0f, glm::vec3(0.0f));
+        walkHook->vectorTracks()[ControllerTypes::position].add(1.0f, glm::vec3(0.2f, 0.1f, 0.0f));
+        std::vector<Animation::Event> walkEvents {{0.25f, "step_l"}, {0.75f, "step_r"}};
+
+        // Body "oneshot": non-looping clip finishing at 0.4 s.
+        auto shotRoot = makeNode(0, "root_node", glm::vec3(0.0f), false, nullptr);
+        auto shotTorso = makeNode(1, "torso", glm::vec3(0.0f), false, shotRoot.get());
+        shotTorso->vectorTracks()[ControllerTypes::position].add(0.0f, glm::vec3(0.0f));
+        shotTorso->vectorTracks()[ControllerTypes::position].add(0.4f, glm::vec3(1.0f, 2.0f, 3.0f));
+        auto shotHook = makeNode(2, "headhook", glm::vec3(0.0f), false, shotTorso.get());
+        shotHook->vectorTracks()[ControllerTypes::position].add(0.0f, glm::vec3(0.0f));
+        shotHook->vectorTracks()[ControllerTypes::position].add(0.4f, glm::vec3(0.0f, 0.0f, 0.5f));
+        std::vector<Animation::Event> shotEvents {{0.2f, "hit"}};
+
+        std::vector<std::shared_ptr<Animation>> bodyAnims {
+            std::make_shared<Animation>("walk", 1.0f, 0.0f, "root_node", walkRoot, walkEvents),
+            std::make_shared<Animation>("oneshot", 0.4f, 0.0f, "root_node", shotRoot, shotEvents)};
+
+        if (withDefault) {
+            // Animates only headhook, leaving torso at whatever pose preceded it.
+            auto defRoot = makeNode(0, "root_node", glm::vec3(0.0f), false, nullptr);
+            auto defTorso = makeNode(1, "torso", glm::vec3(0.0f), false, defRoot.get());
+            auto defHook = makeNode(2, "headhook", glm::vec3(0.0f), false, defTorso.get());
+            defHook->vectorTracks()[ControllerTypes::position].add(0.0f, glm::vec3(0.0f));
+            defHook->vectorTracks()[ControllerTypes::position].add(1.0f, glm::vec3(0.0f, 1.0f, 0.0f));
+            bodyAnims.push_back(std::make_shared<Animation>("default", 1.0f, 0.0f, "root_node", defRoot, std::vector<Animation::Event>()));
+        }
+
+        auto bodyModel = std::make_shared<Model>("body", 0, bodyRoot, bodyAnims, "", 1.0f);
+        bodyModel->init();
+        body = scene->newModel(bodyModel, ModelUsage::Creature);
+        body->setAnimationEventListener(bodyEvents);
+        scene->addRoot(body);
+
+        // Attached head model with its own animated jaw bone.
+        auto headRoot = makeNode(0, "head_root", glm::vec3(0.0f), true, nullptr);
+        makeNode(1, "jaw", glm::vec3(0.0f, 0.05f, 0.0f), true, headRoot.get());
+
+        auto headWalkRoot = makeNode(0, "head_root", glm::vec3(0.0f), false, nullptr);
+        auto headWalkJaw = makeNode(1, "jaw", glm::vec3(0.0f), false, headWalkRoot.get());
+        headWalkJaw->vectorTracks()[ControllerTypes::position].add(0.0f, glm::vec3(0.0f));
+        headWalkJaw->vectorTracks()[ControllerTypes::position].add(1.0f, glm::vec3(0.0f, 0.1f, -0.05f));
+
+        auto headShotRoot = makeNode(0, "head_root", glm::vec3(0.0f), false, nullptr);
+        auto headShotJaw = makeNode(1, "jaw", glm::vec3(0.0f), false, headShotRoot.get());
+        headShotJaw->vectorTracks()[ControllerTypes::position].add(0.0f, glm::vec3(0.0f));
+        headShotJaw->vectorTracks()[ControllerTypes::position].add(0.4f, glm::vec3(0.0f, 0.0f, -0.2f));
+
+        std::vector<std::shared_ptr<Animation>> headAnims {
+            std::make_shared<Animation>("walk", 1.0f, 0.0f, "head_root", headWalkRoot, std::vector<Animation::Event> {{0.5f, "blink"}}),
+            std::make_shared<Animation>("oneshot", 0.4f, 0.0f, "head_root", headShotRoot, std::vector<Animation::Event>())};
+        auto headModel = std::make_shared<Model>("head", 0, headRoot, headAnims, "", 1.0f);
+        headModel->init();
+        head = scene->newModel(headModel, ModelUsage::Creature);
+        head->setAnimationEventListener(headEvents);
+        body->attach("headhook", *head);
+    }
+};
+
+void expectMat4Near(const glm::mat4 &expected, const glm::mat4 &actual, const char *what, float eps = 1e-4f) {
+    for (int col = 0; col < 4; ++col) {
+        for (int row = 0; row < 4; ++row) {
+            EXPECT_NEAR(expected[col][row], actual[col][row], eps)
+                << what << " [" << col << "][" << row << "]";
+        }
+    }
+}
+
+} // namespace
+
+TEST(ModelSceneNodeDeferredPose, catchup_ticks_match_full_ticks_for_timers_events_and_bone_transforms) {
+    DeferredCatchupFixture full;
+    DeferredCatchupFixture deferred;
+
+    const auto props = AnimationProperties::fromFlags(AnimationFlags::loop | AnimationFlags::propagate);
+    full.body->playAnimation("walk", nullptr, props);
+    deferred.body->playAnimation("walk", nullptr, props);
+
+    const glm::mat4 restTorso = deferred.body->getNodeByName("torso")->localTransform();
+    const glm::mat4 restJaw = deferred.head->getNodeByName("jaw")->localTransform();
+
+    constexpr float kDt = 0.2f;
+    constexpr int kTicks = 6; // 1.2 s: crosses both events and wraps the 1.0 s loop
+
+    for (int i = 0; i < kTicks; ++i) {
+        full.scene->updateModelRoots(kDt, true);
+    }
+    for (int i = 0; i < kTicks - 1; ++i) {
+        deferred.scene->updateModelRoots(kDt, false);
+        // Intermediate catch-up ticks must leave bone transforms untouched.
+        expectMat4Near(restTorso, deferred.body->getNodeByName("torso")->localTransform(), "deferred torso stays at rest");
+        expectMat4Near(restJaw, deferred.head->getNodeByName("jaw")->localTransform(), "deferred attached jaw stays at rest");
+    }
+    // Events and timers still advanced identically during deferred ticks.
+    EXPECT_EQ((std::vector<std::string> {"step_l", "step_r"}), deferred.bodyEvents.names);
+    EXPECT_EQ((std::vector<std::string> {"blink"}), deferred.headEvents.names);
+
+    // Final tick applies the full pose and absolute transforms.
+    deferred.scene->updateModelRoots(kDt, true);
+
+    ASSERT_EQ(full.body->animationChannels().size(), deferred.body->animationChannels().size());
+    EXPECT_NEAR(full.body->animationChannels()[0].time, deferred.body->animationChannels()[0].time, 1e-5f);
+    ASSERT_EQ(full.head->animationChannels().size(), deferred.head->animationChannels().size());
+    EXPECT_NEAR(full.head->animationChannels()[0].time, deferred.head->animationChannels()[0].time, 1e-5f);
+
+    EXPECT_EQ(full.bodyEvents.names, deferred.bodyEvents.names);
+    EXPECT_EQ(full.headEvents.names, deferred.headEvents.names);
+
+    expectMat4Near(full.body->getNodeByName("torso")->localTransform(),
+                   deferred.body->getNodeByName("torso")->localTransform(), "torso local");
+    expectMat4Near(full.body->getNodeByName("torso")->absoluteTransform(),
+                   deferred.body->getNodeByName("torso")->absoluteTransform(), "torso absolute");
+    expectMat4Near(full.body->getNodeByName("headhook")->absoluteTransform(),
+                   deferred.body->getNodeByName("headhook")->absoluteTransform(), "headhook absolute");
+    expectMat4Near(full.head->getNodeByName("jaw")->localTransform(),
+                   deferred.head->getNodeByName("jaw")->localTransform(), "attached jaw local");
+    expectMat4Near(full.head->getNodeByName("jaw")->absoluteTransform(),
+                   deferred.head->getNodeByName("jaw")->absoluteTransform(), "attached jaw absolute");
+}
+
+TEST(ModelSceneNodeDeferredPose, non_looping_fire_forget_finishing_mid_catchup_applies_end_pose) {
+    for (bool withDefault : {false, true}) {
+        SCOPED_TRACE(withDefault ? "with_default_animation" : "without_default_animation");
+        DeferredCatchupFixture full(withDefault);
+        DeferredCatchupFixture deferred(withDefault);
+
+        const auto props = AnimationProperties::fromFlags(AnimationFlags::fireForget | AnimationFlags::propagate);
+        full.body->playAnimation("oneshot", nullptr, props);
+        deferred.body->playAnimation("oneshot", nullptr, props);
+
+        constexpr float kDt = 0.2f;
+        // Tick 1: t=0.2 (fires "hit"); Tick 2: t=0.4 (finished); Tick 3: erased (+ starts "default"); Tick 4: final tick.
+        for (int i = 0; i < 4; ++i) {
+            full.scene->updateModelRoots(kDt, true);
+        }
+        for (int i = 0; i < 3; ++i) {
+            deferred.scene->updateModelRoots(kDt, false);
+        }
+        deferred.scene->updateModelRoots(kDt, true);
+
+        EXPECT_EQ(full.bodyEvents.names, deferred.bodyEvents.names);
+        EXPECT_EQ((std::vector<std::string> {"hit"}), deferred.bodyEvents.names);
+        EXPECT_EQ(full.body->isAnimationFinished(), deferred.body->isAnimationFinished());
+        EXPECT_EQ(full.body->activeAnimationName(), deferred.body->activeAnimationName());
+
+        // Torso must hold oneshot's end pose (1, 2, 1 + 3 = 4) in both cases.
+        expectNear(glm::vec3(1.0f, 2.0f, 4.0f),
+                   glm::vec3(deferred.body->getNodeByName("torso")->localTransform()[3]),
+                   "oneshot end pose on torso");
+        expectMat4Near(full.body->getNodeByName("torso")->localTransform(),
+                       deferred.body->getNodeByName("torso")->localTransform(), "torso local");
+        expectMat4Near(full.body->getNodeByName("torso")->absoluteTransform(),
+                       deferred.body->getNodeByName("torso")->absoluteTransform(), "torso absolute");
+        expectMat4Near(full.body->getNodeByName("headhook")->absoluteTransform(),
+                       deferred.body->getNodeByName("headhook")->absoluteTransform(), "headhook absolute");
+        expectMat4Near(full.head->getNodeByName("jaw")->localTransform(),
+                       deferred.head->getNodeByName("jaw")->localTransform(), "attached jaw local");
+        expectMat4Near(full.head->getNodeByName("jaw")->absoluteTransform(),
+                       deferred.head->getNodeByName("jaw")->absoluteTransform(), "attached jaw absolute");
+    }
+}
+
+TEST(ModelSceneNodeDeferredPose, non_looping_held_animation_finishing_mid_catchup_applies_end_pose) {
+    DeferredCatchupFixture full;
+    DeferredCatchupFixture deferred;
+
+    const auto props = AnimationProperties::fromFlags(AnimationFlags::propagate);
+    full.body->playAnimation("oneshot", nullptr, props);
+    deferred.body->playAnimation("oneshot", nullptr, props);
+
+    constexpr float kDt = 0.2f;
+    for (int i = 0; i < 4; ++i) {
+        full.scene->updateModelRoots(kDt, true);
+    }
+    for (int i = 0; i < 3; ++i) {
+        deferred.scene->updateModelRoots(kDt, false);
+    }
+    deferred.scene->updateModelRoots(kDt, true);
+
+    EXPECT_TRUE(deferred.body->isAnimationFinished());
+    ASSERT_EQ(1u, deferred.body->animationChannels().size());
+    EXPECT_FLOAT_EQ(0.4f, deferred.body->animationChannels()[0].time);
+    EXPECT_EQ(full.bodyEvents.names, deferred.bodyEvents.names);
+
+    expectMat4Near(full.body->getNodeByName("torso")->absoluteTransform(),
+                   deferred.body->getNodeByName("torso")->absoluteTransform(), "held torso absolute");
+    expectMat4Near(full.head->getNodeByName("jaw")->absoluteTransform(),
+                   deferred.head->getNodeByName("jaw")->absoluteTransform(), "held jaw absolute");
+}
+
+TEST(ModelSceneNodeDeferredPose, refresh_stale_pose_applies_deferred_root_and_attachment_poses) {
+    DeferredCatchupFixture full;
+    DeferredCatchupFixture deferred;
+
+    const auto props = AnimationProperties::fromFlags(AnimationFlags::loop | AnimationFlags::propagate);
+    full.body->playAnimation("walk", nullptr, props);
+    deferred.body->playAnimation("walk", nullptr, props);
+
+    constexpr float kDt = 0.2f;
+    for (int i = 0; i < 3; ++i) {
+        full.scene->updateModelRoots(kDt, true);
+        deferred.scene->updateModelRoots(kDt, false);
+    }
+
+    // Simulates an early loop break before a final applyPose=true tick runs:
+    // presentation refresh must pose both the root and its attachments.
+    deferred.body->refreshStalePose();
+
+    expectMat4Near(full.body->getNodeByName("torso")->absoluteTransform(),
+                   deferred.body->getNodeByName("torso")->absoluteTransform(), "refreshed torso absolute");
+    expectMat4Near(full.head->getNodeByName("jaw")->absoluteTransform(),
+                   deferred.head->getNodeByName("jaw")->absoluteTransform(), "refreshed jaw absolute");
+}
+
+TEST(ModelSceneNodeDeferredPose, look_at_accumulates_time_across_deferred_catchup_ticks) {
+    LayerFixture full;
+    LayerFixture deferred;
+
+    const auto loopProps = AnimationProperties::fromFlags(AnimationFlags::loop);
+    full.node->playAnimation("walk", nullptr, loopProps);
+    deferred.node->playAnimation("walk", nullptr, loopProps);
+
+    ASSERT_TRUE(full.node->beginLookAt("head", 30.0f, 30.0f));
+    ASSERT_TRUE(deferred.node->beginLookAt("head", 30.0f, 30.0f));
+    const glm::vec3 target(100.0f, 0.0f, 1.7f);
+    full.node->setLookAtPoint(target);
+    deferred.node->setLookAtPoint(target);
+
+    constexpr float kDt = 0.05f;
+    for (int i = 0; i < 4; ++i) {
+        full.node->updateWithPose(kDt, true);
+    }
+    for (int i = 0; i < 3; ++i) {
+        deferred.node->updateWithPose(kDt, false);
+    }
+    deferred.node->updateWithPose(kDt, true);
+
+    auto yawOf = [](ModelSceneNode &model) {
+        glm::vec3 forward(model.getNodeByName("head")->localTransform() * glm::vec4(0.0f, 1.0f, 0.0f, 0.0f));
+        return glm::degrees(std::atan2(-forward.x, forward.y));
+    };
+    EXPECT_NEAR(yawOf(*full.node), yawOf(*deferred.node), 0.5f) << "look-at turn matches across catch-up";
+
+    full.node->endLookAt();
+    deferred.node->endLookAt();
+    for (int i = 0; i < 4; ++i) {
+        full.node->updateWithPose(kDt, true);
+    }
+    for (int i = 0; i < 3; ++i) {
+        deferred.node->updateWithPose(kDt, false);
+    }
+    deferred.node->updateWithPose(kDt, true);
+
+    expectMat4Near(full.node->getNodeByName("head")->localTransform(),
+                   deferred.node->getNodeByName("head")->localTransform(), "look-at return matches across catch-up");
+}

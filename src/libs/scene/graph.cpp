@@ -107,6 +107,7 @@ void SceneGraph::clear() {
     _shadowLight = nullptr;
     _shadowActive = false;
     _shadowStrength = 0.0f;
+    _hasDeferredModelPoses = false;
 
     sweepUnreferenced();
 }
@@ -345,13 +346,14 @@ void SceneGraph::update(float dt) {
     updatePresentation(dt);
 }
 
-void SceneGraph::updateModelRoots(float dt) {
+void SceneGraph::updateModelRoots(float dt, bool applyPose) {
     if (!_updateRoots) {
         return;
     }
     for (auto &root : _modelRoots) {
-        root->update(dt);
+        root->updateWithPose(dt, applyPose);
     }
+    _hasDeferredModelPoses = !applyPose;
 }
 
 // With tone mapping, retro lighting may reach twice the retail saturation;
@@ -402,10 +404,12 @@ void SceneGraph::updatePresentation(float dt) {
     }
     cullRoots();
     // A model that comes into view between ticks (or while the simulation is
-    // held) shows its animated pose now, not its bind pose.
+    // held, or after an early catch-up break) shows its animated pose now, not
+    // its bind pose.
     for (auto &root : _modelRoots) {
-        root->refreshStalePose();
+        root->refreshStalePose(_hasDeferredModelPoses);
     }
+    _hasDeferredModelPoses = false;
     refresh();
     updateLighting();
     updateObjectLighting(dt);

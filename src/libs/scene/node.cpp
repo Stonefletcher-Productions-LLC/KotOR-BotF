@@ -78,8 +78,12 @@ void SceneNode::removeAllChildren() {
 }
 
 void SceneNode::update(float dt) {
+    updateWithPose(dt, true);
+}
+
+void SceneNode::updateWithPose(float dt, bool applyPose) {
     for (auto &child : _children) {
-        child->update(dt);
+        child->updateWithPose(dt, applyPose);
     }
 }
 

@@ -43,6 +43,7 @@ public:
     }
 
     void update(float dt) override;
+    void updateWithPose(float dt, bool /*applyPose*/) override { update(dt); }
 
     /**
      * @param pitch the sound's pitch, in place of its group's playback

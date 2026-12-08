@@ -882,7 +882,7 @@ std::string Game::internetInviteStatus() const {
     return _coopPortMapping->status();
 }
 
-void Game::tickCoopClient(float dt) {
+void Game::tickCoopClient(float dt, bool applyPose) {
     // No scripts, no actions, no combat, no dice: the host decides. What is
     // left is what a viewer needs: screens, module loads the host started,
     // the replicated state for this tick, and model animation.
@@ -922,7 +922,8 @@ void Game::tickCoopClient(float dt) {
         // Timed as on the host: a guest's tick is little else, and without it
         // a crowded area's cost showed only as "sim" on its hitch lines.
         frameperf::Scope perfScope(frameperf::Phase::SimAnimation);
-        sceneGraph.updateModelRoots(dt);
+        const bool applyModelPose = applyPose || static_cast<bool>(_miniGame);
+        sceneGraph.updateModelRoots(dt, applyModelPose);
     }
 }
 

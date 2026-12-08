@@ -3147,7 +3147,7 @@ private:
     void recordCoopState(float frameTime);
     /** Waits until every recorded line is written and the file committed. */
     void flushCoopRecord();
-    void tickCoopClient(float dt);
+    void tickCoopClient(float dt, bool applyPose = true);
     /** A guest's loading screen stays up until the host's first state is in (cooparrival.h). */
     CoopArrivalHold _coopArrival;
     /** Ends the hold when its state has come, or its wait is over, and shows the world. */
@@ -3888,7 +3888,7 @@ private:
     bool isNearestObjectSeen(NearestObject &entry, const Creature &leader, const Area &area);
     bool isDownForSelection(const Creature &creature) const;
     void updateMusic(float dt);
-    void tick(float dt);
+    void tick(float dt, bool applyPose = true);
     // Whether the module simulation advances while this screen is shown.
     bool worldRunsOnScreen() const;
     bool acceptsPairedPauseInput() const;

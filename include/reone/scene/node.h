@@ -66,6 +66,15 @@ public:
 
     virtual void update(float dt);
 
+    /**
+     * Advances this node and its subtree by \p dt, forwarding \p applyPose to
+     * any ModelSceneNode descendants. When \p applyPose is false (intermediate
+     * multi-tick catch-up), ModelSceneNode advances animation timers,
+     * transitions, completion and events while deferring bone pose evaluation
+     * and transform recomputation until a later update with \p applyPose true.
+     */
+    virtual void updateWithPose(float dt, bool applyPose);
+
     virtual void renderLeafs(IRenderPass &pass, const std::vector<SceneNode *> &leafs) {
     }
 

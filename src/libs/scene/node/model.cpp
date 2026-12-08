@@ -149,37 +149,68 @@ void ModelSceneNode::buildNodeTree(ModelNode &node, SceneNode &parent) {
 }
 
 void ModelSceneNode::update(float dt) {
+    updateWithPose(dt, true);
+}
+
+void ModelSceneNode::updateWithPose(float dt, bool applyPose) {
     // A model outside the scene is not animated.
     if (!_enabled) {
         return;
     }
-    SceneNode::update(dt);
-    updateAnimations(dt);
+    SceneNode::updateWithPose(dt, applyPose);
+    updateAnimations(dt, applyPose);
     // Animation sets the references back to their keyed places.
-    applyReferenceAim();
+    if (applyPose) {
+        applyReferenceAim();
+    }
 }
 
-void ModelSceneNode::refreshStalePose() {
-    if (!_enabled || _culled || !_culledLastTick) {
+static void refreshStaleChildModels(SceneNode &node) {
+    for (auto *child : node.children()) {
+        if (child->type() == SceneNodeType::Model) {
+            static_cast<ModelSceneNode *>(child)->refreshStalePose(true);
+        } else {
+            refreshStaleChildModels(*child);
+        }
+    }
+}
+
+void ModelSceneNode::refreshStalePose(bool includeDescendants) {
+    if (!_enabled || _culled) {
         return;
     }
-    for (auto &channel : _animChannels) {
-        if (!channel.anim) {
-            continue;
+    if (_culledLastTick || _poseDeferred || _needsAbsoluteTransforms) {
+        if (_culledLastTick || _poseDeferred) {
+            for (auto &channel : _animChannels) {
+                if (channel.anim) {
+                    computeChannelStates(channel);
+                }
+            }
+            // A write outside a tick is a presentation write: the next tick blends
+            // from this pose.
+            unshapeNodes();
+            applyAnimationStates(*_model->rootNode(), layerCount());
+            shapeNodes();
         }
-        channel.stateByNodeNumber.clear();
-        if (const auto &animRoot = channel.anim->rootNode()) {
-            computeAnimationStates(channel, channel.time, *_model->rootNode(), *animRoot);
+        computeAbsoluteTransforms();
+        if (_pendingLookAtDt > 0.0f) {
+            applyLookAt(_pendingLookAtDt);
+            _pendingLookAtDt = 0.0f;
+        }
+        applyReferenceAim();
+        _culledLastTick = false;
+        _poseDeferred = false;
+        _needsAbsoluteTransforms = false;
+    }
+    if (includeDescendants) {
+        refreshStaleChildModels(*this);
+    } else {
+        for (auto &[_, attachment] : _attachments) {
+            if (attachment && attachment->type() == SceneNodeType::Model) {
+                static_cast<ModelSceneNode *>(attachment)->refreshStalePose(false);
+            }
         }
     }
-    // A write outside a tick is a presentation write: the next tick blends
-    // from this pose.
-    unshapeNodes();
-    applyAnimationStates(*_model->rootNode(), layerCount());
-    shapeNodes();
-    computeAbsoluteTransforms();
-    applyReferenceAim();
-    _culledLastTick = false;
 }
 
 void ModelSceneNode::renderLeafs(IRenderPass &pass, const std::vector<SceneNode *> &leafs) {
@@ -638,6 +669,7 @@ void ModelSceneNode::playLayer(Animation &anim, std::shared_ptr<LipAnimation> li
             if (!(running.properties.flags & AnimationFlags::loop) || !(properties.flags & AnimationFlags::loop)) {
                 running.time = 0.0f;
                 running.stateByNodeNumber.clear();
+                running.stateDirty = true;
             }
             running.finished = false;
         }
@@ -816,6 +848,7 @@ bool ModelSceneNode::restartAnimation(const std::string &name) {
 
     channel->time = 0.0f;
     channel->stateByNodeNumber.clear();
+    channel->stateDirty = true;
     channel->finished = false;
     interp::snapBelow(*this);
     return true;
@@ -840,10 +873,70 @@ ModelSceneNode::AnimationBlendMode ModelSceneNode::getAnimationBlendMode(int fla
     return (flags & AnimationFlags::blend) ? AnimationBlendMode::Blend : ((flags & AnimationFlags::overlay) ? AnimationBlendMode::Overlay : AnimationBlendMode::Single);
 }
 
-void ModelSceneNode::updateAnimations(float dt) {
+void ModelSceneNode::computeChannelStates(AnimationChannel &channel) {
+    channel.stateByNodeNumber.clear();
+    if (channel.anim) {
+        if (const auto &animRoot = channel.anim->rootNode()) {
+            computeAnimationStates(channel, channel.time, *_model->rootNode(), *animRoot);
+        }
+    }
+    channel.stateDirty = false;
+}
+
+void ModelSceneNode::updateAnimations(float dt, bool applyPose) {
+    const size_t initialLayers = layerCount();
+    const bool hasExpiringChannel = [&]() {
+        for (size_t i = 0; i < initialLayers; ++i) {
+            const auto &channel = _animChannels[i];
+            if (channel.finished && channel.anim && channel.anim->transitionTime() <= 0.0f && channel.weight > 0.0f) {
+                return true;
+            }
+        }
+        switch (_animBlendMode) {
+        case AnimationBlendMode::Single:
+        case AnimationBlendMode::Overlay:
+            for (size_t i = initialLayers; i < _animChannels.size(); ++i) {
+                const auto &channel = _animChannels[i];
+                if (channel.finished && (channel.properties.flags & AnimationFlags::fireForget)) {
+                    return true;
+                }
+            }
+            break;
+        case AnimationBlendMode::Blend:
+            if (_animChannels.size() > initialLayers && _animChannels[initialLayers].finished &&
+                !(_animChannels[initialLayers].properties.flags & AnimationFlags::hold)) {
+                return true;
+            }
+            break;
+        default:
+            break;
+        }
+        return false;
+    }();
+
+    // If an earlier tick deferred pose evaluation and a finished channel is
+    // about to be erased, apply its end pose locally before removing it so the
+    // final tick (with applyPose == true) ends with the exact same bone pose.
+    if ((_poseDeferred || _culledLastTick) && !_culled && hasExpiringChannel) {
+        if (_culledLastTick) {
+            interp::snapBelow(*this);
+            _culledLastTick = false;
+        }
+        for (auto &channel : _animChannels) {
+            if (channel.anim && channel.stateDirty) {
+                computeChannelStates(channel);
+            }
+        }
+        unshapeNodes();
+        applyAnimationStates(*_model->rootNode(), initialLayers);
+        shapeNodes();
+        _needsAbsoluteTransforms = true;
+        _poseDeferred = false;
+    }
+
     // Erase finished layers once they have blended out, whether they finished
     // or were faded out: a layer never holds its last pose.
-    const auto layersEnd = _animChannels.begin() + static_cast<std::ptrdiff_t>(layerCount());
+    const auto layersEnd = _animChannels.begin() + static_cast<std::ptrdiff_t>(initialLayers);
     auto layersToErase = std::remove_if(_animChannels.begin(), layersEnd, [](auto &channel) {
         return channel.finished && (channel.weight <= 0.0f || channel.anim->transitionTime() <= 0.0f);
     });
@@ -874,20 +967,36 @@ void ModelSceneNode::updateAnimations(float dt) {
 
     if (_animChannels.empty()) {
         playAnimation("default", nullptr, AnimationProperties::fromFlags(AnimationFlags::loop));
+        if (applyPose && !_culled) {
+            if (_needsAbsoluteTransforms) {
+                computeAbsoluteTransforms();
+                _needsAbsoluteTransforms = false;
+            }
+            if (_pendingLookAtDt > 0.0f) {
+                applyLookAt(_pendingLookAtDt);
+                _pendingLookAtDt = 0.0f;
+            }
+            _culledLastTick = false;
+        }
         return;
     }
+
+    const bool evaluatePose = applyPose && !_culled;
 
     for (auto &channel : _animChannels) {
         if (!channel.anim) {
             continue;
         }
         if (!channel.freeze) {
-            updateAnimationChannel(channel, dt);
+            updateAnimationChannel(channel, dt, evaluatePose);
+        } else if (evaluatePose && channel.stateDirty) {
+            computeChannelStates(channel);
         }
     }
 
-    // Apply states and compute bone transforms only when this model is not culled
-    if (!_culled) {
+    // Apply states and compute bone transforms only when this model is not
+    // culled and pose evaluation is not deferred for a later catch-up tick.
+    if (evaluatePose) {
         if (_culledLastTick) {
             // The pose last drawn is stale: do not blend from it.
             interp::snapBelow(*this);
@@ -898,9 +1007,21 @@ void ModelSceneNode::updateAnimations(float dt) {
         // The look-at reads the head's absolute transform, so the pose must
         // be in place first.
         computeAbsoluteTransforms();
-        applyLookAt(dt);
+        applyLookAt(dt + _pendingLookAtDt);
+        _pendingLookAtDt = 0.0f;
+        _poseDeferred = false;
+        _needsAbsoluteTransforms = false;
+        _culledLastTick = false;
+    } else if (_culled) {
+        _culledLastTick = true;
+        _poseDeferred = false;
+        _pendingLookAtDt = 0.0f;
+    } else {
+        _poseDeferred = true;
+        if (_lookAt) {
+            _pendingLookAtDt += dt;
+        }
     }
-    _culledLastTick = _culled;
 }
 
 // Head look-at (upstream #356)
@@ -922,6 +1043,7 @@ bool ModelSceneNode::beginLookAt(const std::string &bone, float arcH, float arcV
     look.rotation = glm::quat_cast(node->second->localTransform());
     look.point = glm::vec3(node->second->absoluteTransform()[3]);
     _lookAt = std::move(look);
+    _pendingLookAtDt = 0.0f;
     return true;
 }
 
@@ -938,6 +1060,7 @@ void ModelSceneNode::endLookAt() {
     _lookAt->returning = true;
     _lookAt->returnTime = 0.0f;
     _lookAt->returnFrom = _lookAt->rotation;
+    _pendingLookAtDt = 0.0f;
 }
 
 // The bone's rotation becomes a yaw toward the point, then a pitch toward it,
@@ -993,7 +1116,7 @@ void ModelSceneNode::applyLookAt(float dt) {
 
 // END Head look-at
 
-void ModelSceneNode::updateAnimationChannel(AnimationChannel &channel, float dt) {
+void ModelSceneNode::updateAnimationChannel(AnimationChannel &channel, float dt, bool evaluatePose) {
     // Take length from the lip animation, if any
     float length = channelLength(channel);
     bool backwards = channel.properties.speed < 0.0f;
@@ -1035,13 +1158,12 @@ void ModelSceneNode::updateAnimationChannel(AnimationChannel &channel, float dt)
         }
     }
 
-    // Compute animation states only when this model is not culled. An
+    // Compute animation states only when evaluating the pose this tick. An
     // animation without nodes animates none.
-    if (!_culled) {
-        channel.stateByNodeNumber.clear();
-        if (const auto &animRoot = channel.anim->rootNode()) {
-            computeAnimationStates(channel, channel.time, *_model->rootNode(), *animRoot);
-        }
+    if (evaluatePose) {
+        computeChannelStates(channel);
+    } else {
+        channel.stateDirty = true;
     }
 
     if (wrapped) {
@@ -1396,6 +1518,7 @@ void ModelSceneNode::setAnimationTime(float time) {
     }
     auto &channel = _animChannels.front();
     channel.time = time;
+    channel.stateDirty = true;
     interp::snapBelow(*this);
     bool looped = (channel.properties.flags & AnimationFlags::loop) != 0;
     bool frozen = channel.freeze;
@@ -1417,6 +1540,7 @@ void ModelSceneNode::setBaseAnimationTime(float time) {
     }
     auto &channel = _animChannels[layers];
     channel.time = time;
+    channel.stateDirty = true;
     interp::snapBelow(*this);
     bool looped = (channel.properties.flags & AnimationFlags::loop) != 0;
     bool frozen = channel.freeze;
@@ -1477,6 +1601,10 @@ void ModelSceneNode::setModel(std::shared_ptr<Model> model) {
 
     _animChannels.clear();
     _animBlendMode = AnimationBlendMode::Single;
+    _culledLastTick = false;
+    _poseDeferred = false;
+    _needsAbsoluteTransforms = false;
+    _pendingLookAtDt = 0.0f;
 
     buildNodeTree(*_model->rootNode(), *this);
     computeAABB();

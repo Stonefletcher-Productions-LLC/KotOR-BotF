@@ -149,11 +149,15 @@ public:
      * The two halves of update(). updateModelRoots advances model animation
      * (and every node parented to a model: attachments, emitters). It is
      * the half gameplay depends on - creatures and doors wait for animations
-     * to finish - so the game runs it once per fixed simulation tick.
+     * to finish - so the game runs it once per fixed simulation tick. Passing
+     * \p applyPose false on intermediate multi-tick catch-up ticks still
+     * advances timers, transitions, completion and animation events while
+     * deferring bone pose evaluation and transform recomputation until a
+     * subsequent tick with \p applyPose true (or updatePresentation).
      * updatePresentation does the rest (grass, sounds, culling, lighting,
      * render lists) and runs once per rendered frame. update() is both.
      */
-    virtual void updateModelRoots(float dt) = 0;
+    virtual void updateModelRoots(float dt, bool applyPose = true) = 0;
     virtual void updatePresentation(float dt) = 0;
     virtual graphics::Texture &render(const glm::ivec2 &dim) = 0;
 
@@ -421,7 +425,7 @@ public:
      * Presentation only: reads light and model state, draws no random numbers.
      */
     void updateObjectLighting(float dt);
-    void updateModelRoots(float dt) override;
+    void updateModelRoots(float dt, bool applyPose = true) override;
     void updatePresentation(float dt) override;
     graphics::Texture &render(const glm::ivec2 &dim) override;
     graphics::Texture *sceneDepth() override { return _renderPipeline ? _renderPipeline->sceneDepth() : nullptr; }
@@ -632,6 +636,7 @@ private:
     double _textureTime {0.0};
 
     bool _updateRoots {true};
+    bool _hasDeferredModelPoses {false};
 
     bool _renderAABB {false};
     bool _renderWalkmeshes {false};
