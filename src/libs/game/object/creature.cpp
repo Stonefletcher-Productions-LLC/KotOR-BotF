@@ -2529,6 +2529,22 @@ void Creature::interruptForSpell(int spellId, bool itemCast, bool hostile) {
     interruptActivities(keepStealth);
 }
 
+void Creature::updateConversationPauseRelease() {
+    if (!_conversationPaused) {
+        return;
+    }
+    if (hasOrdinaryActionsPending()) {
+        _pausedActionsQueued = true;
+        return;
+    }
+    if (_pausedActionsQueued) {
+        // What was queued after the pause is done (or gone): the conversation
+        // goes on. A queued resume already ran and left nothing to release.
+        _pausedActionsQueued = false;
+        _game.releaseConversationPauseBy(*this);
+    }
+}
+
 void Creature::interruptActivities(bool keepStealth) {
     if (!keepStealth) {
         setStealthMode(false);
@@ -2828,6 +2844,7 @@ void Creature::update(float dt) {
     // Vitality an effect or the host's own bookkeeping wrote directly, past
     // the setter, since the last update.
     riseFromDeadPoseIfRecovered();
+    updateConversationPauseRelease();
     runPendingScriptEvents();
     releaseOrphanedPath();
     standOnGround();
