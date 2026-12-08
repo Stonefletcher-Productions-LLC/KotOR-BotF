@@ -70,6 +70,12 @@ Installation warnings need context:
   winner in engine; the earlier recorded duplicate-cleanup step does not mean
   the final stack is duplicate-free. No files were removed during this audit.
 
+  The recipe now deletes all fourteen TPCs in a step placed after the Redrob
+  step (#145), so the installed HD TGA reskins win again and their loose TXIs
+  apply to the TGAs. The engine's TPC-over-TGA lookup order is unchanged: only
+  the stack changed. This also changes `stack_digest()`, so a stage built from
+  the previous recipe is not reused.
+
 ## Original executable patches versus engine behavior
 
 `widescreen.py` adds work beyond the 200-step record: UniWS resolution/movie
