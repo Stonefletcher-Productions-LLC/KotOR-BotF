@@ -1022,6 +1022,50 @@ TEST(NetRoundTrip, reputation_table_at_its_limits) {
     EXPECT_FALSE(decode(oversized, back));
 }
 
+TEST(NetRoundTrip, journal_state_and_message_lines) {
+    expectRoundTrip(JournalState {}, "empty journal");
+    JournalState journal;
+    journal.quests.push_back({"tar_rakghoul_cure", 20, 3, 1200});
+    journal.quests.push_back({std::string(kMaxPlotIdBytes, 'p'), INT32_MIN, UINT32_MAX, UINT32_MAX});
+    expectRoundTrip(journal, "journal");
+    JournalState back;
+    ASSERT_TRUE(decode(encode(journal), back));
+    EXPECT_EQ(journal.quests, back.quests);
+    EXPECT_TRUE(isHostMessage(MessageType::JournalState));
+    EXPECT_FALSE(isClientMessage(MessageType::JournalState));
+    EXPECT_STREQ("journal_state", messageTypeName(MessageType::JournalState));
+
+    expectRoundTrip(MessageLines {}, "no lines");
+    MessageLines lines;
+    lines.reset = true;
+    MessageLine said;
+    said.dialog = true;
+    said.speaker = "Zelka Forn";
+    said.text = "First line.\nSecond line.";
+    MessageLine hit;
+    hit.type = 0x80;
+    hit.style = 1;
+    hit.buffer = 1;
+    hit.text = std::string(kMaxMessageLineBytes, 'x');
+    lines.lines = {said, hit};
+    expectRoundTrip(lines, "message lines");
+    MessageLines linesBack;
+    ASSERT_TRUE(decode(encode(lines), linesBack));
+    EXPECT_TRUE(linesBack.reset);
+    ASSERT_EQ(2u, linesBack.lines.size());
+    EXPECT_EQ(said.text, linesBack.lines[0].text) << "a conversation line keeps its line breaks";
+    EXPECT_EQ("Zelka Forn", linesBack.lines[0].speaker);
+    EXPECT_EQ(1, linesBack.lines[1].style);
+    EXPECT_TRUE(isHostMessage(MessageType::MessageLines));
+    EXPECT_FALSE(isClientMessage(MessageType::MessageLines));
+    EXPECT_STREQ("message_lines", messageTypeName(MessageType::MessageLines));
+
+    // Other control bytes are refused.
+    hit.text = std::string("bell") + static_cast<char>(7);
+    lines.lines = {hit};
+    EXPECT_FALSE(decode(encode(lines), linesBack));
+}
+
 TEST(NetCoverage, a_message_type_byte_is_a_message_exactly_when_the_protocol_names_it) {
     // Every named type is a host message, a client message or both, and nothing unnamed is either.
     int named = 0;
@@ -1343,8 +1387,9 @@ TEST(NetCoverage, protocol_14_carries_level_up_state_and_the_shared_map_without_
     EXPECT_EQ(1, static_cast<int>(kProgressLevelUp));
 
     // Messages: 170 is the map and 130 is steering. Later paired companion
-    // messages, the shared log (180) and the lobby's join status (190, protocol
-    // 25) are the only other types in this range.
+    // messages, the shared log (180), the lobby's join status (190, protocol
+    // 25) and the host's journal (200, protocol 29) are the only other types
+    // in this range.
     EXPECT_EQ(170, static_cast<int>(MessageType::MapState));
     EXPECT_EQ(130, static_cast<int>(MessageType::Steer));
     EXPECT_TRUE(isHostMessage(MessageType::MapState));
@@ -1352,7 +1397,7 @@ TEST(NetCoverage, protocol_14_carries_level_up_state_and_the_shared_map_without_
     EXPECT_STREQ("map_state", messageTypeName(MessageType::MapState));
     for (int value = 131; value <= 200; ++value) {
         bool named = peekType(std::vector<uint8_t> {static_cast<uint8_t>(value)}).has_value();
-        EXPECT_EQ(value == 170 || value == 171 || value == 172 || value == 180 || value == 190, named) << value;
+        EXPECT_EQ(value == 170 || value == 171 || value == 172 || value == 180 || value == 190 || value == 200, named) << value;
     }
 
     // Rejects: anything past the last named one (RegroupRefused 44 since

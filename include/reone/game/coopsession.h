@@ -388,6 +388,10 @@ public:
     uint64_t guestsPulledAlong() const { return _guestsPulledAlong; }
     /** Client: reputation tables received from the host and applied. */
     uint64_t reputationTablesApplied() const { return _reputationTablesApplied; }
+    /** Client: host journals that changed this client's quest list. */
+    uint64_t journalsApplied() const { return _journalsApplied; }
+    /** Client: lines of the host's message log added to this client's lists. */
+    uint64_t messageLinesApplied() const { return _messageLinesApplied; }
 
     /**
      * The pause key (design, "Pause"): any player pauses for everyone and any
@@ -1057,6 +1061,14 @@ private:
         uint64_t terminalStartTick {0};
         std::vector<uint8_t> reputationSent; // the reputation table this client was last sent
         std::vector<uint8_t> mapSent;        // the shared-map message this client was last sent
+        std::vector<uint8_t> journalSent;    // the journal this client was last sent (coopjournal.cpp)
+        // The host's message log as this client was last sent it: how many
+        // lines each list had been written, and how many times the lists had
+        // been emptied. Nothing sent yet: the next message is the whole log.
+        bool messagesStarted {false};
+        uint64_t messageEntriesSent {0};
+        uint64_t messageDialogSent {0};
+        uint64_t messageClearsSent {0};
         // Direct steering (net::Steer): the movement keys as last received,
         // applied each tick until a stop or until they stop coming.
         net::Steer steer;
@@ -1315,6 +1327,18 @@ private:
     int32_t _sharedInventoryGold {0};
     std::optional<net::MapState> _hostMap;
     uint64_t _mapsApplied {0};
+    // The host's logs (coopjournal.cpp): host, the journal as last encoded
+    // and when it was checked; client, the host's journal, applied again
+    // after each load, and the counts of journals and log lines applied.
+    std::vector<uint8_t> _journalBytes;
+    uint64_t _journalCheckTick {0};
+    std::optional<net::JournalState> _hostJournal;
+    uint64_t _journalsApplied {0};
+    uint64_t _messageLinesApplied {0};
+    // Client: the host's lines as received (the newest kMaxMessageLines), put
+    // back when this client's own lists are emptied (a reset of its game).
+    std::deque<net::MessageLine> _hostMessageLines;
+    uint64_t _messageClearsSeen {0};
     uint64_t _reputationTablesApplied {0};
     struct SnapshotHp {
         int base {0};
@@ -1870,6 +1894,12 @@ private:
     // Shared map (coopmap.cpp)
     void hostSendMap();
     void clientApplyMap();
+    // The host's logs (coopjournal.cpp): its quest journal and message log
+    void hostSendJournal();
+    void clientApplyJournal();
+    void hostSendMessageLines();
+    void clientHandleMessageLines(const net::MessageLines &lines);
+    void clientRestoreMessageLines();
     // The map's return button (returntrip.h): the host runs k_sup_guiopen when
     // the module or the globals it reads change, so the world state carries the
     // button guests see.

@@ -82,6 +82,7 @@ public:
     void clear() {
         _entries.clear();
         _dialogEntries.clear();
+        ++_clears;
     }
 
     /** TSL enables the combat list; with it disabled, its lines go to the message list. */
@@ -90,10 +91,23 @@ public:
     const std::deque<Entry> &entries() const { return _entries; }
     const std::deque<DialogEntry> &dialogEntries() const { return _dialogEntries; }
 
+    /**
+     * Lines written to the message and combat lists, and to the dialog list,
+     * since the program started; the newest lines of a list are its last.
+     * A co-op host sends its guests the lines written since it last looked.
+     */
+    uint64_t entriesWritten() const { return _entriesWritten; }
+    uint64_t dialogEntriesWritten() const { return _dialogEntriesWritten; }
+    /** How many times the lists were emptied. */
+    uint64_t clears() const { return _clears; }
+
 private:
     std::deque<Entry> _entries;
     std::deque<DialogEntry> _dialogEntries;
     bool _combatBufferEnabled {false};
+    uint64_t _entriesWritten {0};
+    uint64_t _dialogEntriesWritten {0};
+    uint64_t _clears {0};
 };
 
 } // namespace game
