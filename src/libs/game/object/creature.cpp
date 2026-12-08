@@ -15219,7 +15219,9 @@ void Creature::setReplicaAppearance(int appearance) {
     loadAppearanceProperties();
     updateModel();
 }
-    auto model = std::dynamic_pointer_cast<scene::ModelSceneNode>(_sceneNode);
+
+void Creature::presentBladeContact() {
+    auto model =std::dynamic_pointer_cast<scene::ModelSceneNode>(_sceneNode);
     if (!model) {
         return;
     }
