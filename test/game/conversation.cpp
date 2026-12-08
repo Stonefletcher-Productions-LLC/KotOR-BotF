@@ -28,6 +28,7 @@
 #include "reone/game/console.h"
 #include "reone/game/game.h"
 #include "reone/game/gui/conversation.h"
+#include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
 #include "reone/resource/dialog.h"
 
@@ -301,6 +302,8 @@ TEST_F(ConversationTest, queued_resume_action_is_consumed_without_a_conversation
 TEST_F(ConversationTest, a_pause_with_no_resume_ends_when_the_actions_after_it_are_done) {
     startSilent();
     attachConversation(Game::Screen::Conversation);
+    // Creatures update in the active module.
+    TestGameModule::setActiveModuleArea(*_game, _game->newArea());
     auto zelka = _game->newCreature();
 
     _game->pauseConversationBy(*zelka);
@@ -321,6 +324,8 @@ TEST_F(ConversationTest, a_pause_with_no_resume_ends_when_the_actions_after_it_a
 TEST_F(ConversationTest, a_pause_with_nothing_queued_after_it_waits_for_its_resume) {
     startSilent();
     attachConversation(Game::Screen::Conversation);
+    // Creatures update in the active module.
+    TestGameModule::setActiveModuleArea(*_game, _game->newArea());
     auto speaker = _game->newCreature();
 
     _game->pauseConversationBy(*speaker);
