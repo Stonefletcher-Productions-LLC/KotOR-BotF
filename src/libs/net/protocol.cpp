@@ -18,6 +18,7 @@ constexpr float kTwoPi = 6.28318530717958647692f;
 
 // Replication tolerances: below these a change is not worth a byte.
 constexpr float kPositionEpsilon = 0.001f;
+constexpr float kAnimSpeedEpsilon = 0.05f;
 
 // Why the last snapshot decode on this thread failed (lastSnapshotDecodeError).
 thread_local std::string g_snapshotError;
@@ -1877,7 +1878,9 @@ uint16_t diffEntity(const EntityState &prev, const EntityState &cur) {
     if (quantizeFacing(prev.facing) != quantizeFacing(cur.facing)) {
         mask |= kFieldFacing;
     }
-    if (prev.anim != cur.anim || prev.animFlags != cur.animFlags || prev.animSpeed != cur.animSpeed) {
+    const bool animSpeedChanged = (prev.animSpeed == 0.0f) != (cur.animSpeed == 0.0f) ||
+                                  std::fabs(prev.animSpeed - cur.animSpeed) > kAnimSpeedEpsilon;
+    if (prev.anim != cur.anim || prev.animFlags != cur.animFlags || animSpeedChanged) {
         mask |= kFieldAnim;
     }
     if (prev.hp != cur.hp || prev.maxHp != cur.maxHp || prev.dead != cur.dead) {
@@ -1938,6 +1941,8 @@ void mergeEntity(EntityState &dst, const EntityState &src, uint16_t mask) {
         dst.animSpeed = src.animSpeed;
         dst.animSerial = src.animSerial;
         dst.animSentTick = src.animSentTick;
+        dst.animLength = src.animLength;
+        dst.animFinished = src.animFinished;
     }
     if (mask & kFieldVitals) {
         dst.hp = src.hp;

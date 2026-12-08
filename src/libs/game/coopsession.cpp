@@ -3105,8 +3105,12 @@ bool CoopSession::hostHoldsSnapshot(const HostClient &client) const {
         return false;
     }
     if (!hostClientLoaded(client)) {
-        // Still loading: whatever is sent is dropped until the module is in,
-        // so a full snapshot every tick only fills the queue.
+        // Still loading: full snapshots go reliably on lane 1, and whatever is
+        // sent is dropped until the module is in. Do not stack another while
+        // reliable bytes are still pending/unacked, and pace retries.
+        if (_transport && _transport->pendingReliableBytes(client.connection) > 0) {
+            return true;
+        }
         std::chrono::duration<float> since = std::chrono::steady_clock::now() - client.lastSnapshotSent;
         return since.count() < _config.loadingSnapshotSeconds;
     }
@@ -3240,7 +3244,7 @@ void CoopSession::hostSendSnapshot(HostClient &client, const std::map<uint32_t, 
     auto recordMaskAndBytes = [&](uint32_t id, const HostClient::Sent::State &state, uint16_t &outMask) -> size_t {
         const HostClient::Sent::State *was = base->shared(id);
         if (!was) {
-            outMask = static_cast<uint16_t>(kFieldAllMask & ~kFieldRemoved);
+            outMask = static_cast<uint16_t>(exactDiffEntity(EntityState {}, *state) | kFieldIdentity);
             return encodedEntityBytes(*state, outMask);
         }
         if (*was == state) {
@@ -3268,7 +3272,9 @@ void CoopSession::hostSendSnapshot(HostClient &client, const std::map<uint32_t, 
         const HostClient::Sent::State *previous = latest ? latest->shared(id) : nullptr;
         if (!previous) {
             auto state = std::make_shared<EntityState>(current);
-            state->animSerial = ++client.animSerials[id];
+            if (!state->anim.empty()) {
+                state->animSerial = ++client.animSerials[id];
+            }
             state->animSentTick = tick;
             next.entities.emplace_back(id, std::move(state));
             if (budgeted) {
@@ -3331,30 +3337,35 @@ void CoopSession::hostSendSnapshot(HostClient &client, const std::map<uint32_t, 
             waiting.push_back(entry);
         }
     }
-    // The longest-waiting first, then the nearest, and strictly in that
-    // order: once one does not fit, those behind it wait too. An object
-    // already in the delta (sent since the base) could move again at no cost
-    // in bytes, every tick, and then never leave the delta: the ones waiting
-    // for its room would wait for good. This way every object gets its turn,
-    // and none waits past snapshotMaxDeferTicks.
+    // Creature position/facing ahead of anim-only updates, then longest-waiting
+    // first, then nearest. If an oversized entry does not fit, keep packing
+    // smaller positive-cost entries that still fit, while preventing zero-cost
+    // already-in-delta entries from jumping ahead and pinning themselves in the
+    // delta indefinitely. Every overdue entry still goes at snapshotMaxDeferTicks.
     if (waiting.empty()) {
         client.deferredSince.clear();
     } else {
-        std::sort(waiting.begin(), waiting.end(), [](const Waiting &a, const Waiting &b) {
+        auto priority = [](const Waiting &entry) -> uint8_t {
+            if (entry.motion & (kFieldPosition | kFieldFacing)) {
+                return entry.current->type == static_cast<uint8_t>(ObjectType::Creature) ? 0 : 1;
+            }
+            return 2;
+        };
+        std::sort(waiting.begin(), waiting.end(), [&](const Waiting &a, const Waiting &b) {
+            const uint8_t pa = priority(a);
+            const uint8_t pb = priority(b);
+            if (pa != pb) {
+                return pa < pb;
+            }
             return a.since != b.since ? a.since < b.since : a.distance < b.distance;
         });
         std::map<uint32_t, uint32_t> stillWaiting;
-        bool full = false;
+        bool anySkipped = false;
         for (const auto &entry : waiting) {
             auto &slot = next.entities[entry.index];
             uint32_t id = slot.first;
             uint32_t waited = tick - entry.since;
             bool overdue = waited >= _config.snapshotMaxDeferTicks;
-            if (full && !overdue) {
-                stillWaiting.emplace(id, entry.since);
-                ++client.movesDeferred;
-                continue;
-            }
             auto merged = std::make_shared<EntityState>(*slot.second);
             mergeEntity(*merged, *entry.current, entry.motion);
             if (entry.motion & kFieldAnim) {
@@ -3364,9 +3375,12 @@ void CoopSession::hostSendSnapshot(HostClient &client, const std::map<uint32_t, 
             HostClient::Sent::State moved = std::move(merged);
             uint16_t movedMask = 0;
             size_t bytes = recordMaskAndBytes(id, moved, movedMask);
-            bool fits = used - entry.bytes + bytes <= _config.snapshotBudgetBytes;
-            if (!fits && !overdue) {
-                full = true;
+            const bool zeroCostInDelta = entry.bytes > 0 && bytes == entry.bytes;
+            const bool fits = used - entry.bytes + bytes <= _config.snapshotBudgetBytes;
+            if ((!fits || (anySkipped && zeroCostInDelta)) && !overdue) {
+                if (!fits) {
+                    anySkipped = true;
+                }
                 stillWaiting.emplace(id, entry.since);
                 ++client.movesDeferred;
                 continue;
@@ -3395,7 +3409,10 @@ void CoopSession::hostSendSnapshot(HostClient &client, const std::map<uint32_t, 
     }
 
     auto bytes = hostEncodeSnapshot(client, client.history.back(), budgeted ? &diffMasks : nullptr);
-    hostSend(client, bytes, SendMode::Unreliable);
+    const SendMode mode = (client.ackedTick == 0 || bytes.size() > net::kMaxUnreliableMessageBytes)
+                              ? SendMode::Reliable
+                              : SendMode::Unreliable;
+    hostSend(client, bytes, mode);
     auto sent = std::chrono::steady_clock::now();
     client.lastSnapshotSent = sent;
     ++client.snapshotsSent;
@@ -3471,7 +3488,8 @@ std::vector<uint8_t> CoopSession::hostEncodeSnapshot(const HostClient &client, c
             if (was && *was == state) {
                 continue; // the very state the base holds
             }
-            mask = was ? exactDiffEntity(**was, *state) : static_cast<uint16_t>(kFieldAllMask & ~kFieldRemoved);
+            mask = was ? exactDiffEntity(**was, *state)
+                       : static_cast<uint16_t>(exactDiffEntity(EntityState {}, *state) | kFieldIdentity);
         }
         if (mask) {
             writer.entity(*state, mask);
@@ -3524,11 +3542,15 @@ void CoopSession::hostResendSnapshots() {
         }
         if (!client.welcomed || client.moduleGeneration != _generation || client.history.empty() ||
             client.history.back().tick <= client.ackedTick || now - client.lastSnapshotSent < interval ||
-            (_transport && _transport->pendingUnreliableBytes(connection) > _config.snapshotBacklogBytes)) {
+            (_transport && _transport->pendingUnreliableBytes(connection) > _config.snapshotBacklogBytes) ||
+            (!hostClientLoaded(client) && _transport && _transport->pendingReliableBytes(connection) > 0)) {
             continue;
         }
         auto bytes = hostEncodeSnapshot(client, client.history.back());
-        hostSend(client, bytes, SendMode::Unreliable);
+        const SendMode mode = (client.ackedTick == 0 || !hostSnapshotBase(client) || bytes.size() > net::kMaxUnreliableMessageBytes)
+                                  ? SendMode::Reliable
+                                  : SendMode::Unreliable;
+        hostSend(client, bytes, mode);
         client.lastSnapshotSent = now;
         ++client.resends;
     }

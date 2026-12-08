@@ -17,6 +17,7 @@
 #include "reone/game/object/item.h"
 #include "reone/game/object/placeable.h"
 #include "reone/graphics/animation.h"
+#include "reone/graphics/lipanimation.h"
 #include "reone/scene/node/model.h"
 #include "reone/system/logutil.h"
 
@@ -94,12 +95,17 @@ EntityState CoopReplication::captureCorpse(const Object &object, const std::stri
     s.animTime = 0.0f;
     s.animFlags = 0;
     s.animSpeed = 1.0f;
+    s.animLength = 0.0f;
+    s.animFinished = true;
     if (body) {
         if (const auto *channel = replicatedChannel(*body)) {
             s.anim = channel->anim->name().substr(0, kMaxStringBytes);
             s.animTime = std::isfinite(channel->time) ? std::clamp(channel->time, 0.0f, 3600.0f) : 0.0f;
             s.animFlags = static_cast<uint16_t>(channel->properties.flags & 0xffff);
             s.animSpeed = std::isfinite(channel->properties.speed) ? std::clamp(channel->properties.speed, 0.0f, 100.0f) : 1.0f;
+            const float rawLength = channel->lipAnim ? channel->lipAnim->length() : channel->anim->length();
+            s.animLength = std::isfinite(rawLength) ? std::max(0.0f, rawLength) : 0.0f;
+            s.animFinished = channel->finished || channel->freeze;
         }
     }
     // A body is no longer anybody to pick, fight or follow.
@@ -230,12 +236,16 @@ EntityState CoopReplication::capture(const Object &object, const std::string &ke
             s.animTime = std::isfinite(channel.time) ? std::clamp(channel.time, 0.0f, 3600.0f) : 0.0f;
             s.animFlags = static_cast<uint16_t>(channel.properties.flags & 0xffff);
             s.animSpeed = std::isfinite(channel.properties.speed) ? std::clamp(channel.properties.speed, 0.0f, 100.0f) : 1.0f;
+            const float rawLength = channel.lipAnim ? channel.lipAnim->length() : channel.anim->length();
+            s.animLength = std::isfinite(rawLength) ? std::max(0.0f, rawLength) : 0.0f;
+            s.animFinished = channel.finished || channel.freeze;
             if (object.type() == ObjectType::Creature) {
                 const auto talk = replicatedTalkPose(static_cast<const Creature &>(object), *model, s.anim);
                 if (!talk.empty()) {
                     s.anim = talk.substr(0, kMaxStringBytes);
                     const float length = model->model().getAnimation(talk)->length();
-                    s.animTime = length > 0.0f ? std::fmod(s.animTime, length) : 0.0f;
+                    s.animLength = std::isfinite(length) ? std::max(0.0f, length) : 0.0f;
+                    s.animTime = s.animLength > 0.0f ? std::fmod(s.animTime, s.animLength) : 0.0f;
                 }
             }
         }
@@ -706,13 +716,28 @@ bool CoopReplication::equipmentRebuiltWithoutClip(const Object &object, const En
 
 bool CoopReplication::animationDue(const EntityState &sent, const EntityState &current, uint32_t tick, float tickSeconds,
                                    bool clientHasNoBase) {
-    if (current.anim.empty()) {
+    if (current.anim.empty() || current.animFinished || current.animLength <= 0.0f) {
         return false;
     }
     if (clientHasNoBase) {
         return true;
     }
-    float expected = sent.animTime + static_cast<float>(tick - sent.animSentTick) * tickSeconds * sent.animSpeed;
+    const float elapsed = tick >= sent.animSentTick ? static_cast<float>(tick - sent.animSentTick) * tickSeconds : 0.0f;
+    float expected = sent.animTime + elapsed * sent.animSpeed;
+    if (current.animFlags & scene::AnimationFlags::loop) {
+        const float length = current.animLength;
+        expected = std::fmod(expected, length);
+        if (expected < 0.0f) {
+            expected += length;
+        }
+        float actual = std::fmod(current.animTime, length);
+        if (actual < 0.0f) {
+            actual += length;
+        }
+        float diff = std::fabs(actual - expected);
+        diff = std::min(diff, length - diff);
+        return diff > kAnimResync;
+    }
     return std::fabs(current.animTime - expected) > kAnimResync;
 }
 

@@ -146,11 +146,12 @@ struct CoopConfig {
     // over it.
     float snapshotMaxDeferMetres {0.15f};
     // Host: a guest still loading the module (no state of this visit
-    // acknowledged) drops every snapshot it gets; it is sent a full one at
-    // most this often instead of every tick. Only a loading guest is paced
-    // like this: one that has loaded and lost its delta base is sent a full
-    // snapshot at once and deltas again from its ack.
-    float loadingSnapshotSeconds {0.25f};
+    // acknowledged) drops every snapshot it gets; full snapshots travel
+    // reliably on lane 1, so retries are held while reliable bytes are still
+    // pending/unacked and paced to at most once every loadingSnapshotSeconds.
+    // Only a loading guest is paced like this: one that has loaded and lost
+    // its delta base is sent a full snapshot at once and deltas again from its ack.
+    float loadingSnapshotSeconds {1.0f};
     // Host: an accepted connection that never finishes the Hello handshake
     // within this many seconds is closed so handshake slots stay free.
     float helloTimeoutSeconds {8.0f};

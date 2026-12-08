@@ -1255,6 +1255,42 @@ TEST(NetProtocol, diff_names_each_changed_field_and_ignores_noise) {
     EXPECT_EQ(3, merged.faction) << "a delta without the faction keeps it";
 }
 
+TEST(NetProtocol, diff_ignores_small_anim_speed_jitter_and_flags_zero_crossing) {
+    auto base = sampleEntity();
+    base.animSpeed = 1.0f;
+
+    auto jitter = base;
+    jitter.animSpeed = 1.04f;
+    EXPECT_EQ(0, diffEntity(base, jitter)) << "sub-epsilon animSpeed jitter does not churn kFieldAnim";
+    EXPECT_EQ(kFieldAnim, exactDiffEntity(base, jitter)) << "exactDiffEntity remains exact for wire deltas";
+
+    auto faster = base;
+    faster.animSpeed = 1.06f;
+    EXPECT_EQ(kFieldAnim, diffEntity(base, faster));
+
+    auto stopped = base;
+    stopped.animSpeed = 0.0f;
+    auto crawling = stopped;
+    crawling.animSpeed = 0.01f;
+    EXPECT_EQ(kFieldAnim, diffEntity(stopped, crawling)) << "leaving zero animSpeed is always detected";
+    EXPECT_EQ(kFieldAnim, diffEntity(crawling, stopped)) << "reaching zero animSpeed is always detected";
+    EXPECT_EQ(0, diffEntity(stopped, stopped));
+
+    // Host-only anim bookkeeping does not affect diffs, and travels with kFieldAnim in mergeEntity.
+    auto bookkept = base;
+    bookkept.animLength = 2.5f;
+    bookkept.animFinished = true;
+    EXPECT_EQ(0, diffEntity(base, bookkept));
+    EXPECT_EQ(0, exactDiffEntity(base, bookkept));
+    EntityState dst = base;
+    mergeEntity(dst, bookkept, kFieldPosition);
+    EXPECT_EQ(0.0f, dst.animLength);
+    EXPECT_FALSE(dst.animFinished);
+    mergeEntity(dst, bookkept, kFieldAnim);
+    EXPECT_FLOAT_EQ(2.5f, dst.animLength);
+    EXPECT_TRUE(dst.animFinished);
+}
+
 TEST(NetProtocol, merge_copies_only_the_masked_fields) {
     EntityState dst;
     dst.id = 42;
