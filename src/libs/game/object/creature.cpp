@@ -3619,7 +3619,12 @@ void Creature::animateFireAndForget(float dt) {
         }
     }
     updateModelAnimation();
-    if (!_fireForgetQueue.empty() && currentClipLoops()) {
+    // A co-op client's copy the host shows walking holds its queue, as a
+    // walker on the host does (currentClipLoops: its movement type). The
+    // copy never moves by itself, so it reads as standing in its pause: its
+    // own idle fidget started over the host's walk and the copy slid along
+    // in it (playtest 2026-12-07, v0.2.17: the Taris ambient walkers).
+    if (!_fireForgetQueue.empty() && !_replicaWalking && currentClipLoops()) {
         playTopFireForgetAnimation();
     }
 }
@@ -5982,7 +5987,9 @@ void Creature::updateFidget() {
     if (!_sceneNode) {
         return;
     }
-    if (currentAnimationId() != kPauseAnimationId) {
+    // A co-op client's copy the host shows walking keeps the pause it was
+    // given as its own pose: it walks, and waits as a walker does.
+    if (currentAnimationId() != kPauseAnimationId || _replicaWalking) {
         _fidgetTime = 0;
         return;
     }
