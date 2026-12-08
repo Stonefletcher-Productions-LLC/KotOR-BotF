@@ -2166,7 +2166,8 @@ std::map<uint32_t, EntityState> CoopSession::hostCaptureEntities() const {
         result.emplace(object->id(), hostCaptureEntity(*object));
     }
     // A creature destroyed as it fell stays as it died until every guest
-    // has it (onFallenCreatureDestroyed).
+    // has it (onFallenCreatureDestroyed); one destroyed with no fade, hidden
+    // (onCreatureDestroyedWithoutFade).
     for (const auto &[id, linger] : _hostFallenLingers) {
         result.emplace(id, linger.state);
     }
@@ -2250,6 +2251,38 @@ void CoopSession::onFallenCreatureDestroyed(const Creature &creature) {
     }
     // The tick after this one, so a snapshot captured before the destroy in
     // this tick does not count as having carried it.
+    FallenLinger linger;
+    linger.state = std::move(state);
+    linger.sinceTick = static_cast<uint32_t>(_game.tickCount()) + 1;
+    _hostFallenLingers[creature.id()] = std::move(linger);
+}
+
+void CoopSession::onCreatureDestroyedWithoutFade(const Creature &creature) {
+    if (!isHost() || creature.hasFallen() || creature.keepsCorpse() || !creature.deletesWithoutFade() ||
+        !CoopReplication::isReplicated(creature)) {
+        return;
+    }
+    auto state = hostCaptureEntity(creature);
+    // The players' characters and the party come and go by their own paths.
+    if (state.flags & (kFlagPlayer | kFlagPartyMember)) {
+        return;
+    }
+    // Only a guest that was sent it shown needs to see it hidden first.
+    bool shown = false;
+    for (const auto &[connection, client] : _clients) {
+        if (!client.welcomed || client.moduleGeneration != _generation || client.history.empty()) {
+            continue;
+        }
+        const auto *sent = client.history.back().find(creature.id());
+        if (sent && (sent->flags & kFlagVisible)) {
+            shown = true;
+            break;
+        }
+    }
+    if (!shown) {
+        return;
+    }
+    state.flags = static_cast<uint8_t>(state.flags & ~(kFlagVisible | kFlagSelectable));
     FallenLinger linger;
     linger.state = std::move(state);
     linger.sinceTick = static_cast<uint32_t>(_game.tickCount()) + 1;
@@ -4256,9 +4289,18 @@ void CoopSession::clientApplyRecon(const std::shared_ptr<const Recon> &recon,
                         continue;
                     }
                     uint16_t mask = exactDiffEntity(state, last->second);
+                    uint16_t carried = 0;
                     if (mask & kFieldVitals) {
+                        carried = static_cast<uint16_t>(mask & (kFieldVitals | kFieldAnim));
+                    }
+                    // Or hidden before it went (onCreatureDestroyedWithoutFade):
+                    // it leaves no body.
+                    if ((mask & kFieldFlags) && !(last->second.flags & kFlagVisible)) {
+                        carried = static_cast<uint16_t>(carried | kFieldFlags);
+                    }
+                    if (carried) {
                         EntityRecord fall;
-                        fall.fields = static_cast<uint16_t>(mask & (kFieldVitals | kFieldAnim));
+                        fall.fields = carried;
                         fall.state = last->second;
                         fall.state.id = id;
                         clientApplyEntity(fall);
@@ -4477,6 +4519,15 @@ void CoopSession::clientApplyEntity(const EntityRecord &record) {
             // A player's character the host rebuilt (a save, a rejoin) may
             // still be in this client's party: its entry goes with it.
             dropPresentationMember(_game.party(), std::dynamic_pointer_cast<Creature>(object));
+            // Last shown hidden: the host destroyed it with no fade
+            // (onCreatureDestroyedWithoutFade), and no body stays here
+            // either. Left to fade, the Taris cantina's three victims of
+            // Calo Nord (k_ptar_kill) stood beside the bodies the script
+            // puts in their place (bp_dead1-3), then faded as ghosts.
+            if (object->type() == ObjectType::Creature && !object->isDead() && it->second.hidden) {
+                object->setKeepCorpse(false);
+                object->setDeleteNoFade(true);
+            }
             module->area()->destroyObject(*object);
         }
         _ids.unbindHost(id);
@@ -4484,6 +4535,9 @@ void CoopSession::clientApplyEntity(const EntityRecord &record) {
         return;
     }
     auto &replica = _replicas[id];
+    if (record.fields & kFieldFlags) {
+        replica.hidden = !(record.state.flags & kFlagVisible);
+    }
     bool unbound = replica.localId == 0;
     if (unbound && !(record.fields & kFieldIdentity)) {
         // A delta for an object we could not bind: nothing to apply it to.
