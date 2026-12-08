@@ -2832,6 +2832,45 @@ void CoopSession::onSpellProjectileReleased(const Object &caster, const Object *
     _pendingEvents.push_back(event);
 }
 
+uint8_t CoopSession::hostCombatSide(uint32_t creatureId) const {
+    if (!isHost() || creatureId == 0) {
+        return 0;
+    }
+    // Without a paired guest connected, every party companion belongs to the host.
+    if (pairedGuestMain() && isPairedGuestCompanion(creatureId)) {
+        return net::kCombatTextGuestSide;
+    }
+    const auto players = playerCreatureIds();
+    if (std::find(players.begin(), players.end(), creatureId) != players.end()) {
+        return net::kCombatTextGuestSide;
+    }
+    auto object = _game.getObjectById(creatureId);
+    return object && _game.party().isMember(*object) ? net::kCombatTextHostSide : 0;
+}
+
+bool CoopSession::isOtherPlayerSide(uint32_t creatureId) const {
+    return hostCombatSide(creatureId) == net::kCombatTextGuestSide;
+}
+
+void CoopSession::onCombatText(const Object &target, uint32_t source, int amount, bool miss) {
+    if (!isHost() || _pendingEvents.size() >= kMaxEvents / 2) {
+        return;
+    }
+    // What nobody's side dealt (an enemy's hit, a trap) no guest floats: a
+    // guest shows its own party's losses from the vitals it copies.
+    const uint8_t side = hostCombatSide(source);
+    if (!side) {
+        return;
+    }
+    NetEvent event;
+    event.kind = net::EventKind::CombatText;
+    event.a = target.id();
+    event.b = source;
+    event.row = miss ? 0u : static_cast<uint32_t>(std::max(0, amount));
+    event.flags = static_cast<uint8_t>(side | (miss ? net::kCombatTextMiss : 0));
+    _pendingEvents.push_back(event);
+}
+
 void CoopSession::afterTick(bool moreTicksFollow) {
     if (!isHost()) {
         return;
@@ -4598,6 +4637,9 @@ void CoopSession::clientApplyEntity(const EntityRecord &record) {
         mergeEntity(replica.state, record.state, record.fields);
         return;
     }
+    // The vitals this client last showed for it, before the host's new ones.
+    const int shownHp = replica.state.hp;
+    const int shownMaxHp = replica.state.maxHp;
     mergeEntity(replica.state, record.state, record.fields);
     if (record.fields & kFieldAnim) {
         // A new clip or time: the model has to show it again, in place of
@@ -4646,6 +4688,9 @@ void CoopSession::clientApplyEntity(const EntityRecord &record) {
             if (auto creature = std::dynamic_pointer_cast<Creature>(object); creature && _sheetValid && _sheet.creature == id) {
                 applyCoopCharacterSheet(_game, *creature, _sheet);
             }
+        } else if (pairedMode() && object == clientPairedOther()) {
+            // The guest's other character arrived after the slot naming it.
+            clientMirrorParty();
         }
         return;
     }
@@ -4660,6 +4705,14 @@ void CoopSession::clientApplyEntity(const EntityRecord &record) {
         applied &= static_cast<uint16_t>(~(kFieldPosition | kFieldFacing));
     }
     CoopReplication::apply(_game, *object, replica.state, applied);
+    if (copy && (record.fields & kFieldVitals) && shownMaxHp > 0 && replica.state.maxHp == shownMaxHp &&
+        replica.state.hp < shownHp) {
+        // A member of this screen's party was hurt on the host: its damage
+        // number, as the host's own screen floats it. The client runs no
+        // damage of its own, and a guest could not tell that its character
+        // or its companion was being hit (playtest 2026-12-07, v0.2.17).
+        _game.floatingText().addReplicaDamage(*copy, shownHp - replica.state.hp);
+    }
     if (copy && (record.fields & kFieldVitals) && !wasFallen && copy->hasFallen()) {
         // A creature this client saw standing died on the host: its death cry,
         // as the host's death lifecycle plays it (which a copy never runs). A
@@ -4936,6 +4989,31 @@ void CoopSession::clientApplyWorld(uint16_t fields, const WorldState &world) {
 
 void CoopSession::clientApplyEvent(const NetEvent &event) {
     switch (event.kind) {
+    case net::EventKind::CombatText: {
+        // A hit or a miss by a player's side on the host. This screen floats
+        // what its own leader dealt, as FloatingText::addDamage and addMiss
+        // do in a game of one (red, and a white "Miss"), and what the other
+        // player's side dealt in that side's colour. Its own companion's
+        // hits float nothing, as a companion's never have (playtest
+        // 2026-12-07, v0.2.17: "combat numbers dont show on guest").
+        auto target = localObjectForHost(event.a);
+        if (!target) {
+            break;
+        }
+        const bool own = event.b != 0 && event.b == controlledHostId();
+        const bool other = !own && (event.flags & net::kCombatTextSideMask) == net::kCombatTextHostSide;
+        if (!own && !other) {
+            break;
+        }
+        if (event.flags & net::kCombatTextMiss) {
+            _game.floatingText().addRemoteMiss(*target, other);
+        } else if (!_game.party().isMember(*target)) {
+            // A member of this screen's party floats its losses from the
+            // vitals it copies (clientApplyEntity): not twice.
+            _game.floatingText().addRemoteDamage(*target, static_cast<int>(std::min<uint32_t>(event.row, 99999u)), other);
+        }
+        break;
+    }
     case net::EventKind::VfxBegin: {
         auto desc = _game._services.game.visualEffects.get(event.row);
         if (!desc || _clientVfx.size() > 512) {
@@ -5416,19 +5494,75 @@ void CoopSession::clientMirrorParty() {
     auto watched = !controlled && !freeMode()
                        ? std::dynamic_pointer_cast<Creature>(localObjectForHost(_world.leader)) : nullptr;
     auto viewed = controlled ? controlled : watched;
+    // Paired Mode: the guest's other character, the one it does not play now,
+    // stays in this party beside the one it does, so the HUD shows its health
+    // too. Left out, nothing on the guest's screen said its companion (or its
+    // own character, while it played the companion) was being hurt
+    // (playtest 2026-12-07, v0.2.17).
+    auto other = controlled ? clientPairedOther() : nullptr;
+    if (other == controlled) {
+        other = nullptr;
+    }
     try {
-        std::vector<int> stale;
+        std::vector<std::pair<int, std::shared_ptr<Creature>>> stale;
         for (const auto &member : party.members()) {
-            if (member.npc != kNpcPlayer && (!viewed || member.creature != viewed)) {
-                stale.push_back(member.npc);
+            if (member.npc != kNpcPlayer && (!viewed || member.creature != viewed) && (!other || member.creature != other)) {
+                stale.emplace_back(member.npc, member.creature);
             }
         }
         if (!stale.empty()) {
             party.setPartyLeader(kNpcPlayer);
-            for (int npc : stale) {
+            for (const auto &[npc, creature] : stale) {
                 party.removeMember(npc);
+                if (creature && !party.isMember(*creature)) {
+                    party.releaseRosterSlot(*creature);
+                }
             }
         }
+        const int npcCount = static_cast<int>(_game.isTSL() ? Party::kK2NpcCount : Party::kK1NpcCount);
+        auto slotFree = [&party, npcCount](int slot) {
+            return slot >= 0 && slot < npcCount && !party.isMember(slot) && !party.isFollower(slot);
+        };
+        auto freeNpc = [&](int preferred, const Creature &creature) {
+            if (slotFree(preferred)) {
+                return preferred;
+            }
+            if (auto existing = party.rosterIdentity(creature);
+                existing && existing->kind == RosterKind::Npc && slotFree(existing->slot)) {
+                return existing->slot;
+            }
+            for (int candidate = npcCount - 1; candidate >= 0; --candidate) {
+                if (slotFree(candidate)) {
+                    return candidate;
+                }
+            }
+            return -1;
+        };
+        auto present = [&](int preferred, const std::shared_ptr<Creature> &creature) {
+            if (!creature || party.isMember(*creature)) {
+                return;
+            }
+            const int npc = freeNpc(preferred, *creature);
+            if (npc < 0) {
+                return;
+            }
+            if (auto existing = party.rosterIdentity(*creature);
+                existing && (existing->kind != RosterKind::Npc || existing->slot != npc)) {
+                party.releaseRosterSlot(*creature);
+            }
+            if (!party.isMemberAvailable(npc)) {
+                party.addAvailableMember(npc, creature);
+            }
+            party.addMember(npc, creature);
+        };
+        auto leadCreature = [&party](const std::shared_ptr<Creature> &creature) {
+            for (const auto &member : party.members()) {
+                if (member.creature == creature) {
+                    party.setPartyLeader(member.npc);
+                    break;
+                }
+            }
+        };
         if (watched) {
             // Presentation only: follow the host's current leader without
             // assigning that actor to this connection or enabling local input.
@@ -5437,51 +5571,66 @@ void CoopSession::clientMirrorParty() {
                 if (entry.npc == kNpcPlayer) {
                     party.setPartyLeader(kNpcPlayer);
                 } else {
-                    if (!party.isMember(*watched)) {
-                        party.addAvailableMember(entry.npc, watched);
-                        party.addMember(entry.npc, watched);
-                    }
-                    party.setPartyLeader(entry.npc);
+                    present(entry.npc, watched);
+                    leadCreature(watched);
                 }
                 break;
             }
         }
+        if (other && controlled && _slot.status == SlotStatus::Guest) {
+            // The partner first: it keeps its own roster number, which the
+            // guest's character would otherwise take.
+            present(_slot.npc, other);
+        }
         if (controlled && _slot.status == SlotStatus::Guest) {
             // A guest's own character is outside the host's party; in this presentation
             // party it takes a free roster number so it can lead.
-            if (!party.isMember(*controlled)) {
-                int npc = -1;
-                for (int candidate = static_cast<int>(Party::kK1NpcCount) - 1; candidate >= 0; --candidate) {
-                    if (!party.getMemberByNPC(candidate)) {
-                        npc = candidate;
-                        break;
-                    }
-                }
-                if (npc >= 0) {
-                    party.addAvailableMember(npc, controlled);
-                    party.addMember(npc, controlled);
-                }
-            }
-            for (const auto &member : party.members()) {
-                if (member.creature == controlled) {
-                    party.setPartyLeader(member.npc);
-                    break;
-                }
-            }
+            present(-1, controlled);
+            leadCreature(controlled);
         } else if (controlled && _slot.npc >= 0) {
-            if (!party.isMember(*controlled)) {
-                if (!party.isMemberAvailable(_slot.npc)) {
-                    party.addAvailableMember(_slot.npc, controlled);
-                }
-                party.addMember(_slot.npc, controlled);
-            }
-            if (party.isMember(*controlled)) {
-                party.setPartyLeader(_slot.npc);
+            present(_slot.npc, controlled);
+            leadCreature(controlled);
+            if (other) {
+                // The guest's own character, while it plays its partner.
+                present(-1, other);
             }
         }
     } catch (const std::exception &e) {
         warn(std::string("Co-op: could not mirror the party: ") + e.what());
     }
+}
+
+std::shared_ptr<Creature> CoopSession::clientPairedOther() const {
+    if (!isClient() || !pairedMode()) {
+        return nullptr;
+    }
+    if (_slot.status == SlotStatus::Guest) {
+        // Playing its own character: the partner the slot names.
+        if (_slot.npc < 0) {
+            return nullptr;
+        }
+        for (const auto &entry : _world.party) {
+            if (entry.npc == _slot.npc) {
+                auto partner = std::dynamic_pointer_cast<Creature>(localObjectForHost(entry.id));
+                return partner && partner->isRuntimeLive() ? partner : nullptr;
+            }
+        }
+        return nullptr;
+    }
+    if (_slot.status != SlotStatus::Assigned || !_welcome.clientId) {
+        return nullptr;
+    }
+    // Playing its partner: its own character, by the tag it always has (the
+    // newest one, should an old one still be on its way out).
+    const std::string tag = "coop_guest_" + std::to_string(_welcome.clientId);
+    uint32_t found = 0;
+    for (const auto &[id, replica] : _replicas) {
+        if (replica.localId && replica.state.tag == tag && id > found && _game.getObjectById(replica.localId)) {
+            found = id;
+        }
+    }
+    auto own = found ? std::dynamic_pointer_cast<Creature>(localObjectForHost(found)) : nullptr;
+    return own && own->isRuntimeLive() ? own : nullptr;
 }
 
 void CoopSession::present(float alpha) {

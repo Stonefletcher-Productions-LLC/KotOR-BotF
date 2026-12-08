@@ -110,7 +110,7 @@ bool validCommandReject(uint8_t value) {
 
 bool validEventKind(uint8_t value) {
     return value >= static_cast<uint8_t>(EventKind::VfxBegin) &&
-           value <= static_cast<uint8_t>(EventKind::SpellProjectile);
+           value <= static_cast<uint8_t>(EventKind::CombatText);
 }
 
 void writeEntityState(ByteWriter &w, const EntityState &s, uint16_t f) {
@@ -1531,6 +1531,12 @@ std::vector<uint8_t> encode(const EventBatch &m) {
             w.u8(event.mode);
             w.f32(event.duration);
             break;
+        case EventKind::CombatText:
+            w.u32(event.a);
+            w.u32(event.b);
+            w.u32(event.row);
+            w.u8(event.flags);
+            break;
         }
     }
     return w.take();
@@ -1614,6 +1620,18 @@ bool decode(const std::vector<uint8_t> &bytes, EventBatch &out) {
                 return false;
             }
             break;
+        case EventKind::CombatText: {
+            event.a = r.u32();
+            event.b = r.u32();
+            event.row = r.u32();
+            event.flags = r.u8();
+            const uint8_t side = event.flags & kCombatTextSideMask;
+            if ((event.flags & ~(kCombatTextSideMask | kCombatTextMiss)) != 0 ||
+                (side != kCombatTextHostSide && side != kCombatTextGuestSide)) {
+                return false;
+            }
+            break;
+        }
         }
         if (!r.ok()) {
             return false;

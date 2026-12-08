@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <string>
 
+#include "reone/game/coopsession.h"
 #include "reone/game/game.h"
 #include "reone/game/gui.h"
 #include "reone/game/object.h"
@@ -61,6 +62,8 @@ static const glm::vec3 kHealColor(0.28f, 0.92f, 0.11f);
 static const glm::vec3 kMissColor(1.0f);
 static const glm::vec3 kExperienceColor(0.95f, 0.0f, 0.85f);
 static const glm::vec3 kLevelUpColor(0.98f, 0.45f, 0.0f);
+// Co-op: the hits and misses of the other player's side.
+static const glm::vec3 kOtherPlayerColor(0.55f, 0.45f, 1.0f);
 
 static glm::vec2 projectToScreen(
     const glm::vec3 &position,
@@ -101,6 +104,12 @@ void FloatingText::drawWithEdge(
 void FloatingText::addDamage(
     const Object &object, int amount, int adjustedAmount, uint32_t damager) {
 
+    // Co-op host: guests float the hits of both players' sides from this.
+    auto *coop = _game.coop();
+    if (coop) {
+        coop->onCombatText(object, damager, amount, false);
+    }
+
     auto leader = _game.party().getLeader();
     if (!leader) {
         return;
@@ -110,7 +119,27 @@ void FloatingText::addDamage(
         add(object, std::to_string(amount), Style::Damage);
     } else if (object.id() == leader->id()) {
         add(object, std::to_string(adjustedAmount), Style::Damage);
+    } else if (coop && coop->isOtherPlayerSide(damager)) {
+        add(object, std::to_string(amount), Style::OtherPlayerDamage);
     }
+}
+
+void FloatingText::addRemoteDamage(const Object &object, int amount, bool otherPlayer) {
+    if (amount < 0) {
+        return;
+    }
+    add(object, std::to_string(amount), otherPlayer ? Style::OtherPlayerDamage : Style::Damage);
+}
+
+void FloatingText::addRemoteMiss(const Object &target, bool otherPlayer) {
+    add(target, _game.getInterfaceText(kMissStrRef), otherPlayer ? Style::OtherPlayerMiss : Style::Miss);
+}
+
+void FloatingText::addReplicaDamage(const Object &object, int amount) {
+    if (amount <= 0 || !_game.party().isMember(object)) {
+        return;
+    }
+    add(object, std::to_string(amount), Style::Damage);
 }
 
 void FloatingText::addHeal(const Object &object, int amount) {
@@ -122,15 +151,18 @@ void FloatingText::addHeal(const Object &object, int amount) {
 }
 
 void FloatingText::addMiss(const Creature &attacker, const Object &target) {
-    auto leader = _game.party().getLeader();
-    if (!leader || attacker.id() != leader->id()) {
-        return;
+    // Co-op host: guests float the misses of both players' sides from this.
+    auto *coop = _game.coop();
+    if (coop) {
+        coop->onCombatText(target, attacker.id(), 0, true);
     }
 
-    add(
-        target,
-        _game.getInterfaceText(kMissStrRef),
-        Style::Miss);
+    auto leader = _game.party().getLeader();
+    if (leader && attacker.id() == leader->id()) {
+        add(target, _game.getInterfaceText(kMissStrRef), Style::Miss);
+    } else if (coop && coop->isOtherPlayerSide(attacker.id())) {
+        add(target, _game.getInterfaceText(kMissStrRef), Style::OtherPlayerMiss);
+    }
 }
 
 void FloatingText::addExperience(const Object &object, int amount) {
@@ -151,6 +183,13 @@ void FloatingText::addMessage(const Object &object, const std::string &text) {
 bool FloatingText::hasText(uint32_t objectId, const std::string &text) const {
     return std::any_of(_entries.begin(), _entries.end(), [&](const Entry &entry) {
         return entry.objectId == objectId && entry.text == text;
+    });
+}
+
+bool FloatingText::hasOtherPlayerText(uint32_t objectId, const std::string &text) const {
+    return std::any_of(_entries.begin(), _entries.end(), [&](const Entry &entry) {
+        return entry.objectId == objectId && entry.text == text &&
+               (entry.style == Style::OtherPlayerDamage || entry.style == Style::OtherPlayerMiss);
     });
 }
 
@@ -341,6 +380,10 @@ void FloatingText::render() {
                                             break;
                                         case Style::Miss:
                                             color = kMissColor;
+                                            break;
+                                        case Style::OtherPlayerDamage:
+                                        case Style::OtherPlayerMiss:
+                                            color = kOtherPlayerColor;
                                             break;
                                         }
 

@@ -490,7 +490,10 @@ SlotAssign CoopSession::hostEffectiveSlot(const HostClient &client) const {
     if (client.guestId) {
         SlotAssign slot;
         slot.status = SlotStatus::Guest;
-        slot.npc = -1;
+        // Paired Mode: the partner's roster number rides along (-1 for none),
+        // so the guest's screen keeps the companion it is not playing in its
+        // party and its health shows on the HUD.
+        slot.npc = pairedMode() && client.slot.status == SlotStatus::Assigned ? client.slot.npc : -1;
         slot.creatureId = client.guestId;
         if (auto object = _game.getObjectById(client.guestId)) {
             slot.tag = object->tag().substr(0, kMaxStringBytes);
