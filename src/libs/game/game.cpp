@@ -2252,6 +2252,12 @@ void Game::tick(float dt) {
     if (_coop && _coop->isClient()) {
         // A co-op client does not simulate: it plays back the host's state.
         tickCoopClient(dt);
+        // The stage props' look on the host's replicas (a client spawns
+        // none: StagePropDirector::update). This returned before the call
+        // below, so a client never ran it.
+        if (_tickCount % 15 == 0) {
+            _stageProps.update(*this);
+        }
         return;
     }
     // The screen fade advances once per tick, before this tick's scripts can

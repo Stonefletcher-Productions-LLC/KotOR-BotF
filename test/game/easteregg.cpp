@@ -25,9 +25,13 @@
 #include "reone/game/object/module.h"
 #include "reone/game/party.h"
 #include "reone/game/script/routines.h"
+#include "reone/graphics/model.h"
+#include "reone/graphics/modelnode.h"
 #include "reone/resource/2da.h"
 #include "reone/resource/gff.h"
 #include "reone/scene/collision.h"
+#include "reone/scene/node/dummy.h"
+#include "reone/scene/node/model.h"
 #include "reone/script/executioncontext.h"
 #include "reone/script/variable.h"
 
@@ -464,4 +468,96 @@ TEST_F(StagePropTest, the_area_unloading_forgets_him_and_the_next_visit_spawns_h
     _game->party().setPlayer(player);
     _game->stageProps().update(*_game);
     EXPECT_EQ(1u, props().size());
+}
+
+// Live playtest (v0.2.17): the host never saw him. Presence (what the player
+// is aware of: drawn and pickable) follows the controlled creature's
+// perception, and nothing perceives him, so the host's own prop was absent
+// while the guest's replica showed.
+TEST_F(StagePropTest, he_is_drawn_and_pickable_though_nothing_perceives_him) {
+    auto prop = jarJar();
+    ASSERT_TRUE(prop);
+    _area->refreshPerceptionFor(*_player); // a perception pass, and the presence after it
+    EXPECT_FALSE(_player->perception().sees(prop->id())) << "still nobody sees him";
+    EXPECT_TRUE(prop->isPresent()) << "but he is there on the host's screen";
+}
+
+// Live playtest (v0.2.17): the guest's replica was a plain Twi'lek. His look
+// lives on the model, and the replica's first look update rebuilt it
+// (Creature::setReplicaBodyLook -> updateModel), dropping the face shapes;
+// nothing on a client put them back. Every rebuild now keeps the look.
+TEST_F(StagePropTest, his_look_survives_his_model_being_rebuilt) {
+    // His appearance row draws a body with two of his face bones, from a
+    // scene graph that makes real nodes (kept alive here, as a graph would).
+    std::vector<std::vector<std::string>> appearanceRows(500, {"S", "1", "1", "-1", "", "c_jarjar", ""});
+    ON_CALL(_engine.resourceModule().twoDas(), get("appearance"))
+        .WillByDefault(Return(table({"modeltype", "walkdist", "rundist", "footsteptype", "envmap", "race", "racetex"}, appearanceRows)));
+    const glm::quat identity(1.0f, 0.0f, 0.0f, 0.0f);
+    const glm::vec3 billRest(0.0f, 0.05f, 1.6f);
+    const glm::vec3 eyeRest(-0.03f, 0.08f, 1.7f);
+    auto root = std::make_shared<graphics::ModelNode>(0, "root_node", glm::vec3(0.0f), identity, true, nullptr);
+    auto bill = std::make_shared<graphics::ModelNode>(1, "f_um_g", billRest, identity, true, root.get());
+    auto eye = std::make_shared<graphics::ModelNode>(2, "eyeLA", eyeRest, identity, true, root.get());
+    root->addChild(bill);
+    root->addChild(eye);
+    auto body = std::make_shared<graphics::Model>("c_jarjar", 0, root, std::vector<std::shared_ptr<graphics::Animation>>(), "", 1.0f);
+    EXPECT_CALL(_engine.resourceModule().models(), get(_)).Times(AnyNumber());
+    ON_CALL(_engine.resourceModule().models(), get("c_jarjar")).WillByDefault(Return(body));
+    std::vector<std::shared_ptr<scene::SceneNode>> nodes;
+    ON_CALL(_sceneGraph, newModel(_, _))
+        .WillByDefault(Invoke([this, &nodes](std::shared_ptr<graphics::Model> model, scene::ModelUsage usage) {
+            auto node = std::make_shared<scene::ModelSceneNode>(model, usage, _sceneGraph, _engine.services().graphics,
+                                                                _engine.services().audio, _engine.services().resource);
+            node->init();
+            nodes.push_back(node);
+            return node;
+        }));
+    ON_CALL(_sceneGraph, newDummy(_)).WillByDefault(Invoke([this, &nodes](graphics::ModelNode &modelNode) {
+        auto node = std::make_shared<scene::DummySceneNode>(modelNode, _sceneGraph, _engine.services().graphics,
+                                                            _engine.services().audio, _engine.services().resource);
+        nodes.push_back(node);
+        return node;
+    }));
+    const auto &row = stagePropRows().at(0);
+    auto offsetOf = [&row](const std::string &name) {
+        for (const auto &shape : row.shape) {
+            if (name == shape.node) {
+                return shape.offset;
+            }
+        }
+        ADD_FAILURE() << name << " is not one of his shapes";
+        return glm::vec3(0.0f);
+    };
+    auto expectAt = [](scene::ModelSceneNode &model, const std::string &name, glm::vec3 expected, const std::string &when) {
+        auto *node = model.getNodeByName(name);
+        ASSERT_TRUE(node) << when << ": " << name;
+        const glm::vec3 local(node->localTransform()[3]);
+        EXPECT_NEAR(expected.x, local.x, 1e-4f) << when << ": " << name;
+        EXPECT_NEAR(expected.y, local.y, 1e-4f) << when << ": " << name;
+        EXPECT_NEAR(expected.z, local.z, 1e-4f) << when << ": " << name;
+    };
+    auto expectDressed = [&](Creature &prop, const std::string &when) {
+        auto model = std::dynamic_pointer_cast<scene::ModelSceneNode>(prop.sceneNode());
+        ASSERT_TRUE(model) << when;
+        ASSERT_TRUE(model->hiliteColor().has_value()) << when << ": tinted";
+        EXPECT_FLOAT_EQ(row.tint.r, model->hiliteColor()->r) << when;
+        EXPECT_FLOAT_EQ(row.tint.g, model->hiliteColor()->g) << when;
+        EXPECT_FLOAT_EQ(row.tint.b, model->hiliteColor()->b) << when;
+        expectAt(*model, "f_um_g", billRest + offsetOf("f_um_g"), when + ", the bill");
+        expectAt(*model, "eyeLA", eyeRest + offsetOf("eyeLA"), when + ", the eye");
+    };
+
+    auto prop = jarJar();
+    ASSERT_TRUE(prop);
+    expectDressed(*prop, "spawned");
+
+    // A co-op replica's first look update: the same node, a new node tree.
+    prop->setReplicaBodyLook(0, 0);
+    expectDressed(*prop, "the body look rebuilt his model in place");
+
+    // An appearance load: a new model node altogether.
+    auto before = prop->sceneNode();
+    prop->loadAppearance();
+    ASSERT_NE(before, prop->sceneNode()) << "a new model node";
+    expectDressed(*prop, "a new model");
 }

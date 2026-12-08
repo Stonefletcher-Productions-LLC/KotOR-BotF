@@ -5080,7 +5080,11 @@ void Area::updatePresence() {
     }
     const auto &perception = leader->perception();
     for (const auto &object : getObjectsByType(ObjectType::Creature)) {
-        const bool present = object == leader || _game.party().isMember(*object) ||
+        // An easter-egg prop (easteregg.h) is never perceived (see
+        // updatePerceptionPair), so the test below left him absent: undrawn
+        // and unpickable on the host and in single player while a guest's
+        // replica showed (playtest v0.2.17). He is scenery: always there.
+        const bool present = object == leader || isStagePropObject(*object) || _game.party().isMember(*object) ||
                              perception.sees(object->id()) || perception.hears(object->id()) ||
                              (_game.isTSL() && object->forceAlwaysUpdate());
         object->setPresent(present);
