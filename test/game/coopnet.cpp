@@ -19939,6 +19939,9 @@ TEST_F(CoopClientStreamTest, burst_of_snapshots_in_one_poll_coalesces_to_single_
 }
 
 TEST_F(CoopClientStreamTest, unchanged_entities_share_recon_state_pointer_and_apply_deltas_and_removals) {
+    TestCoopSession::bindReplica(*_session, kHostPlayer, _player->id());
+    TestCoopSession::bindReplica(*_session, kHostSith, _sith->id());
+
     auto makeCreature = [](uint32_t id, const std::string &tag, float x, int hp, uint16_t fields) {
         net::EntityRecord record;
         record.fields = fields;
