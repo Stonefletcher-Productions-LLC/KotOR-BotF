@@ -40,6 +40,7 @@ set(SYSTEM_HEADERS
     ${SYSTEM_INCLUDE_DIR}/lognames.h
     ${SYSTEM_INCLUDE_DIR}/logspec.h
     ${SYSTEM_INCLUDE_DIR}/logutil.h
+    ${SYSTEM_INCLUDE_DIR}/memoryutil.h
     ${SYSTEM_INCLUDE_DIR}/randomutil.h
     ${SYSTEM_INCLUDE_DIR}/smallset.h
     ${SYSTEM_INCLUDE_DIR}/smallvector.h
@@ -79,6 +80,7 @@ set(SYSTEM_SOURCES
     ${SYSTEM_SOURCE_DIR}/logger.cpp
     ${SYSTEM_SOURCE_DIR}/lognames.cpp
     ${SYSTEM_SOURCE_DIR}/logspec.cpp
+    ${SYSTEM_SOURCE_DIR}/memoryutil.cpp
     ${SYSTEM_SOURCE_DIR}/randomutil.cpp
     ${SYSTEM_SOURCE_DIR}/renderdiag.cpp
     ${SYSTEM_SOURCE_DIR}/frameperf.cpp
@@ -109,6 +111,9 @@ if(MSVC)
     target_link_libraries(system PRIVATE SDL3::SDL3)
 else()
     target_link_libraries(system PRIVATE ${SDL3_LIBRARIES} ${SDL3_LDFLAGS} Threads::Threads)
+endif()
+if(WIN32)
+    target_link_libraries(system PRIVATE psapi)
 endif()
 
 # Backtraces come from Boost.Stacktrace, header-only: libbacktrace reads the

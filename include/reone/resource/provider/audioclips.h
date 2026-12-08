@@ -20,6 +20,7 @@
 #include "../decodedcache.h"
 #include "../types.h"
 
+#include <cstddef>
 #include <future>
 
 namespace reone {
@@ -38,6 +39,7 @@ public:
 
     virtual void clear() = 0;
     virtual void pruneUnused() {}
+    virtual size_t cacheSize() const { return 0; }
 
     virtual std::shared_ptr<audio::AudioClip> get(const std::string &key) = 0;
 
@@ -77,6 +79,10 @@ public:
 
     void pruneUnused() override {
         _objects.sweepUnreferenced();
+    }
+
+    size_t cacheSize() const override {
+        return _objects.size();
     }
 
     bool hasMp3(const std::string &resRef) override {

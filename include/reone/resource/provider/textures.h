@@ -17,6 +17,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <map>
 #include <utility>
 
@@ -43,6 +44,14 @@ public:
 
     virtual void clear() = 0;
     virtual void pruneUnused() {}
+
+    struct CacheStats {
+        size_t textures {0};
+        size_t surfaceTextures {0};
+        size_t iconTextures {0};
+    };
+
+    virtual CacheStats cacheStats() const { return {}; }
 
     virtual std::shared_ptr<graphics::Texture> get(const std::string &resRef, graphics::TextureUsage usage = graphics::TextureUsage::Default) = 0;
 
@@ -107,6 +116,9 @@ public:
 
     void clear() override;
     void pruneUnused() override;
+    CacheStats cacheStats() const override {
+        return CacheStats {_cache.size(), _surfaceCache.size(), _iconCache.size()};
+    }
 
     std::shared_ptr<graphics::Texture> get(const std::string &resRef, graphics::TextureUsage usage = graphics::TextureUsage::Default) override;
 

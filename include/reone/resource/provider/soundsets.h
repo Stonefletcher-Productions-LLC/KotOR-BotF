@@ -17,6 +17,8 @@
 
 #pragma once
 
+#include <cstddef>
+
 #include "../decodedcache.h"
 #include "../types.h"
 
@@ -33,6 +35,7 @@ public:
 
     virtual void clear() = 0;
     virtual void pruneUnused() {}
+    virtual size_t cacheSize() const { return 0; }
 
     virtual std::shared_ptr<SoundSet> get(const std::string &key) = 0;
 };
@@ -54,6 +57,10 @@ public:
 
     void pruneUnused() override {
         _objects.sweepUnreferenced();
+    }
+
+    size_t cacheSize() const override {
+        return _objects.size();
     }
 
     std::shared_ptr<SoundSet> get(const std::string &key) override {

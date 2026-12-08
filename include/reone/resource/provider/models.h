@@ -17,6 +17,8 @@
 
 #pragma once
 
+#include <cstddef>
+
 #include "../decodedcache.h"
 #include "../types.h"
 
@@ -40,6 +42,7 @@ public:
 
     virtual std::shared_ptr<graphics::Model> get(const std::string &resRef) = 0;
     virtual void pruneUnused() {}
+    virtual size_t cacheSize() const { return 0; }
 };
 
 class Models : public IModels, boost::noncopyable {
@@ -54,6 +57,7 @@ public:
 
     void clear();
     void pruneUnused() override;
+    size_t cacheSize() const override { return _cache.size(); }
 
     std::shared_ptr<graphics::Model> get(const std::string &resRef) override;
 

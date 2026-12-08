@@ -142,7 +142,7 @@ int getCycleFrame(const Texture &texture, double time) {
     // texture left one image shows only it.
     int64_t framesHeld = 0;
     if (texture.is2DArray()) {
-        framesHeld = static_cast<int64_t>(texture.layers().size());
+        framesHeld = static_cast<int64_t>(texture.numLayers());
     } else if (texture.isCubeMap()) {
         framesHeld = texture.numCubeFrames();
     } else {
@@ -254,10 +254,15 @@ Texture::Properties getTextureProperties(TextureUsage usage) {
         properties.wrap = Texture::Wrapping::ClampToBorder;
         properties.borderColor = glm::vec4(1.0f);
 
+    } else if (usage == TextureUsage::MainTex ||
+               usage == TextureUsage::Lightmap ||
+               usage == TextureUsage::BumpMap ||
+               usage == TextureUsage::Sprite) {
+        properties.releaseCPUPixelsAfterUpload = true;
+
     } else if (usage == TextureUsage::EnvironmentMap) {
         properties.wrap = Texture::Wrapping::ClampToEdge;
-
-    } else if (usage == TextureUsage::BumpMap) {
+        properties.releaseCPUPixelsAfterUpload = true;
 
     } else if (usage == TextureUsage::GUI || usage == TextureUsage::Movie) {
         properties.minFilter = Texture::Filtering::Linear;

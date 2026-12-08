@@ -134,9 +134,21 @@ void Texture::init() {
     refresh();
 
     _inited = true;
+    if (_properties.releaseCPUPixelsAfterUpload && _nameGL != 0) {
+        releaseCPUPixels();
+    }
     for (auto &frame : _cubeFrames) {
         frame->init();
     }
+}
+
+void Texture::releaseCPUPixels() {
+    if (!_layers.empty()) {
+        _numLayers = _layers.size();
+    }
+    _layers.clear();
+    _layers.shrink_to_fit();
+    _cpuPixelsReleased = true;
 }
 
 void Texture::setAnisotropy(float anisotropy) {
@@ -268,6 +280,9 @@ void Texture::applyAnisotropy(float anisotropy) {
 }
 
 void Texture::refresh() {
+    if (_cpuPixelsReleased) {
+        return;
+    }
     int levels = 1;
     if (isCubeMapArray()) {
         refreshCubeMapArray();
@@ -411,6 +426,8 @@ void Texture::clear(int w, int h, PixelFormat format, int numLayers, bool refres
 
     _layers.clear();
     _layers.resize(numLayers);
+    _numLayers = _layers.size();
+    _cpuPixelsReleased = false;
 
     if (refresh) {
         this->refresh();
@@ -429,9 +446,14 @@ void Texture::setPixels(int w, int h, PixelFormat format, std::vector<Layer> lay
     _height = h;
     _pixelFormat = format;
     _layers = std::move(layers);
+    _numLayers = _layers.size();
+    _cpuPixelsReleased = false;
 
     if (refresh) {
         this->refresh();
+        if (_inited && _properties.releaseCPUPixelsAfterUpload && _nameGL != 0) {
+            releaseCPUPixels();
+        }
     }
 }
 
@@ -490,6 +512,8 @@ void Texture::flushGPUToCPU() {
         throw NotImplementedException(str(boost::format("Flushing texture of pixel format %d not implemented") % static_cast<int>(_pixelFormat)));
     }
     layer.pixels->resize(bpp * _width * _height);
+    _numLayers = _layers.size();
+    _cpuPixelsReleased = false;
 
     glGetTexImage(GL_TEXTURE_2D, 0, getPixelFormatGL(_pixelFormat), getPixelTypeGL(_pixelFormat), &(*layer.pixels)[0]);
 }
