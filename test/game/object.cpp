@@ -9522,6 +9522,37 @@ TEST(Creature, should_not_loop_when_the_pause_row_does_not_loop) {
     EXPECT_FALSE(fixture.creature.currentClipLoops());
 }
 
+// Playtest 2026-12-07 (v0.2.17, tar_m02ad, tar_m02ab, tar_m02ac): on the
+// guest's screen the Taris ambient walkers slid along their paths. A copy
+// never moves by itself, so its own state is the pause it was given, and its
+// idle fidget came due while the host walked it: the fidget took the body
+// from the host's walk until the host's next clip. The host's walker holds
+// its queue until it stands; so does the copy the host shows walking.
+TEST(Creature, a_replica_the_host_walks_starts_no_queued_one_shot_over_the_walk) {
+    QueuedOneShotFixture fixture({"cwalk", "cpause1", "cpause2"});
+    ASSERT_TRUE(fixture.creature.currentClipLoops()) << "the copy's own state: standing in its pause";
+
+    CoopReplication::apply(fixture.game, fixture.creature, hostClip("cwalk", 1.0f, 0.1f), net::kFieldAnim);
+    ASSERT_TRUE(fixture.creature.isReplicaWalking());
+    ASSERT_EQ("cwalk", baseClip(*fixture.node));
+
+    // Its idle fidget comes due (Creature::updateFidget queues it so).
+    fixture.creature.addFireForgetAnimation("cpause2", 1500, 1.0f, false);
+    for (int i = 0; i < 10; ++i) {
+        fixture.creature.animateFireAndForget(0.1f);
+        fixture.node->update(0.1f);
+    }
+    EXPECT_FALSE(fixture.creature.isPlayingOneShotAnimation());
+    EXPECT_FALSE(showsClip(*fixture.node, "cpause2")) << "no fidget over the host's walk";
+    EXPECT_EQ("cwalk", baseClip(*fixture.node)) << "the copy walks on";
+
+    // The host stops it: the fidget waited, as it does for a walker there.
+    CoopReplication::apply(fixture.game, fixture.creature, hostClip("cpause1", 1.0f, 0.0f), net::kFieldAnim);
+    ASSERT_FALSE(fixture.creature.isReplicaWalking());
+    fixture.creature.animateFireAndForget(0.1f);
+    EXPECT_TRUE(fixture.creature.isPlayingOneShotAnimation());
+}
+
 TEST(Creature, should_run_a_queued_clip_the_model_lacks_for_the_shortest_time) {
     QueuedOneShotFixture fixture({"swing1"});
     fixture.creature.addFireForgetAnimation("missing", 0, 1.0f, false);
