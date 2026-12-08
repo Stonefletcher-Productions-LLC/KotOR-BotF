@@ -511,6 +511,9 @@ static constexpr float kReplanFloor = 2.0f;
 // A wall that stops a leg of a way round this near its start, squared, is
 // met at the start.
 static constexpr float kWayStartContact2 = 1e-6f;
+// Co-op fork: a leg of a way round a creature is looked at for ground a step
+// can stand on at points this far apart, less than a walking step at 30 Hz.
+static constexpr float kWayLegGroundSpacing = 0.05f;
 static constexpr int kStrRefCannotGetAround = 47859;
 static constexpr char kPathFailScript[] = "k_def_pathfail01";
 static constexpr float kPushAsideSpace = 0.1f;      // kept beyond both personal spaces by a creature pushed aside
@@ -10769,6 +10772,21 @@ Creature::Bump Creature::bumpIntoCreature(const std::shared_ptr<Creature> &block
     return avoidance == Avoidance::EndInHex ? Bump::WalkEnded : Bump::Detoured;
 }
 
+// Co-op fork: the first point between the ends of a leg, taken along it
+// kWayLegGroundSpacing apart, that no step can stand on (Area::isStepGround);
+// none when every one can. The ends themselves are not looked at.
+static std::optional<glm::vec3> findLegOffStepGround(const Area &area, const glm::vec3 &from, const glm::vec3 &to) {
+    const float length = glm::length(glm::vec2(to - from));
+    const int pieces = static_cast<int>(std::ceil(length / kWayLegGroundSpacing));
+    for (int k = 1; k < pieces; ++k) {
+        const glm::vec3 point {from + (to - from) * (static_cast<float>(k) / static_cast<float>(pieces))};
+        if (!area.isStepGround(point)) {
+            return point;
+        }
+    }
+    return std::nullopt;
+}
+
 Creature::Avoidance Creature::plotPathAroundCreature(const std::shared_ptr<Creature> &blocker, Pathfinder &pf, const glm::vec2 &stepDir, bool &side) {
     _avoidance.blocker = blocker;
     _avoidance.blockerPosition = blocker->position();
@@ -10846,6 +10864,7 @@ Creature::Avoidance Creature::plotPathAroundCreature(const std::shared_ptr<Creat
             }
         }
         for (size_t i = 1; i < way.points.size(); ++i) {
+            bool thinLine = thin;
             auto test = thin ? area.testWalkStep(*this, way.points[i - 1], way.points[i], targetCreature)
                              : area.testDirectLine(*this, way.points[i - 1], way.points[i], targetCreature);
             // A leg that starts with a wall within the walker's personal
@@ -10857,6 +10876,24 @@ Creature::Avoidance Creature::plotPathAroundCreature(const std::shared_ptr<Creat
             if (test.result == Area::DirectLine::Blocked && test.contact &&
                 glm::distance2(glm::vec2(test.stopPoint), glm::vec2(way.points[i - 1])) <= kWayStartContact2) {
                 test = area.testWalkStep(*this, way.points[i - 1], way.points[i], targetCreature);
+                thinLine = true;
+            }
+            // Co-op fork: the thin line meets only walls that rise from the
+            // ground (SceneGraph::testWalk casts just above it), never a flat
+            // face a step cannot stand on, which the swept test meets as a
+            // blocking face. A leg it passed could run straight over flat
+            // Nonwalk floor, and the walker, walking it straight, had every
+            // step there refused until it dropped its points (v0.2.17 co-op
+            // playtest, Taris upper city: "drops its points ... refused
+            // unwalkable; step ground: room m02ac_02e face 7 height 0.00
+            // walkable 0 pathfinder none"). Such a leg blocks the way.
+            if (thinLine && test.result != Area::DirectLine::Blocked) {
+                if (const auto off = findLegOffStepGround(area, way.points[i - 1], way.points[i])) {
+                    info(LogChannel::Global, "plotPathAroundCreature: %s (%u) way leg (%.2f, %.2f)-(%.2f, %.2f) crosses no step ground at (%.2f, %.2f): %s",
+                         _tag, _id, way.points[i - 1].x, way.points[i - 1].y, way.points[i].x, way.points[i].y, off->x, off->y,
+                         area.describeStepGround(*off));
+                    return way;
+                }
             }
             if (test.result == Area::DirectLine::Clear) {
                 continue;

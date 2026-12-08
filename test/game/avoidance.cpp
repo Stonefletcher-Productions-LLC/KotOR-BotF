@@ -385,6 +385,95 @@ TEST(CreatureAvoidance, a_leader_walking_close_by_a_wall_goes_round_a_companion_
     EXPECT_LT(fixture.pc->position().y, kWallY);
 }
 
+// Co-op fork (v0.2.17 co-op playtest, Taris upper city): a walker going round
+// a creature takes a way whose leg runs over flat Nonwalk floor. Neither way
+// round passes the swept test: a wall rises along the corridor's south side,
+// and a patch of flat Nonwalk floor lies across the north way's leg between
+// two corners that both stand on floor. Tested again by the thin line, which
+// meets only walls that rise from the ground, both ways passed and the north
+// one, tried first, was taken: the walker's steps onto the patch were refused
+// for half a second until it dropped its points ("drops its points ...
+// refused unwalkable; step ground: ... face 7 height 0.00 walkable 0"). The
+// north way is blocked, and the walker goes round by the south.
+TEST(CreatureAvoidance, a_way_round_a_creature_never_runs_over_flat_ground_a_step_cannot_stand_on) {
+    static constexpr uint32_t kFloorMaterial = 0;
+    static constexpr uint32_t kWallMaterial = 1;
+    static constexpr uint32_t kNonwalkMaterial = 7;
+    constexpr float kWallY = -1.9f;
+    const glm::vec3 blockerAt(-5.0f, -0.2f, 0.0f);
+    // The patch, over the north leg between the corners at x -5.81 and -4.19,
+    // y 1.2, and clear of both.
+    const glm::vec2 patchMin(-5.3f, 0.9f);
+    const glm::vec2 patchMax(-4.7f, 1.6f);
+    const auto overPatch = [patchMin, patchMax](const glm::vec3 &p) {
+        return p.x >= patchMin.x && p.x <= patchMax.x && p.y >= patchMin.y && p.y <= patchMax.y;
+    };
+
+    CorridorFixture fixture;
+    auto &surfaces = dynamic_cast<MockSurfaces &>(fixture.engine.services().game.surfaces);
+    ON_CALL(surfaces, getWalkableSurfaces()).WillByDefault(Return(std::set<uint32_t> {kFloorMaterial}));
+    ON_CALL(surfaces, getWalkcheckSurfaces())
+        .WillByDefault(Return(std::set<uint32_t> {kFloorMaterial, kWallMaterial, kNonwalkMaterial}));
+    ON_CALL(surfaces, isWalkable(_)).WillByDefault(Invoke([](int material) { return material == static_cast<int>(kFloorMaterial); }));
+    // A step stands on the face found under it: the patch is Nonwalk floor.
+    ON_CALL(fixture.sceneGraph, findRoomFace(_, _, _))
+        .WillByDefault(Invoke([overPatch](const scene::WalkmeshSceneNode &, const glm::vec3 &position, scene::RoomFaceProbe) {
+            return std::optional<scene::RoomFace>(
+                scene::RoomFace {overPatch(position) ? kNonwalkMaterial : kFloorMaterial, 0.0f, glm::vec3(0.0f, 0.0f, 1.0f)});
+        }));
+    // The room's blocking faces: an upright wall along the south side, from
+    // the ground to 3 up, and the patch lying flat on the ground.
+    auto &walkmesh = *fixture.roomWalkmesh;
+    walkmesh.vertices = {
+        glm::vec3(-kHalfLength, kWallY, 0.0f),
+        glm::vec3(kHalfLength, kWallY, 0.0f),
+        glm::vec3(kHalfLength, kWallY, 3.0f),
+        glm::vec3(-kHalfLength, kWallY, 3.0f),
+        glm::vec3(patchMin.x, patchMin.y, 0.0f),
+        glm::vec3(patchMax.x, patchMin.y, 0.0f),
+        glm::vec3(patchMax.x, patchMax.y, 0.0f),
+        glm::vec3(patchMin.x, patchMax.y, 0.0f)};
+    walkmesh.faces = {{0, 1, 2}, {0, 2, 3}, {4, 5, 6}, {4, 6, 7}};
+    walkmesh.normals = {glm::vec3(0.0f, 1.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f),
+                        glm::vec3(0.0f, 0.0f, 1.0f), glm::vec3(0.0f, 0.0f, 1.0f)};
+    walkmesh.materials = {kWallMaterial, kWallMaterial, kNonwalkMaterial, kNonwalkMaterial};
+    ON_CALL(fixture.sceneGraph, walkRooms(_, _, _, _, _, _))
+        .WillByDefault(Invoke([&fixture](const glm::vec3 &, const glm::vec3 &, std::optional<int>, bool,
+                                         std::vector<scene::RoomStretch> &stretches, scene::Collision &) {
+            stretches.push_back(scene::RoomStretch {fixture.roomNode, 0.0f, graphics::Walkmesh::HeightBand {0.0f, 0.0f}});
+            return scene::RoomWalkEnd::Dest;
+        }));
+
+    fixture.pc->setPosition(glm::vec3(-18.0f, 0.0f, 0.0f));
+    auto walker = fixture.spawn(glm::vec3(-10.0f, 0.0f, 0.0f));
+    auto blocker = fixture.spawn(blockerAt);
+    ASSERT_FALSE(fixture.area->isStepGround(glm::vec3(-5.0f, 1.2f, 0.0f))) << "the patch lies across the north way";
+    ASSERT_TRUE(fixture.area->isStepGround(glm::vec3(-5.81f, 1.2f, 0.0f)));
+    ASSERT_TRUE(fixture.area->isStepGround(glm::vec3(-4.19f, 1.2f, 0.0f)));
+    auto action = fixture.game->newAction<MoveToPointAction>(glm::vec3(10.0f, 0.0f, 0.0f), false, 0.0f);
+    walker->addAction(action);
+
+    int still = 0;
+    int longestStill = 0;
+    bool steppedOnPatch = false;
+    int tick = 0;
+    for (; tick < 30 * 30 && !action->isCompleted(); ++tick) {
+        const glm::vec3 before = walker->position();
+        walker->update(kTick);
+        still = walker->position() == before ? still + 1 : 0;
+        longestStill = std::max(longestStill, still);
+        steppedOnPatch = steppedOnPatch || overPatch(walker->position());
+    }
+
+    EXPECT_TRUE(action->isCompleted()) << "still walking after " << tick << " ticks";
+    EXPECT_GT(walker->position().x, 8.5f) << "walked past the creature";
+    EXPECT_FALSE(steppedOnPatch);
+    // Before, the walk stood refused at the patch until it dropped its points
+    // (15 frames); the frames a bump takes are all it stands now.
+    EXPECT_LT(longestStill, 10) << "stood refused at the patch";
+    EXPECT_NEAR(blocker->position().x, blockerAt.x, 1e-4f) << "the creature was not moved";
+}
+
 namespace {
 
 int activePaths(Area &area) {
