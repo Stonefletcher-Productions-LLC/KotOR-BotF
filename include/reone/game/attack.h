@@ -1048,7 +1048,9 @@ enum class AttackApproachStep {
  * every distance and the sight line below are measured to that point. The
  * target is reached when it is in the attacker's area, within the attacker's
  * maximum attack range (a tenth of a metre more in TSL), in sight, and, for an
- * attacker outside the party, not nearer than the desired distance allows. In
+ * attacker outside the party, not nearer than the desired distance allows (a
+ * co-op player's character, which stands outside the party table, counts as
+ * in the party here). In
  * TSL a door is attacked from its stand-off point, twice the desired distance
  * out from the door beyond its use point, and is reached only within the
  * desired distance of that point. Sight is a clear line from just above the
