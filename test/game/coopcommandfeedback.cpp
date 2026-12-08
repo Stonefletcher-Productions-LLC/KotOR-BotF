@@ -16,6 +16,7 @@
  */
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -57,7 +58,7 @@ struct Guest {
     std::vector<net::Command> wire;
 
     /** The sequence number the press goes by; 0 for one that was dropped. */
-    uint32_t press(net::Command command) {
+    uint32_t press(net::Command command, std::optional<net::QueueEntry> shownAs = std::nullopt) {
         auto admission = feedback.admit(command);
         if (admission.verdict == CoopCommandFeedback::Verdict::Coalesced) {
             return admission.seq;
@@ -66,7 +67,7 @@ struct Guest {
             return 0;
         }
         command.seq = nextSeq++;
-        feedback.sent(command);
+        feedback.sent(command, shownAs);
         wire.push_back(command);
         return command.seq;
     }
@@ -130,13 +131,51 @@ TEST(CoopCommandFeedback, pending_orders_follow_the_host_s_queue_and_never_pass_
     EXPECT_EQ(net::kQueueSpell, queue[3].entry.kind);
     EXPECT_EQ(12, queue[3].entry.param);
 
-    // What the queue never shows adds nothing: a door, an item, a form (a power with no target).
+    // What the queue never shows adds nothing: a door, a form (a power with no
+    // target), and an item use whose sender does not say which spell it casts.
     Guest other;
     other.press(command(net::CommandType::OpenDoor, 5));
     other.press(command(net::CommandType::UseItem, 0, 44, "g_i_medeqpmnt01"));
     other.press(command(net::CommandType::UsePower, 0, 258));
     EXPECT_TRUE(other.feedback.queue({}).empty());
     EXPECT_EQ(3u, other.wire.size());
+}
+
+// v0.2.17 playtest, Alex as the guest: "guest threw a grenade, didnt see it
+// queed or thrown, it blew up". An attack showed in the queue from the press;
+// an item use showed nothing, for the command names the item (host item id
+// and tag) and not the spell the host's queue lists it by: the cast of
+// ITEM_ABILITY_GRENADE_FRAGMENTATION, spells.2da row 87 ("3:87" in the
+// guest's recording while the grenade waited for its round).
+TEST(CoopCommandFeedback, a_grenade_thrown_shows_in_the_queue_from_the_press_as_the_host_lists_it) {
+    constexpr uint16_t kFragGrenade = 87;
+    const net::QueueEntry throwing = coopItemUseQueueEntry(kFragGrenade);
+    EXPECT_EQ(net::kQueueSpell, throwing.kind) << "the host lists an item use as the cast of its spell (combatqueue::entryFor)";
+    EXPECT_EQ(kFragGrenade, throwing.param);
+
+    Guest guest;
+    const uint32_t seq = guest.press(command(net::CommandType::UseItem, kFoe, 4412, "g_w_fraggren01"), throwing);
+    ASSERT_NE(0u, seq);
+    auto queue = guest.feedback.queue({});
+    ASSERT_EQ(1u, queue.size()) << "the throw shows at once, as an attack does";
+    EXPECT_TRUE(queue[0].pending);
+    EXPECT_EQ(throwing, queue[0].entry);
+
+    // The host takes it at tick 61714 and lists it from there: one icon, the host's.
+    guest.answer(seq, true, 61714);
+    guest.feedback.update(kFrame, 61714);
+    const std::vector<net::QueueEntry> host {net::QueueEntry {net::kQueueSpell, kFragGrenade}};
+    queue = guest.feedback.queue(host);
+    ASSERT_EQ(1u, queue.size());
+    EXPECT_FALSE(queue[0].pending);
+    EXPECT_EQ(throwing, queue[0].entry);
+
+    // A grenade the host refuses goes from the queue at once.
+    const uint32_t refused = guest.press(command(net::CommandType::UseItem, kFoe, 4413, "g_w_stungren01"), coopItemUseQueueEntry(88));
+    ASSERT_EQ(1u, guest.feedback.pendingEntries());
+    auto outcome = guest.feedback.result(net::CommandResult {refused, false, net::CommandReject::ItemUnavailable, 61720});
+    EXPECT_TRUE(outcome.pendingRemoved);
+    EXPECT_EQ(0u, guest.feedback.pendingEntries());
 }
 
 TEST(CoopCommandFeedback, a_refusal_takes_the_pending_order_off_at_once) {

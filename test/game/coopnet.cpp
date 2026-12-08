@@ -3663,6 +3663,43 @@ TEST_F(CoopSessionTest, events_go_reliably_beside_the_snapshot_of_their_tick) {
     EXPECT_EQ(2, batches[0].events[0].flags);
 }
 
+// v0.2.17 playtest, Alex as the guest: "guest threw a grenade, didnt see it
+// queed or thrown, it blew up". Only a weapon's discharge went out
+// (onProjectileFired); a spell's projectile, the grenade's arc, flew on the
+// host's screen alone, and the guest saw its impact land out of nowhere.
+TEST_F(CoopSessionTest, a_spell_projectile_the_host_releases_goes_to_guests) {
+    _client.send(hello());
+    exchange();
+    tick();
+    _session->onSpellProjectileReleased(*_player, _sith.get(), glm::vec3(4.0f, 5.5f, 0.25f), 87,
+                                        static_cast<int>(ProjectilePathType::Grenade), 1.25f);
+    // A grenade thrown at a point has no target object.
+    _session->onSpellProjectileReleased(*_player, nullptr, glm::vec3(-3.0f, 2.0f, 0.0f), 88,
+                                        static_cast<int>(ProjectilePathType::Grenade), 0.75f);
+    _client.inbox.clear();
+    tick();
+    auto batches = _client.take<net::EventBatch>(net::MessageType::Events);
+    ASSERT_EQ(1u, batches.size());
+    ASSERT_EQ(2u, batches[0].events.size());
+    const auto &shot = batches[0].events[0];
+    EXPECT_EQ(net::EventKind::SpellProjectile, shot.kind);
+    EXPECT_EQ(87u, shot.row) << "ITEM_ABILITY_GRENADE_FRAGMENTATION";
+    EXPECT_EQ(_player->id(), shot.a);
+    EXPECT_EQ(_sith->id(), shot.b);
+    EXPECT_FLOAT_EQ(4.0f, shot.location.x);
+    EXPECT_FLOAT_EQ(5.5f, shot.location.y);
+    EXPECT_FLOAT_EQ(0.25f, shot.location.z);
+    EXPECT_EQ(static_cast<int>(ProjectilePathType::Grenade), shot.mode);
+    EXPECT_FLOAT_EQ(1.25f, shot.duration);
+    EXPECT_EQ(0u, batches[0].events[1].b) << "at a point";
+    EXPECT_EQ(88u, batches[0].events[1].row);
+
+    // One-shot: nothing is kept, so nothing follows.
+    _client.inbox.clear();
+    tick();
+    EXPECT_TRUE(_client.take<net::EventBatch>(net::MessageType::Events).empty());
+}
+
 TEST_F(CoopSessionTest, a_scripts_visual_at_a_point_goes_to_guests) {
     // Alex's playtest of ab9008a, Endar Spire: k_pend_explosion's
     // PlayExplosion (k_inc_end) plays ApplyEffectAtLocation(INSTANT,
@@ -3788,6 +3825,18 @@ public:
 
     static void applyEvent(CoopSession &session, const net::NetEvent &event) {
         session.clientApplyEvent(event);
+    }
+
+    static void updateProjectiles(CoopSession &session, float dt) {
+        session.clientUpdateProjectiles(dt);
+    }
+
+    static void handleDisconnect(CoopSession &session, const std::string &reason) {
+        session.clientHandleDisconnect(reason);
+    }
+
+    static size_t activeClientProjectiles(const CoopSession &session) {
+        return session._projectiles.size();
     }
 
     /** The guest's copy localId stands for the host's hostId, as a bound snapshot leaves it. */
@@ -4855,6 +4904,140 @@ TEST_F(CoopClientSessionTest, a_guest_presents_the_hosts_visual_with_upstreams_e
     end.handle = 7;
     TestCoopSession::applyEvent(*_session, end);
     EXPECT_TRUE(_session->clientVisualRows(_sith->id()).empty());
+}
+
+TEST_F(CoopClientSessionTest, a_guest_flies_the_hosts_grenade_from_its_copy_of_the_thrower) {
+    // The guest side of SpellProjectile: the host's spell projectile flies
+    // from this guest's copy of its caster to its copy of the target, by the
+    // same Projectiles code, released at once for the host's flight time.
+    auto grenade = std::make_shared<Spell>();
+    grenade->type = static_cast<SpellType>(87);
+    ON_CALL(_engine.gameModule().spells(), get(_)).WillByDefault(Return(std::shared_ptr<Spell>()));
+    ON_CALL(_engine.gameModule().spells(), get(static_cast<SpellType>(87))).WillByDefault(Return(grenade));
+    EXPECT_CALL(_engine.gameModule().spells(), get(_)).Times(AnyNumber());
+    auto &projectiles = _engine.gameModule().projectiles();
+    const Object *caster = nullptr;
+    const Object *target = nullptr;
+    glm::vec3 aimed {0.0f};
+    ProjectilePathType path {ProjectilePathType::Default};
+    EXPECT_CALL(projectiles, beginSpell(_, _, _, _, _, _, _))
+        .WillOnce(Invoke([&](Object &from, std::optional<std::reference_wrapper<const Object>> at, const glm::vec3 &position,
+                             const Spell &spell, ProjectilePathType flight, Game &, ServicesView &) {
+            caster = &from;
+            target = at ? &at->get() : nullptr;
+            aimed = position;
+            path = flight;
+            EXPECT_EQ(static_cast<SpellType>(87), spell.type);
+            return uint64_t {7};
+        }));
+    EXPECT_CALL(projectiles, releaseSpell(uint64_t {7}, FloatEq(1.25f), _, _)).Times(1);
+
+    net::NetEvent shot;
+    shot.kind = net::EventKind::SpellProjectile;
+    shot.row = 87;
+    shot.a = kHostPlayer;
+    shot.b = kHostSith;
+    shot.location = {4.0f, 5.5f, 0.25f};
+    shot.mode = static_cast<uint8_t>(ProjectilePathType::Grenade);
+    shot.duration = 1.25f;
+    TestCoopSession::applyEvent(*_session, shot);
+    EXPECT_EQ(_player.get(), caster) << "from the guest's copy of the thrower";
+    EXPECT_EQ(_sith.get(), target);
+    EXPECT_FLOAT_EQ(4.0f, aimed.x);
+    EXPECT_FLOAT_EQ(5.5f, aimed.y);
+    EXPECT_FLOAT_EQ(0.25f, aimed.z);
+    EXPECT_EQ(ProjectilePathType::Grenade, path);
+    Mock::VerifyAndClearExpectations(&projectiles);
+
+    // A caster or a spell the guest does not have flies nothing.
+    EXPECT_CALL(projectiles, beginSpell(_, _, _, _, _, _, _)).Times(0);
+    shot.a = 4242;
+    TestCoopSession::applyEvent(*_session, shot);
+    shot.a = kHostPlayer;
+    shot.row = 9999;
+    TestCoopSession::applyEvent(*_session, shot);
+    EXPECT_CALL(projectiles, clear()).Times(1);
+    _session.reset();
+}
+
+TEST_F(CoopClientSessionTest, a_guest_steps_spell_projectiles_through_long_flights_caps_them_and_clears_on_disconnect) {
+    auto grenade = std::make_shared<Spell>();
+    grenade->type = static_cast<SpellType>(87);
+    ON_CALL(_engine.gameModule().spells(), get(_)).WillByDefault(Return(std::shared_ptr<Spell>()));
+    ON_CALL(_engine.gameModule().spells(), get(static_cast<SpellType>(87))).WillByDefault(Return(grenade));
+    EXPECT_CALL(_engine.gameModule().spells(), get(_)).Times(AnyNumber());
+    auto &projectiles = _engine.gameModule().projectiles();
+
+    // No projectiles active yet: stepping does not touch IProjectiles::update.
+    EXPECT_CALL(projectiles, update(_, _, _)).Times(0);
+    TestCoopSession::updateProjectiles(*_session, 0.5f);
+    Mock::VerifyAndClearExpectations(&projectiles);
+
+    // A SpellProjectile with no weapon bolt active and duration > 5s keeps
+    // IProjectiles::update running past 5s until its flight duration elapses.
+    EXPECT_CALL(projectiles, beginSpell(_, _, _, _, _, _, _)).WillOnce(Return(uint64_t {11}));
+    EXPECT_CALL(projectiles, releaseSpell(uint64_t {11}, FloatEq(12.0f), _, _)).Times(1);
+    net::NetEvent shot;
+    shot.kind = net::EventKind::SpellProjectile;
+    shot.row = 87;
+    shot.a = kHostPlayer;
+    shot.b = kHostSith;
+    shot.location = {4.0f, 5.5f, 0.25f};
+    shot.mode = static_cast<uint8_t>(ProjectilePathType::Grenade);
+    shot.duration = 12.0f;
+    TestCoopSession::applyEvent(*_session, shot);
+    ASSERT_EQ(1u, TestCoopSession::activeClientProjectiles(*_session));
+    Mock::VerifyAndClearExpectations(&projectiles);
+
+    EXPECT_CALL(projectiles, update(FloatEq(3.0f), _, _)).Times(2);
+    TestCoopSession::updateProjectiles(*_session, 3.0f);
+    TestCoopSession::updateProjectiles(*_session, 3.0f); // total age 6s > 5s
+    EXPECT_EQ(1u, TestCoopSession::activeClientProjectiles(*_session)) << "still flying past the 5s bolt limit";
+    Mock::VerifyAndClearExpectations(&projectiles);
+
+    EXPECT_CALL(projectiles, update(FloatEq(6.0f), _, _)).Times(1);
+    TestCoopSession::updateProjectiles(*_session, 6.0f); // total age 12s
+    EXPECT_EQ(1u, TestCoopSession::activeClientProjectiles(*_session));
+    EXPECT_CALL(projectiles, update(FloatEq(2.0f), _, _)).Times(1);
+    TestCoopSession::updateProjectiles(*_session, 2.0f); // total age 14s > 13s maxAge: expires after stepping
+    EXPECT_EQ(0u, TestCoopSession::activeClientProjectiles(*_session));
+    Mock::VerifyAndClearExpectations(&projectiles);
+
+    EXPECT_CALL(projectiles, update(_, _, _)).Times(0);
+    TestCoopSession::updateProjectiles(*_session, 0.5f);
+    Mock::VerifyAndClearExpectations(&projectiles);
+
+    // Enforce the 64-projectile cap across SpellProjectile events.
+    shot.duration = 1.5f;
+    uint64_t nextId = 100;
+    EXPECT_CALL(projectiles, beginSpell(_, _, _, _, _, _, _))
+        .Times(64)
+        .WillRepeatedly(Invoke([&](Object &, std::optional<std::reference_wrapper<const Object>>, const glm::vec3 &,
+                                   const Spell &, ProjectilePathType, Game &, ServicesView &) {
+            return nextId++;
+        }));
+    EXPECT_CALL(projectiles, releaseSpell(_, FloatEq(1.5f), _, _)).Times(64);
+    for (int i = 0; i < 65; ++i) {
+        TestCoopSession::applyEvent(*_session, shot);
+    }
+    EXPECT_EQ(64u, TestCoopSession::activeClientProjectiles(*_session));
+    Mock::VerifyAndClearExpectations(&projectiles);
+
+    // Disconnect clears active projectiles immediately so nothing leaks or freezes.
+    EXPECT_CALL(projectiles, clear()).Times(1);
+    TestCoopSession::handleDisconnect(*_session, "lost host");
+    EXPECT_EQ(0u, TestCoopSession::activeClientProjectiles(*_session));
+    EXPECT_CALL(projectiles, update(_, _, _)).Times(0);
+    TestCoopSession::updateProjectiles(*_session, 0.5f);
+    Mock::VerifyAndClearExpectations(&projectiles);
+
+    // Session teardown also clears any active SpellProjectile.
+    EXPECT_CALL(projectiles, beginSpell(_, _, _, _, _, _, _)).WillOnce(Return(uint64_t {200}));
+    EXPECT_CALL(projectiles, releaseSpell(uint64_t {200}, FloatEq(1.5f), _, _)).Times(1);
+    TestCoopSession::applyEvent(*_session, shot);
+    ASSERT_EQ(1u, TestCoopSession::activeClientProjectiles(*_session));
+    EXPECT_CALL(projectiles, clear()).Times(1);
+    _session.reset();
 }
 
 TEST_F(CoopClientSessionTest, a_guest_plays_the_hosts_visual_at_a_point_where_the_host_played_it) {

@@ -538,7 +538,14 @@ bool CoopSession::clientUseItem(const std::shared_ptr<Item> &localItem, uint32_t
     command.param = static_cast<int32_t>(hostItem);
     command.item = localItem->tag().substr(0, 32);
     command.target = targetHostId;
-    submitCommand(command);
+    // The use shows in the action queue from the press, as an attack does:
+    // the host lists it as the cast of the item's spell (v0.2.17 playtest:
+    // a guest's grenade "didnt see it queed").
+    std::optional<QueueEntry> shownAs;
+    if (auto spell = localItem->activateSpell()) {
+        shownAs = coopItemUseQueueEntry(static_cast<uint16_t>(*spell));
+    }
+    submitCommand(command, shownAs);
     return true;
 }
 

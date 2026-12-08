@@ -28,6 +28,7 @@
 #include "reone/audio/mixer.h"
 #include "reone/game/castspell.h"
 #include "reone/game/combattables.h"
+#include "reone/game/coopsession.h"
 #include "reone/game/d20/spells.h"
 #include "reone/game/di/services.h"
 #include "reone/game/effect/creaturestate.h"
@@ -584,6 +585,14 @@ void Projectiles::releaseSpell(uint64_t id, float duration, Game &game, Services
         const auto releaseTarget = s.legs.front().target;
         const auto origin = spellSourcePosition(s.caster, s.sourceHook, s.position);
         const auto destination = attachmentPosition(releaseTarget, "impact", s.legs.front().destination);
+        if (auto *coop = game.coop()) {
+            // Co-op: guests fly the same projectile from their copy of the caster.
+            if (auto casterObject = s.caster.boundObject()) {
+                auto targetObject = releaseTarget.boundObject();
+                coop->onSpellProjectileReleased(*casterObject, targetObject.get(), s.legs.front().destination, s.spellId,
+                                                s.path, duration);
+            }
+        }
         // Only a spell of item-targeting kind 3 follows its target; any other
         // flies to where the target was at the release.
         const auto spell = services.game.spells.get(static_cast<SpellType>(s.spellId));

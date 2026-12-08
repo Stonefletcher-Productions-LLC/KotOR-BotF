@@ -987,7 +987,7 @@ TEST(NetCoverage, notice_offer_event_and_ready_values_decode_only_in_their_range
         event.handle = 1;
         batch.events.push_back(event);
         EventBatch batchOut;
-        EXPECT_EQ(value >= 1 && value <= 5, decode(encode(batch), batchOut)) << "event kind " << value; // VfxBegin..VfxAt (27)
+        EXPECT_EQ(value >= 1 && value <= 6, decode(encode(batch), batchOut)) << "event kind " << value; // VfxBegin..SpellProjectile (30)
 
         ReadyCheck check;
         check.id = 1;

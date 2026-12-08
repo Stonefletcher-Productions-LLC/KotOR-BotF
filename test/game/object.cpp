@@ -2072,6 +2072,63 @@ std::string baseClip(const scene::ModelSceneNode &node) {
 
 } // namespace
 
+// v0.2.17 playtest, Alex as the guest: "guest threw a grenade, didnt see it
+// queed or thrown, it blew up". The host plays a grenade throw (throwgren,
+// animations.2da 10129; throwgren1 10130 near by) as a fire-and-forget layer
+// over the body's pause (playsAsOverlay, Creature::playTopFireForgetAnimation),
+// and capture() sent the body's clip alone: the guest saw its character
+// stand in its pause while the grenade went off.
+TEST(Creature, a_grenade_throw_the_host_plays_as_a_layer_reaches_the_replica) {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
+    DialogAnimScene scene(engine);
+    auto hostModel = makeModel("p_guest_host", {makeAnimation("pause1"), makeAnimation("throwgren"), makeAnimation("talk")});
+    auto guestModel = makeModel("p_guest_guest", {makeAnimation("pause1"), makeAnimation("throwgren"), makeAnimation("talk")});
+    auto host = scene.newCreature(game, engine, 1, "coop_guest_4", hostModel);
+    auto replica = scene.newCreature(game, engine, 2, "coop_guest_4", guestModel);
+    auto hostNode = modelNodeOf(host);
+    auto replicaNode = modelNodeOf(replica);
+
+    hostNode->playAnimation("pause1", nullptr,
+                            scene::AnimationProperties::fromFlags(scene::AnimationFlags::loopBlend | scene::AnimationFlags::propagate));
+    hostNode->update(0.05f);
+    const net::EntityState standing = CoopReplication::capture(*host, "k");
+    ASSERT_EQ("pause1", standing.anim);
+    CoopReplication::apply(game, *replica, standing, net::kFieldAnim);
+    ASSERT_EQ("pause1", baseClip(*replicaNode));
+
+    // The throw, with the flags Creature::playTopFireForgetAnimation gives a layered one-shot.
+    const int throwFlags = scene::AnimationFlags::overlay | scene::AnimationFlags::layer | scene::AnimationFlags::fireForget |
+                           scene::AnimationFlags::propagate;
+    hostNode->playAnimation("throwgren", nullptr, scene::AnimationProperties::fromFlags(throwFlags));
+    hostNode->update(0.2f);
+    ASSERT_EQ("pause1", baseClip(*hostNode)) << "the body's pause goes on under the throw";
+    const net::EntityState throwing = CoopReplication::capture(*host, "k");
+    EXPECT_EQ("throwgren", throwing.anim) << "the guest is sent the throw, not the pause under it";
+    EXPECT_TRUE(throwing.animFlags & scene::AnimationFlags::layer);
+    EXPECT_GT(throwing.animTime, 0.0f);
+    ASSERT_TRUE(net::diffEntity(standing, throwing) & net::kFieldAnim) << "the host sends the throw";
+
+    CoopReplication::apply(game, *replica, throwing, net::kFieldAnim);
+    EXPECT_TRUE(showsClip(*replicaNode, "throwgren")) << "the guest sees its character throw";
+    EXPECT_EQ("pause1", baseClip(*replicaNode)) << "over its pause, as on the host";
+    // Sent again (a resync, a catch-up), it is not started over.
+    CoopReplication::apply(game, *replica, throwing, net::kFieldAnim);
+    const auto names = channelNames(*replicaNode);
+    EXPECT_EQ(1, std::count(names.begin(), names.end(), "throwgren"));
+
+    // Once it is over, the host's pause again.
+    hostNode->update(1.0f);
+    EXPECT_EQ("pause1", CoopReplication::capture(*host, "k").anim);
+
+    // Any other layer stays the host's own: the body's clip goes (the talking head).
+    hostNode->playAnimation("talk", nullptr,
+                            scene::AnimationProperties::fromFlags(scene::AnimationFlags::layer | scene::AnimationFlags::propagate));
+    hostNode->update(0.05f);
+    EXPECT_EQ("pause1", CoopReplication::capture(*host, "k").anim);
+}
+
 // Playtest 2026-12-06 (v0.2.14): on the guest's screen NPCs slid around in
 // conversations, standing still or in their talk pose. The guest's own
 // conversation screen poses the participants: a listen or talk loop as a

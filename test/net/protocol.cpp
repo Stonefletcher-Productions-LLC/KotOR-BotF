@@ -483,9 +483,59 @@ TEST(NetProtocol, a_visual_at_a_point_carries_its_row_and_point) {
     EXPECT_FALSE(decode(encode(batch), out));
 
     auto unknown = encode(batch);
-    unknown[11] = static_cast<uint8_t>(EventKind::VfxAt) + 1; // generation, tick, count, then the first kind
-    EXPECT_FALSE(decode(unknown, out)) << "kinds after VfxAt are unknown";
+    unknown[11] = static_cast<uint8_t>(EventKind::SpellProjectile) + 1; // generation, tick, count, then the first kind
+    EXPECT_FALSE(decode(unknown, out)) << "kinds after SpellProjectile are unknown";
     EXPECT_GE(kProtocolVersion, 27) << "a 26 peer would refuse the event kind";
+}
+
+TEST(NetProtocol, a_spell_projectile_carries_its_spell_ends_path_and_flight) {
+    // v0.2.17 playtest: a guest's grenade blew up with nothing thrown. The
+    // host's spell projectiles (a grenade's arc) reach guests as SpellProjectile.
+    EventBatch batch;
+    batch.generation = 3;
+    batch.tick = 77;
+    NetEvent shot;
+    shot.kind = EventKind::SpellProjectile;
+    shot.row = 87; // ITEM_ABILITY_GRENADE_FRAGMENTATION
+    shot.a = 3491;
+    shot.b = 3500;
+    shot.location = {88.5f, 100.25f, 0.5f};
+    shot.mode = 11; // ProjectilePathType::Grenade
+    shot.duration = 1.25f;
+    batch.events.push_back(shot);
+    NetEvent end;
+    end.kind = EventKind::VfxEnd;
+    end.handle = 4;
+    batch.events.push_back(end);
+    auto bytes = encode(batch);
+    EventBatch out;
+    ASSERT_TRUE(decode(bytes, out));
+    ASSERT_EQ(2u, out.events.size());
+    EXPECT_EQ(EventKind::SpellProjectile, out.events[0].kind);
+    EXPECT_EQ(87u, out.events[0].row);
+    EXPECT_EQ(3491u, out.events[0].a);
+    EXPECT_EQ(3500u, out.events[0].b);
+    EXPECT_EQ(88.5f, out.events[0].location.x);
+    EXPECT_EQ(100.25f, out.events[0].location.y);
+    EXPECT_EQ(0.5f, out.events[0].location.z);
+    EXPECT_EQ(11, out.events[0].mode);
+    EXPECT_EQ(1.25f, out.events[0].duration);
+    EXPECT_EQ(EventKind::VfxEnd, out.events[1].kind) << "the next event reads from the right place";
+    EXPECT_EQ(4u, out.events[1].handle);
+    expectEveryTruncationRejected<EventBatch>(bytes);
+
+    auto bad = batch;
+    bad.events[0].mode = kMaxProjectilePath + 1;
+    EXPECT_FALSE(decode(encode(bad), out)) << "no such path";
+    bad = batch;
+    bad.events[0].duration = -1.0f;
+    EXPECT_FALSE(decode(encode(bad), out)) << "no such flight";
+    bad.events[0].duration = std::numeric_limits<float>::quiet_NaN();
+    EXPECT_FALSE(decode(encode(bad), out));
+    bad = batch;
+    bad.events[0].location.x = std::numeric_limits<float>::infinity();
+    EXPECT_FALSE(decode(encode(bad), out)) << "no such point";
+    EXPECT_GE(kProtocolVersion, 30) << "a 29 peer would refuse the event kind";
 }
 
 TEST(NetProtocol, snapshot_acks_are_small_and_checked) {

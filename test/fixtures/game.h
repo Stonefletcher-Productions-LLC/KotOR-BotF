@@ -630,6 +630,7 @@ public:
 
     MockClasses &classes() { return *_classes; }
     MockSpells &spells() { return *_spells; }
+    MockProjectiles &projectiles() { return *_projectiles; }
     MockFeats &feats() { return *_feats; }
     MockPortraits &portraits() { return *_portraits; }
     MockReputes &reputes() { return *_reputes; }

@@ -65,8 +65,20 @@ CoopRepeat coopCommandRepeat(const net::Command &command);
 /** Is this an order for the player's creature (counted against kCoopClientOrdersPerSecond), not a session request? */
 bool coopCommandIsOrder(net::CommandType type);
 
-/** What the command shows as in the action queue while the host has not listed it; none for one the queue never shows. */
+/**
+ * What the command shows as in the action queue while the host has not listed
+ * it; none for one the queue never shows. An item use names its item, not the
+ * spell the host's queue lists it by (combatqueue::entryFor): its sender gives
+ * that entry (coopItemUseQueueEntry, CoopCommandFeedback::sent).
+ */
 std::optional<net::QueueEntry> coopPendingQueueEntry(const net::Command &command);
+
+/**
+ * An item use (a grenade, a medpac) as the host's queue lists it: the cast of
+ * the item's spell (CastSpellAtObject, kQueueSpell), which the HUD draws with
+ * the item's icon.
+ */
+net::QueueEntry coopItemUseQueueEntry(uint16_t spell);
 
 /** What to tell the player about a refusal; empty for none. */
 std::string coopRejectionNotice(net::CommandReject reason);
@@ -96,8 +108,12 @@ public:
 
     /** May this command (not numbered yet) go out now? */
     Admission admit(const net::Command &command);
-    /** The command went out under command.seq. */
-    void sent(const net::Command &command);
+    /**
+     * The command went out under command.seq. \p shownAs is what it shows as
+     * in the action queue until the host lists it, where the command alone
+     * does not say (an item use); otherwise coopPendingQueueEntry.
+     */
+    void sent(const net::Command &command, std::optional<net::QueueEntry> shownAs = std::nullopt);
     /** The command was not sent after all (the transport refused it). */
     void unsent(uint32_t seq);
     /** The host's answer arrived. */
