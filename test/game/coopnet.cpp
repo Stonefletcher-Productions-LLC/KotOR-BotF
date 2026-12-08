@@ -7932,6 +7932,53 @@ TEST_F(CoopNetTest, paired_client_preserves_each_authoritative_stack_and_its_hos
     _game->setCoopSession(nullptr);
 }
 
+// The guest's inventory screen listed short vibroblades the host's party did
+// not have, while the host's list stayed the same (v0.2.17 playtest
+// 2026-12-07). The client took out only what an earlier list had put in, so
+// an item that reached its copy of the party's bag any other way stayed.
+TEST_F(CoopNetTest, paired_client_keeps_only_the_hosts_list_in_the_shared_inventory) {
+    auto [host, client] = net::createLoopbackPair();
+    CoopConfig config;
+    config.role = CoopRole::Client;
+    config.mode = "paired";
+    const auto session = std::make_shared<CoopSession>(*_game, config, std::move(client));
+    _game->setCoopSession(session);
+
+    auto baseItems = std::shared_ptr<TwoDA>(TwoDA::Builder().columns({"stacking"}).row({"50"}).build());
+    ON_CALL(_engine.resourceModule().twoDas(), get("baseitems")).WillByDefault(Return(baseItems));
+    for (const char *resref : {"test_medpac", "test_vibroblade"}) {
+        auto blueprint = Gff::Builder()
+                             .field(Gff::Field::newResRef("TemplateResRef", resref))
+                             .field(Gff::Field::newInt("BaseItem", 0))
+                             .build();
+        ON_CALL(_engine.resourceModule().gffs(), get(resref, ResType::Uti)).WillByDefault(Return(blueprint));
+    }
+
+    net::SharedInventory inventory;
+    inventory.owner = 7000;
+    inventory.items = {{7001, "test_medpac", 2, 0}};
+    TestCoopSession::receiveInventory(*session, inventory);
+    ASSERT_EQ(1u, _player->items().size());
+    const auto medpac = _player->items().front();
+    ASSERT_EQ(7001u, session->clientHostItemId(medpac->id()));
+
+    // Two the host never listed, in the client's copy of the party's bag.
+    for (int i = 0; i < 2; ++i) {
+        auto blade = _game->newItemFromBlueprint("test_vibroblade");
+        ASSERT_TRUE(blade);
+        _player->addItem(blade, ItemStacking::Own);
+    }
+    ASSERT_LT(1u, _player->items().size());
+
+    // The host's next list: the medpac's stack changed, and nothing else is the party's.
+    inventory.items.front().stack = 3;
+    TestCoopSession::receiveInventory(*session, inventory);
+    EXPECT_THAT(_player->items(), ElementsAre(medpac));
+    EXPECT_EQ(3, medpac->stackSize());
+    EXPECT_EQ(7001u, session->clientHostItemId(medpac->id()));
+    _game->setCoopSession(nullptr);
+}
+
 TEST_F(CoopNetTest, paired_equipment_menu_lists_human_gear_for_a_companion_replica_without_a_race) {
     traskJoins();
     ASSERT_EQ(RacialType::Unknown, _trask->racialType());

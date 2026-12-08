@@ -415,6 +415,25 @@ void CoopSession::clientHandleInventory(const SharedInventory &inventory) {
             ++it;
         }
     }
+    if (pairedMode()) {
+        // Paired Mode: the party's one inventory is the host's list and
+        // nothing else. The loop above takes out only what an earlier list
+        // put here, so an item that reached this copy some other way stayed
+        // for good: the guest's inventory screen listed short vibroblades the
+        // host's party did not have, while the host's list stayed at its 18
+        // items (v0.2.17 playtest 2026-12-07, after two module changes).
+        std::vector<std::shared_ptr<Item>> unlisted;
+        for (const auto &item : player->items()) {
+            if (item && !_invLocal.count(item->id())) {
+                unlisted.push_back(item);
+            }
+        }
+        for (const auto &item : unlisted) {
+            if (player->removeItemStack(item)) {
+                _game.destroyRuntimeObjectGraph(item);
+            }
+        }
+    }
     for (const auto &entry : inventory.items) {
         auto found = _invHost.find(entry.id);
         std::shared_ptr<Item> local = found != _invHost.end() ? _game.getObjectById<Item>(found->second) : nullptr;
