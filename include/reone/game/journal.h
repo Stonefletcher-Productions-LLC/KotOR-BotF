@@ -17,6 +17,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <map>
 #include <string>
 #include <vector>
@@ -84,6 +85,8 @@ public:
 
     /** Clear quest state and force a reload of the global journal. */
     void reset();
+    /** How many times the journal was reset (a load or a new game), as MessageLog::clears(). */
+    uint64_t resets() const { return _resets; }
 
     /**
      * Add a quest, or advance an existing one to a higher state. A lower or
@@ -183,6 +186,7 @@ private:
     std::vector<Plot> _plots;
     std::function<void(const EntryChange &)> _onQuestChanged;
     std::function<std::pair<uint32_t, uint32_t>()> _clock;
+    uint64_t _resets {0};
 
     void ensureLoaded();
     void notifyQuestChanged(const resource::JRL::Category *category, const resource::JRL::Entry *entry);

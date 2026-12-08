@@ -95,6 +95,7 @@ void Journal::reset() {
     _quests.clear();
     _jrl.categories.clear();
     _loaded = false;
+    ++_resets;
 }
 
 void Journal::ensureLoaded() {

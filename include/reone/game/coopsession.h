@@ -1397,11 +1397,21 @@ private:
     std::vector<uint8_t> _journalBytes;
     uint64_t _journalCheckTick {0};
     std::optional<net::JournalState> _hostJournal;
+    // A guest applies the host's journal only when one arrives or its own
+    // journal was reset (a load), not every check: replaceQuests scans the
+    // quest list.
+    uint64_t _hostJournalRevision {0};
+    uint64_t _hostJournalRevisionApplied {0};
+    uint64_t _journalResetsSeen {0};
     uint64_t _journalsApplied {0};
     uint64_t _messageLinesApplied {0};
-    // Client: the host's lines as received (the newest kMaxMessageLines), put
-    // back when this client's own lists are emptied (a reset of its game).
-    std::deque<net::MessageLine> _hostMessageLines;
+    // Client: the host's lines as received, one list per MessageLog list and
+    // kept to its size, put back when this client's own lists are emptied (a
+    // reset of its game). A flood of combat lines must not push the dialog
+    // history out.
+    std::deque<net::MessageLine> _hostMessageLinesDialog;
+    std::deque<net::MessageLine> _hostMessageLinesMessages;
+    std::deque<net::MessageLine> _hostMessageLinesCombat;
     uint64_t _messageClearsSeen {0};
     uint64_t _reputationTablesApplied {0};
     struct SnapshotHp {

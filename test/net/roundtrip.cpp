@@ -1061,10 +1061,21 @@ TEST(NetRoundTrip, journal_state_and_message_lines) {
     EXPECT_FALSE(isClientMessage(MessageType::MessageLines));
     EXPECT_STREQ("message_lines", messageTypeName(MessageType::MessageLines));
 
-    // Other control bytes are refused.
-    hit.text = std::string("bell") + static_cast<char>(7);
+    // Other control bytes are stripped as the message is encoded: a decoder
+    // refuses a line that holds one, so an encoder that sent them as they were
+    // cost the guest the whole batch. encode never writes one now.
+    hit.text = std::string("bell") + static_cast<char>(7) + "\nkept\tand kept";
     lines.lines = {hit};
-    EXPECT_FALSE(decode(encode(lines), linesBack));
+    ASSERT_TRUE(decode(encode(lines), linesBack)) << "a control byte does not cost the batch";
+    ASSERT_EQ(1u, linesBack.lines.size());
+    EXPECT_EQ("bell\nkept\tand kept", linesBack.lines[0].text) << "only the control byte goes";
+
+    // The decoder itself still refuses a message that holds one (not from here).
+    lines.lines[0].text = "bell\nkeep";
+    auto tampered = encode(lines);
+    ASSERT_FALSE(tampered.empty());
+    tampered.back() = 7;
+    EXPECT_FALSE(decode(tampered, linesBack));
 }
 
 TEST(NetCoverage, a_message_type_byte_is_a_message_exactly_when_the_protocol_names_it) {
