@@ -4301,6 +4301,11 @@ void CoopSession::clientApplyDueEvents() {
     }
 }
 
+int CoopSession::clientPortraitRow(const std::string &tag, int appearance) const {
+    const bool ownGuest = _welcome.clientId && tag == "coop_guest_" + std::to_string(_welcome.clientId);
+    return coopPortraitRow(_game.services().game.portraits.portraits(), ownGuest ? _guest.portrait : -1, appearance);
+}
+
 std::shared_ptr<Object> CoopSession::clientBind(Replica &replica) {
     const auto &s = replica.state;
     auto module = _game.module();
@@ -4416,10 +4421,7 @@ std::shared_ptr<Object> CoopSession::clientBind(Replica &replica) {
             // own character shows the one its record (made at creation)
             // names, any other the one its appearance shows. Without one the
             // HUD's portrait frame stayed empty (playtest 2026-12-06).
-            const bool ownGuest = _welcome.clientId && s.tag == "coop_guest_" + std::to_string(_welcome.clientId);
-            if (int portrait = coopPortraitRow(_game.services().game.portraits.portraits(), ownGuest ? _guest.portrait : -1,
-                                               s.appearance);
-                portrait >= 0) {
+            if (int portrait = clientPortraitRow(s.tag, s.appearance); portrait >= 0) {
                 creature->setPortraitId(portrait);
             }
             creature->setPuppet(true);
