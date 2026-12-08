@@ -415,6 +415,54 @@ TEST_F(C02EventsTest, player_death_leftover_combat_does_not_keep_the_fallen_down
     EXPECT_EQ(1, player->currentHitPoints());
 }
 
+// The dead pose follows the vitality, not only a raise: a downed member whose
+// hit points come back above zero any other way (a rest, a level-up, a script)
+// gets up. Left lying, the body keeps its dead clip, which is also what a
+// co-op guest is shown of it.
+TEST_F(C02EventsTest, player_death_downed_member_gets_up_when_its_vitality_returns_without_a_raise) {
+    loadModuleInfo({});
+    auto player = addPartyMember("player", kNpcPlayer);
+    auto trask = addPartyMember("trask", 0);
+
+    player->damage(100, nullptr);
+    ASSERT_TRUE(player->isTemporarilyDead());
+    ASSERT_TRUE(player->liesDead());
+
+    player->setCurrentHitPoints(5);
+
+    EXPECT_FALSE(player->isTemporarilyDead());
+    EXPECT_FALSE(player->isDead());
+    EXPECT_FALSE(player->liesDead());
+}
+
+TEST_F(C02EventsTest, player_death_downed_member_stays_in_its_dead_pose_at_zero_or_less) {
+    loadModuleInfo({});
+    auto player = addPartyMember("player", kNpcPlayer);
+    auto trask = addPartyMember("trask", 0);
+
+    trask->damage(100, nullptr);
+    ASSERT_TRUE(trask->liesDead());
+
+    trask->setCurrentHitPoints(-3);
+    EXPECT_TRUE(trask->liesDead());
+    trask->setCurrentHitPoints(0);
+    EXPECT_TRUE(trask->liesDead());
+}
+
+// The existing rule stays: the raise at combat's end clears the pose.
+TEST_F(C02EventsTest, player_death_recovered_member_no_longer_lies_in_its_dead_pose) {
+    loadModuleInfo({});
+    auto player = addPartyMember("player", kNpcPlayer);
+    auto trask = addPartyMember("trask", 0);
+
+    trask->damage(100, nullptr);
+    ASSERT_TRUE(trask->liesDead());
+    recoverFor(6000);
+
+    EXPECT_EQ(1, trask->currentHitPoints());
+    EXPECT_FALSE(trask->liesDead());
+}
+
 // A hostile that sees a standing member keeps the fallen down too.
 TEST_F(C02EventsTest, player_death_fallen_stay_down_while_a_hostile_sees_a_standing_member) {
     loadModuleInfo({});

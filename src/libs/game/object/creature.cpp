@@ -2784,6 +2784,9 @@ void Creature::update(float dt) {
         }
     }
     Object::update(dt);
+    // Vitality an effect or the host's own bookkeeping wrote directly, past
+    // the setter, since the last update.
+    riseFromDeadPoseIfRecovered();
     runPendingScriptEvents();
     releaseOrphanedPath();
     standOnGround();
@@ -4058,6 +4061,29 @@ void Creature::updateDeathFromCurrentHitPoints() {
         _currentHitPoints = 1;
     }
     refreshDeath();
+    riseFromDeadPoseIfRecovered();
+}
+
+// The dead pose is a latch of its own, set as the creature falls; whether a
+// party member is down is only its vitality. A raise clears the latch, but
+// vitality also comes back without one: a rest, a level-up, a script's
+// SetMaxHitPoints or min-1-HP flag, a Constitution change, a dying player's
+// hit point change, a healing amount of damage. Left latched, the member was
+// up by every rule (it regenerated, could be healed and commanded) and still
+// lay in its dead pose; a co-op guest is shown the host's body clip, so it
+// would see the member lie there too.
+void Creature::riseFromDeadPoseIfRecovered() {
+    if (!_deathPose || _dead || currentHitPoints() <= 0) {
+        return;
+    }
+    // As a raise leaves it: a new dead pose at its next death, listening
+    // again and its AI capabilities back, getting up as the pause takes over
+    // from the dead loop.
+    _deathPose.reset();
+    _listening = true;
+    _effectAIStateMask = kAIStateUnrestricted;
+    resumeStateDrivenAnimation();
+    _animDirty = true;
 }
 
 void Creature::refreshDeath() {
