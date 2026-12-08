@@ -185,13 +185,13 @@ maximum when the character spawns.
 Co-op level-ups use the normal character level-up routine for vitality restoration,
 Force gains and level history, while retaining host validation of the choices.
 
-Enemy scaling in paired mode accounts for the guest as an extra actor alongside
-the existing story party. At the default `coop-enemy-scaling=1`, a full party
-(protagonist, two companions and guest) gives enemies about 33% extra HP and 5%
-extra damage. With fewer companions, extra HP is capped at 50% to keep the
-opening manageable. Without the guest present in the area, scaling is off.
-Knockouts and switching controlled characters do not reduce the party count.
-Setting `coop-enemy-scaling=0` disables these bonuses; the normal game difficulty
+Enemy scaling in paired mode counts the whole fielded party, guest included. At
+the default `coop-enemy-scaling=1`, two active characters (protagonist and guest,
+no companion) give enemies 25% extra HP and 5% extra damage; one companion
+(three active) gives 30% and 10%; two companions (four active) give 40% and 15%.
+Without the guest present in the area, scaling is off. Knockouts and switching
+controlled characters do not reduce the party count. Setting
+`coop-enemy-scaling=0` disables these bonuses; the normal game difficulty
 setting still applies.
 
 Scaling changes preserve a wounded enemy's remaining HP percentage, rounded to

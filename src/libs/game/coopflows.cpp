@@ -1020,6 +1020,7 @@ void CoopSession::hostUpdateScaling() {
         }
     }
     auto scale = coopEnemyScale(players, _config.enemyScaling);
+    int scaleActors = players;
     if (pairedMode()) {
         int storyMembers = 0;
         for (const auto &member : _game.party().members()) {
@@ -1034,12 +1035,13 @@ void CoopSession::hostUpdateScaling() {
         });
         // Count downed actors too: a knockout must not reduce encounter difficulty.
         scale = coopPairedEnemyScale(storyMembers, guestPresent, _config.enemyScaling);
+        scaleActors = storyMembers + (guestPresent ? 1 : 0);
     }
-    if (players != _scalePlayers || scale.hp != _scale.hp || scale.damage != _scale.damage) {
-        _scalePlayers = players;
+    if (scaleActors != _scalePlayers || scale.hp != _scale.hp || scale.damage != _scale.damage) {
+        _scalePlayers = scaleActors;
         _scale = scale;
-        info("Co-op: " + std::to_string(players) + " active players: enemies at x" + std::to_string(_scale.hp) + " hit points, x" +
-             std::to_string(_scale.damage) + " damage");
+        info("Co-op: " + std::to_string(scaleActors) + " active characters: enemies at x" + std::to_string(_scale.hp) +
+             " hit points, x" + std::to_string(_scale.damage) + " damage");
     }
     auto &reputes = _game.services().game.reputes;
     for (auto &object : module->area()->getObjectsByType(ObjectType::Creature)) {

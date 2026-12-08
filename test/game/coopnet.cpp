@@ -7511,42 +7511,70 @@ TEST_F(CoopNetTest, the_coop_recording_shows_its_size_while_it_is_written) {
     _game->setCoopRecordPath(dir / "other.jsonl"); // lets the first file go
 }
 
-TEST(CoopEnemyScaling, paired_curve_accounts_for_existing_companions_and_can_be_disabled) {
-    EXPECT_FLOAT_EQ(1.5f, coopPairedEnemyScale(1, true).hp);
-    EXPECT_FLOAT_EQ(1.5f, coopPairedEnemyScale(2, true).hp);
-    EXPECT_FLOAT_EQ(4.0f / 3.0f, coopPairedEnemyScale(3, true).hp);
-    EXPECT_FLOAT_EQ(1.05f, coopPairedEnemyScale(3, true).damage);
-    EXPECT_FLOAT_EQ(1.0f, coopPairedEnemyScale(3, false).hp);
-    EXPECT_FLOAT_EQ(1.0f, coopPairedEnemyScale(0, true).hp);
+TEST(CoopEnemyScaling, paired_curve_scales_on_the_active_party_and_can_be_disabled) {
+    // No guest present: baseline, whatever the story party holds.
+    EXPECT_FLOAT_EQ(1.0f, coopPairedEnemyScale(1, false).hp);
+    EXPECT_FLOAT_EQ(1.0f, coopPairedEnemyScale(3, false).damage);
     EXPECT_FLOAT_EQ(1.0f, coopPairedEnemyScale(3, true, 0.0f).hp);
     EXPECT_FLOAT_EQ(1.0f, coopPairedEnemyScale(3, true, 0.0f).damage);
-    EXPECT_FLOAT_EQ(1.25f, coopPairedEnemyScale(2, true, 0.5f).hp);
+    EXPECT_FLOAT_EQ(1.0f, coopPairedEnemyScale(0, true).hp);
+
+    // Two active characters: protagonist and guest, no companion.
+    EXPECT_FLOAT_EQ(1.25f, coopPairedEnemyScale(1, true).hp);
+    EXPECT_FLOAT_EQ(1.05f, coopPairedEnemyScale(1, true).damage);
+
+    // Three active characters: one companion plus both players.
+    EXPECT_FLOAT_EQ(1.30f, coopPairedEnemyScale(2, true).hp);
+    EXPECT_FLOAT_EQ(1.10f, coopPairedEnemyScale(2, true).damage);
+
+    // Four active characters: two companions plus both players, and no further step.
+    EXPECT_FLOAT_EQ(1.40f, coopPairedEnemyScale(3, true).hp);
+    EXPECT_FLOAT_EQ(1.15f, coopPairedEnemyScale(3, true).damage);
+    EXPECT_FLOAT_EQ(1.40f, coopPairedEnemyScale(4, true).hp);
+    EXPECT_FLOAT_EQ(1.15f, coopPairedEnemyScale(4, true).damage);
+
+    // The host's strength multiplies each step, as in free mode.
+    EXPECT_FLOAT_EQ(1.125f, coopPairedEnemyScale(1, true, 0.5f).hp);
+    EXPECT_FLOAT_EQ(1.025f, coopPairedEnemyScale(1, true, 0.5f).damage);
+    EXPECT_FLOAT_EQ(1.80f, coopPairedEnemyScale(3, true, 2.0f).hp);
+    EXPECT_FLOAT_EQ(1.30f, coopPairedEnemyScale(3, true, 2.0f).damage);
 }
 
 TEST_F(CoopPairedSessionTest, scaling_tracks_the_fielded_party_and_disconnect) {
     tick();
     auto hpScale = [&] { return _session->statusJson().at("enemyScale").as_object().at("hp").to_number<float>(); };
+    auto damageScale = [&] { return _session->statusJson().at("enemyScale").as_object().at("damage").to_number<float>(); };
     EXPECT_FLOAT_EQ(1.0f, hpScale());
+    EXPECT_FLOAT_EQ(1.0f, damageScale());
     join(sampleGuest());
     tick();
     tick();
     ASSERT_NE(0u, guestId());
-    EXPECT_FLOAT_EQ(1.5f, hpScale());
+    // Two active characters: the protagonist and the guest.
+    EXPECT_FLOAT_EQ(1.25f, hpScale());
+    EXPECT_FLOAT_EQ(1.05f, damageScale());
     traskJoins();
+    tick();
+    // Three: one companion alongside both players.
+    EXPECT_FLOAT_EQ(1.30f, hpScale());
+    EXPECT_FLOAT_EQ(1.10f, damageScale());
     auto mission = addCreature("end_mission", glm::vec3(3.0f, 0.0f, 0.0f), Faction::Friendly1);
     _game->party().addAvailableMember(1, mission);
     ASSERT_TRUE(_game->party().addMember(1, mission));
     tick();
-    EXPECT_FLOAT_EQ(4.0f / 3.0f, hpScale());
+    // Four: two companions plus both players, the top step.
+    EXPECT_FLOAT_EQ(1.40f, hpScale());
+    EXPECT_FLOAT_EQ(1.15f, damageScale());
     _game->party().playerSwitchLeader();
     tick();
-    EXPECT_FLOAT_EQ(4.0f / 3.0f, hpScale());
+    EXPECT_FLOAT_EQ(1.40f, hpScale());
     mission->setCurrentHitPoints(0);
     tick();
-    EXPECT_FLOAT_EQ(4.0f / 3.0f, hpScale()) << "a downed partner still counts";
+    EXPECT_FLOAT_EQ(1.40f, hpScale()) << "a downed partner still counts";
     _client.transport->close(_client.connection, "gone");
     tick();
     EXPECT_FLOAT_EQ(1.0f, hpScale());
+    EXPECT_FLOAT_EQ(1.0f, damageScale());
 }
 
 TEST_F(CoopPairedSessionTest, joining_matches_earned_xp_including_unspent_levels) {
@@ -7582,7 +7610,7 @@ TEST_F(CoopPairedSessionTest, scene_absence_preserves_enemy_wounds_and_does_not_
     _sith->setCurrentHitPoints(100);
     join(sampleGuest());
     tick();
-    ASSERT_EQ(150, _sith->maxHitPoints());
+    ASSERT_EQ(125, _sith->maxHitPoints());
     EXPECT_EQ(105, _session->scaleEnemyDamage(_sith.get(), *_player, 100));
     EXPECT_EQ(100, _session->scaleEnemyDamage(_player.get(), *_sith, 100));
     _sith->setCurrentHitPoints(30);
@@ -7592,11 +7620,11 @@ TEST_F(CoopPairedSessionTest, scene_absence_preserves_enemy_wounds_and_does_not_
         tick();
         ASSERT_EQ(0u, guestId());
         EXPECT_EQ(100, _sith->maxHitPoints());
-        EXPECT_EQ(20, _sith->currentHitPoints());
+        EXPECT_EQ(24, _sith->currentHitPoints());
         EXPECT_EQ(100, _session->scaleEnemyDamage(_sith.get(), *_player, 100));
         _game->party().setSoloMode(false);
         tick();
-        EXPECT_EQ(150, _sith->maxHitPoints());
+        EXPECT_EQ(125, _sith->maxHitPoints());
         EXPECT_EQ(30, _sith->currentHitPoints());
     }
     EXPECT_EQ(10, _player->maxHitPoints()) << "party HP is never scaled";
@@ -8028,23 +8056,23 @@ TEST_F(CoopPairedSessionTest, former_enemies_lose_scaling_when_neutral_or_recrui
     _sith->setCurrentHitPoints(100);
     join(sampleGuest());
     tick();
-    ASSERT_EQ(150, _sith->maxHitPoints());
+    ASSERT_EQ(125, _sith->maxHitPoints());
     _sith->setCurrentHitPoints(60);
     _sith->setFaction(Faction::Friendly1);
     EXPECT_EQ(100, _session->scaleEnemyDamage(_sith.get(), *_player, 100)) << "faction changes apply before the next tick";
     tick();
     EXPECT_EQ(100, _sith->maxHitPoints());
-    EXPECT_EQ(40, _sith->currentHitPoints());
+    EXPECT_EQ(48, _sith->currentHitPoints());
     EXPECT_EQ(100, _session->scaleEnemyDamage(_sith.get(), *_player, 100));
     _sith->setFaction(Faction::Hostile1);
     tick();
-    EXPECT_EQ(150, _sith->maxHitPoints());
+    EXPECT_EQ(125, _sith->maxHitPoints());
     EXPECT_EQ(60, _sith->currentHitPoints());
     _game->party().addAvailableMember(0, _sith);
     ASSERT_TRUE(_game->party().addMember(0, _sith));
     tick();
     EXPECT_EQ(100, _sith->maxHitPoints()) << "recruited actors keep their authored stats";
-    EXPECT_EQ(40, _sith->currentHitPoints());
+    EXPECT_EQ(48, _sith->currentHitPoints());
     EXPECT_EQ(100, _session->scaleEnemyDamage(_sith.get(), *_player, 100));
 }
 
@@ -8065,16 +8093,16 @@ TEST_F(CoopPairedSessionTest, snapshot_temporarily_removes_scaling_without_losin
     const uint32_t kept = guest->id();
     _session->beginModuleSnapshot();
     EXPECT_EQ(100, _sith->maxHitPoints());
-    EXPECT_EQ(25, _sith->currentHitPoints());
+    EXPECT_EQ(30, _sith->currentHitPoints());
     EXPECT_EQ(kept, guestId()) << "the save leaves the guest's character in the world";
     _session->endModuleSnapshot();
-    EXPECT_EQ(150, _sith->maxHitPoints());
+    EXPECT_EQ(125, _sith->maxHitPoints());
     EXPECT_EQ(37, _sith->currentHitPoints());
     tick();
     guest = _game->getObjectById<Creature>(guestId());
     ASSERT_TRUE(guest);
     EXPECT_EQ(1225, guest->xp());
-    EXPECT_EQ(150, _sith->maxHitPoints());
+    EXPECT_EQ(125, _sith->maxHitPoints());
     EXPECT_EQ(37, _sith->currentHitPoints());
 }
 

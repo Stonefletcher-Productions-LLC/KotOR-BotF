@@ -96,9 +96,10 @@ struct CoopEnemyScale {
  */
 CoopEnemyScale coopEnemyScale(int players, float strength = 1.0f);
 
-/** Paired campaign: one extra actor relative to the existing story party.
- * HP follows the extra action budget, capped at +50% for the fragile opening;
- * damage rises only 5%. No extra actor means no scaling. */
+/** Paired campaign: scaling keyed on the whole fielded party, guest included.
+ * With a guest present, two active characters get +25% HP and +5% damage,
+ * three get +30% and +10%, four or more get +40% and +15%. `strength` scales
+ * every step as in coopEnemyScale. No guest present means no scaling. */
 CoopEnemyScale coopPairedEnemyScale(int storyMembers, bool guestPresent, float strength = 1.0f);
 
 /** A per-player cooldown between pauses; 0 seconds is no cooldown. */
