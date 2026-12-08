@@ -17,6 +17,8 @@
 
 #pragma once
 
+#include <cstddef>
+
 #include "reone/system/types.h"
 
 #include "attachment.h"
@@ -70,6 +72,12 @@ public:
         Wrapping wrap {Wrapping::Repeat};
         glm::vec4 borderColor {0.0f};
         float anisotropy {1.0f};
+        /**
+         * Release CPU-side `_layers` (base + mip buffers) right after GPU
+         * upload so static world textures do not remain resident in both
+         * system RAM and VRAM.
+         */
+        bool releaseCPUPixelsAfterUpload {false};
     };
 
     struct Features {
@@ -134,6 +142,12 @@ public:
 
     void init();
     void deinit();
+    /**
+     * Re-uploads `_layers` to the bound GL texture. Once CPU pixels have been
+     * released after upload, this is a no-op so GPU storage is never
+     * overwritten with empty layers.
+     */
+    void refresh();
 
     void bind();
     void unbind();
@@ -152,10 +166,14 @@ public:
 
     const std::string &name() const { return _name; }
     TextureType type() const { return _type; }
+    const Properties &properties() const { return _properties; }
     int width() const { return _width; }
     int height() const { return _height; }
     std::vector<Layer> &layers() { return _layers; }
     const std::vector<Layer> &layers() const { return _layers; }
+    /** Layer count, preserved even after CPU pixels are released. */
+    size_t numLayers() const { return _layers.empty() ? _numLayers : _layers.size(); }
+    bool cpuPixelsReleased() const { return _cpuPixelsReleased; }
     const Features &features() const { return _features; }
     /**
      * The blending an image of the texture is drawn with: additive when its
@@ -222,6 +240,8 @@ private:
     int _height {0};
     PixelFormat _pixelFormat {PixelFormat::BGR8};
     std::vector<Layer> _layers; /**< either one for 2D textures, or six for cube maps */
+    size_t _numLayers {0}; /**< retained layer count after CPU pixel release */
+    bool _cpuPixelsReleased {false};
     Features _features;
     /** A cube map's frames after this one (setCubeFrames). */
     std::vector<std::shared_ptr<Texture>> _cubeFrames;
@@ -233,7 +253,7 @@ private:
     // END OpenGL
 
     void configure();
-    void refresh();
+    void releaseCPUPixels();
 
     void configure2D();
     void configureCubeMap();

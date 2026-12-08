@@ -187,6 +187,7 @@
 #include "reone/system/exception/validation.h"
 #include "reone/system/fileutil.h"
 #include "reone/system/logutil.h"
+#include "reone/system/memoryutil.h"
 #include "reone/system/randomutil.h"
 #include "reone/system/smallset.h"
 #include "reone/system/stream/memoryinput.h"
@@ -3374,8 +3375,10 @@ bool Game::loadPreparedModule(
                 render();
 
                 _visualEffectPresenter.clear();
-                _services.scene.graphs.get(kSceneMain).clear();
+                auto &mainScene = _services.scene.graphs.get(kSceneMain);
+                mainScene.clear();
                 pruneUnusedResourceCaches();
+                logModuleMemorySummary(name, mainScene.nodeCount());
                 // A module starts with no conversation under way or asked for.
                 setDialogUnderWay(false);
                 dropConversationRequest();
@@ -3650,6 +3653,24 @@ void Game::pruneUnusedResourceCaches() {
     _services.resource.paths.pruneUnused();
     _services.resource.visibilities.pruneUnused();
     _services.resource.gffs.pruneUnused();
+}
+
+void Game::logModuleMemorySummary(const std::string &moduleName, size_t sceneNodes) const {
+    if (!Logger::instance.isEnabled(LogChannel::Global, LogSeverity::Info)) {
+        return;
+    }
+    ModuleMemorySummary summary;
+    summary.process = currentProcessMemory();
+    summary.sceneNodes = sceneNodes;
+    const auto textureStats = _services.resource.textures.cacheStats();
+    summary.textures = textureStats.textures;
+    summary.surfaceTextures = textureStats.surfaceTextures;
+    summary.iconTextures = textureStats.iconTextures;
+    summary.audioClips = _services.resource.audioClips.cacheSize();
+    summary.soundSets = _services.resource.soundSets.cacheSize();
+    summary.models = _services.resource.models.cacheSize();
+    summary.objects = _objectById.size();
+    info(formatModuleMemorySummary(moduleName, summary), LogChannel::Global);
 }
 
 void Game::retireActiveAreaRuntime() {

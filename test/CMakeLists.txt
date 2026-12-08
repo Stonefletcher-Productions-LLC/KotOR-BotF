@@ -238,6 +238,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/graphics/preset.cpp
     ${TESTS_SOURCE_DIR}/graphics/surfacedetail.cpp
     ${TESTS_SOURCE_DIR}/graphics/swapstall.cpp
+    ${TESTS_SOURCE_DIR}/graphics/texture.cpp
     ${TESTS_SOURCE_DIR}/graphics/grading.cpp
     ${TESTS_SOURCE_DIR}/graphics/walkmesh.cpp
     ${TESTS_SOURCE_DIR}/gui/control/listbox.cpp
@@ -329,6 +330,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/system/logger.cpp
     ${TESTS_SOURCE_DIR}/system/lognames.cpp
     ${TESTS_SOURCE_DIR}/system/logspec.cpp
+    ${TESTS_SOURCE_DIR}/system/memoryutil.cpp
     ${TESTS_SOURCE_DIR}/system/smallset.cpp
     ${TESTS_SOURCE_DIR}/system/smallvector.cpp
     ${TESTS_SOURCE_DIR}/system/stream/fileinput.cpp

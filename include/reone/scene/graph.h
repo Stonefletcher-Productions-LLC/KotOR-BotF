@@ -17,6 +17,8 @@
 
 #pragma once
 
+#include <cstddef>
+
 #include "reone/scene/render/pipeline.h"
 
 #include "fogproperties.h"
@@ -178,6 +180,7 @@ public:
     virtual void prepareRender(const glm::ivec2 &dim) {}
 
     virtual void clear() = 0;
+    virtual size_t nodeCount() const { return 0; }
 
     /** Turns on or off the speed blur, which blends each frame with earlier ones. */
     virtual void setSpeedBlur(bool enabled) = 0;
@@ -470,7 +473,7 @@ public:
      * `std::shared_ptr<SceneNode>` handles.
      */
     void sweepUnreferenced();
-    size_t nodeCount() const { return _nodes.size(); }
+    size_t nodeCount() const override { return _nodes.size(); }
 
     void setSpeedBlur(bool enabled) override { _frameEffects.speedBlur = enabled; }
     void setSpeedBlurRatio(float ratio) override { _frameEffects.speedBlurRatio = ratio; }
