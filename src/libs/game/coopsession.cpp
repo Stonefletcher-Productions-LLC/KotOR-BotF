@@ -404,8 +404,11 @@ void CoopSession::pollNetwork(float frameSeconds) {
             _game.openInGame(); // the guest's character is made: into the host's world
         }
     }
-    if (isClient() && _moduleLoaded && !_game._movie && hostMoviePlays()) {
-        clientShowMovie(); // the host's movie goes on after a load here ended this one
+    if (isClient() && _moduleLoaded) {
+        clientReleaseHeldMovie(); // held long enough without the host's state: let it go
+        if (!_game._movie && hostMoviePlays()) {
+            clientShowMovie(); // the host's movie goes on after a load here ended this one
+        }
     }
     if (isClient() && _clientState == ClientState::Reconnecting) {
         clientUpdateReconnect();
@@ -628,6 +631,15 @@ constexpr auto kReconnectEvery = std::chrono::seconds(4);
  * checks through it); GNS gives up on its own after 20 s.
  */
 constexpr auto kReconnectAttemptBudget = std::chrono::seconds(25);
+
+/**
+ * A guest's copy of the host's movie that ends first holds its last picture
+ * this long at most while the host's state does not end it. The host can go
+ * without ever saying so (a script's EndGame opens the main menu, with no
+ * Bye), and the one unreliable state that would end it can be lost: without a
+ * bound the guest would sit on that picture with no way out.
+ */
+constexpr auto kMovieHoldWithoutHost = std::chrono::seconds(10);
 
 /** Service failures that another try cannot fix. */
 bool finalServiceFailure(const std::string &reason) {
@@ -3393,8 +3405,13 @@ void CoopSession::hostResendSnapshots() {
         // as soon as it may: an idle host has no next tick to carry it, and
         // the client would stay behind (coop_n2: the second guest's ack came
         // just after its loading-pace hold, and the host stood still).
-        if (client.welcomed && client.moduleGeneration == _generation && hasHostModule() && !client.history.empty() &&
-            client.history.back().tick < tick && !hostHoldsSnapshot(client)) {
+        // A guest welcomed with the host's movie playing has no state of this
+        // visit at all (the welcome cleared its history), and the movie holds
+        // the ticks: this is where it first hears of it.
+        const bool fresh = client.history.empty() && _game._movie;
+        const bool behind = fresh || (!client.history.empty() && client.history.back().tick < tick);
+        if (client.welcomed && client.moduleGeneration == _generation && hasHostModule() && behind &&
+            !hostHoldsSnapshot(client)) {
             if (!captured) {
                 captured.emplace(hostCaptureEntities(), hostCaptureWorld());
             }
@@ -3852,6 +3869,7 @@ void CoopSession::clientEnterModule() {
     _world.movieName.clear();
     _clientMovieMissing.clear();
     _clientMovieShown.clear();
+    _clientMovieHeldSince.reset();
     info("Co-op: the host is in " + _module.module + " (generation " + std::to_string(_module.generation) +
          "); loading it from the local install");
     // Party creatures travel with the party into the new module: remember
@@ -4993,10 +5011,12 @@ void CoopSession::clientShowMovie() {
              std::to_string(static_cast<int>(stats.time)) + " s shown here, " + std::to_string(stats.pictures) + " pictures");
         _game._movie.reset();
         _clientMovieShown.clear();
+        _clientMovieHeldSince.reset();
     }
     if (_world.movie && !_game._movie && !_world.movieName.empty() && _clientMovieMissing != _world.movieName) {
         if (_game.startVideo(_world.movieName)) {
             _clientMovieShown = _world.movieName;
+            _clientMovieHeldSince.reset(); // a fresh copy: the hold counts from its own end
             info("Co-op: showing the host's movie " + _world.movieName);
         } else {
             _clientMovieMissing = _world.movieName;
@@ -5013,12 +5033,56 @@ void CoopSession::clientShowMovie() {
     if (!_world.movie) {
         _clientMovieMissing.clear();
         _clientMovieShown.clear();
+        _clientMovieHeldSince.reset();
     }
 }
 
 bool CoopSession::hostMoviePlays() const {
-    return isClient() && _world.movie && !_hostEnded &&
-           (_clientState == ClientState::Joined || _clientState == ClientState::Reconnecting);
+    if (!isClient() || !_world.movie || _hostEnded ||
+        (_clientState != ClientState::Joined && _clientState != ClientState::Reconnecting)) {
+        return false;
+    }
+    // A copy that ended here is held while the host's plays, but only for a
+    // while: the host may stop without ever ending its movie (a script's
+    // EndGame leaves for the menu, with no Bye), and the one unreliable state
+    // that would end it can be lost.
+    if (_clientMovieHeldSince && std::chrono::steady_clock::now() - *_clientMovieHeldSince >= kMovieHoldWithoutHost) {
+        return false;
+    }
+    return true;
+}
+
+bool CoopSession::holdFinishedGuestMovie() {
+    if (!hostMoviePlays()) {
+        return false;
+    }
+    // The host's movie plays on there: this guest's copy ended first. Its last
+    // picture stays (the world under the fade the movie froze shows black)
+    // until the host's state ends it.
+    if (!_clientMovieHeldSince) {
+        _clientMovieHeldSince = std::chrono::steady_clock::now();
+        info("Co-op: this guest's copy of the host's movie " + _world.movieName + " ended first; holding its last picture");
+    }
+    return true;
+}
+
+bool CoopSession::guestMovieHeld() const {
+    return _clientMovieHeldSince.has_value() && hostMoviePlays();
+}
+
+void CoopSession::clientReleaseHeldMovie() {
+    if (!_clientMovieHeldSince || hostMoviePlays()) {
+        return;
+    }
+    // The host said nothing for the whole hold: it is not there to end its
+    // movie. Forget it here, so nothing starts it again, and leave the guest
+    // free to go on (or to quit) instead of watching one last picture.
+    info("Co-op: the host's movie " + _world.movieName + " was not ended by the host; letting it go");
+    _clientMovieHeldSince.reset();
+    _world.movie = false;
+    _world.movieName.clear();
+    _clientMovieShown.clear();
+    _clientMovieMissing.clear();
 }
 
 void CoopSession::clientShowPause() {
