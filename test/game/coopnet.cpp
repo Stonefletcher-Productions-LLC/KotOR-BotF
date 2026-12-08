@@ -3728,6 +3728,11 @@ public:
         session._replicas[hostId].state.id = hostId;
     }
 
+    /** The host names a player over this creature (EntityLook::playerName). */
+    static void setReplicaPlayerName(CoopSession &session, uint32_t hostId, const std::string &name) {
+        session._replicas[hostId].state.look.playerName = name;
+    }
+
     static void resolveControlled(CoopSession &session) {
         session.clientResolveControlled();
     }
@@ -17755,6 +17760,47 @@ TEST_F(CoopGuestCommandTest, a_reply_pick_goes_to_the_host_once_until_the_host_s
     replica.pickReplyAtRow(0);
     EXPECT_EQ(1u, sentToHost().size());
     replica.endReplica();
+}
+
+// Playtest v0.2.17: the guest "has difficulty looting and interacting with
+// items". Its log held "command N rejected: not_supported (use_object target
+// 2277)" 17 times, 2277 being the host's own character: clicks meant for the
+// loot and the foes beside it were picked as that character, which stood in
+// front, and sent as a use the host can only refuse.
+TEST_F(CoopGuestCommandTest, a_click_on_another_player_s_character_sends_nothing_and_the_pointer_passes_over_it) {
+    static constexpr uint32_t kHostTrask = 9004;
+    TestCoopSession::bindReplica(*_session, kHostTrask, _trask->id());
+    sentToHost();
+
+    // A bystander of the host's: the pointer picks it and a click is the host's to answer.
+    ASSERT_FALSE(_session->isOtherPlayersCharacter(*_trask));
+    EXPECT_TRUE(CoopReplication::pickable(*_game, *_trask));
+    EXPECT_TRUE(_session->interceptClick(_trask, false));
+    auto sent = sentToHost();
+    ASSERT_EQ(1u, sent.size());
+    EXPECT_EQ(net::CommandType::UseObject, sent[0].type);
+    EXPECT_EQ(uint32_t(kHostTrask), sent[0].target);
+
+    // The host names a player over it: another player's character.
+    TestCoopSession::setReplicaPlayerName(*_session, kHostTrask, "alex");
+    _session->clientCommandFrame(kCoopRepeatInterval + 0.01f); // a later press, not the same one again
+    EXPECT_TRUE(_session->isOtherPlayersCharacter(*_trask));
+    EXPECT_FALSE(CoopReplication::pickable(*_game, *_trask)) << "a click goes to what stands behind it";
+    EXPECT_TRUE(_session->interceptClick(_trask, false)) << "consumed: never a local action either";
+    EXPECT_FALSE(_session->clientInputTaken());
+    EXPECT_TRUE(sentToHost().empty()) << "no use_object for the host to refuse";
+
+    // This player's own character is never another's, whatever is over it.
+    TestCoopSession::setReplicaPlayerName(*_session, kHostPlayer, "guest");
+    EXPECT_FALSE(_session->isOtherPlayersCharacter(*_player));
+    EXPECT_TRUE(CoopReplication::pickable(*_game, *_player));
+
+    // The host's player in the presentation party is one with no name sent.
+    TestCoopSession::setReplicaPlayerName(*_session, kHostTrask, "");
+    ASSERT_FALSE(_session->isOtherPlayersCharacter(*_trask));
+    traskJoins();
+    EXPECT_TRUE(_session->isOtherPlayersCharacter(*_trask));
+    EXPECT_FALSE(CoopReplication::pickable(*_game, *_trask));
 }
 
 TEST_F(CoopGuestCommandTest, an_order_given_while_the_link_is_down_is_not_dropped_silently) {

@@ -56,6 +56,13 @@ public:
      */
     static void apply(Game &game, Object &object, const net::EntityState &state, uint16_t fields);
 
+    /**
+     * Client: whether the pointer picks this object's model. A selectable
+     * object's, except another player's character: a click passes through it
+     * to what stands behind (CoopSession::isOtherPlayersCharacter).
+     */
+    static bool pickable(const Game &game, const Object &object);
+
     /** Client: the object's scene node at an interpolated transform. */
     static void presentTransform(Object &object, const net::Vec3 &position, float facing);
 

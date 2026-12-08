@@ -5648,12 +5648,40 @@ std::optional<glm::vec3> CoopSession::presentedPosition(const Object &object) co
     return replica->second.framePosition;
 }
 
+bool CoopSession::isOtherPlayersCharacter(const Object &object) const {
+    if (!isClient() || object.type() != ObjectType::Creature) {
+        return false;
+    }
+    auto host = _ids.host(object.id());
+    if (host && *host == controlledHostId()) {
+        return false; // this player's own
+    }
+    if (_game.party().getLeader().get() == &object) {
+        return false; // the creature this player controls, or watches
+    }
+    if (_game.party().isMember(object)) {
+        return true; // the host's player, kept in the presentation party
+    }
+    if (!host) {
+        return false;
+    }
+    auto replica = _replicas.find(*host);
+    return replica != _replicas.end() && !replica->second.state.look.playerName.empty();
+}
+
 bool CoopSession::interceptClick(const std::shared_ptr<Object> &object, bool sound) {
     if (!isClient()) {
         return false;
     }
     _inputTaken = false;
     if (!object) {
+        return true;
+    }
+    if (isOtherPlayersCharacter(*object)) {
+        // Playtest v0.2.17: a guest's clicks at loot and foes beside the
+        // host's character went to that character as "use_object", which the
+        // host can only refuse (not_supported, 17 times in one session).
+        // Nothing is sent for another player's character.
         return true;
     }
     auto hostId = _ids.host(object->id());
