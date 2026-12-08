@@ -163,10 +163,11 @@ void CoopSession::hostTrackPartnerRoster() {
 }
 
 void CoopSession::hostReturnLeaderFromGuestPartner() {
-    // The guest's partner can change under the host's leader: a party left
-    // with one companion (Bastila after the swoop race) gives that companion
-    // to the guest (Party::isPairedGuestMember), and the host may have been
-    // playing them. The host can't switch to the guest's partner
+    // The guest's partner can change under the host's leader: a second
+    // companion joining makes one of the two the guest's (the second in roster
+    // order: Bastila joining Carth hands Carth to the guest,
+    // Party::isPairedGuestMember), and the host may have been playing them.
+    // The host can't switch to the guest's partner
     // (Party::canPlayerLead), so it goes back to its own character at the
     // first quiet moment, as for a partner pick (hostHandlePartnerPick). Until
     // then the guest plays its own character (hostControlledId).

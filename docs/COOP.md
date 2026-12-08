@@ -10,16 +10,28 @@ the Leviathan and Star Forge duels) the guest spectates. The Taris Upper City
 cantina is a hub: the guest's character stays in it and watches the
 protagonist's duels from outside the ring.
 
-When two recruited companions are active, each player gets one partner. The
-guest can choose their partner around the Taris hideout and Ebon Hawk, and the
-host gets the other companion. When the story forces a party without the guest's
-chosen partner (Mission and Zaalbar in the Undercity, T3 at the Sith base), the
-guest is told who partners them for now and is offered the choice again. When
-the party has only one companion (Bastila after the swoop race), that companion
-partners the guest for now and the host plays the protagonist alone; if the host
-was playing that companion, it goes back to the protagonist at the next quiet
-moment. Press **Tab** to switch between the characters you control. Equipment
-stays on the character wearing it. Everything else goes into one party inventory
+The field holds up to four characters: the protagonist, the guest's own
+character and two companions. The guest's character is not a party member, so
+it never takes a companion's place. Companions go to the host first:
+
+- **One companion** (Carth before Mission and Zaalbar join, Bastila after the
+  swoop race) stays with the host, as in single player. The host can switch to
+  and lead it. The guest plays only their own character and has no partner.
+- **Two companions:** the host keeps the first in roster order (the order of
+  the party selection screen's slots) and the second partners the guest.
+  Around the Taris hideout and Ebon Hawk the guest is offered the choice
+  between the two, and the host gets the other.
+
+The assignment follows every party change: a companion joining or leaving, a
+party selection, a module load. A second companion joining can take the first
+slot from the host's companion (Bastila joining Carth), which then partners the
+guest. If the host was playing the companion that becomes the guest's, it goes
+back to the protagonist at the next quiet moment. When the story forces a party
+without the guest's chosen partner (Mission and Zaalbar in the Undercity, T3 at
+the Sith base), the guest is told who partners them for now and is offered the
+choice again. Press **Tab** to switch between the characters you control; a
+guest with no partner has nobody to switch to. Equipment stays on the character
+wearing it. Everything else goes into one party inventory
 and one credit pool that both players use (see
 [Shared inventory and credits](#shared-inventory-and-credits)).
 
@@ -91,9 +103,9 @@ These rules apply when a campaign is played again:
 - **Plot overrides.** When the story forces a party without a guest's companion,
   the guest gets the higher of the two fielded companions for now (the default
   partner), with a notice, and is offered the choice between the two once out
-  of combat and scenes. A party with a single companion gives that companion to
-  the guest, with the same notice and no choice. Saving and loading during the
-  override keeps the original choice. When the companion returns, it goes back
+  of combat and scenes. A party with a single companion leaves that companion
+  with the host, and the guest has no partner until a second companion joins.
+  Saving and loading during the override keeps the original choice. When the companion returns, it goes back
   to the same guest without a party selection.
 - **Loading during a session.** Loading a save brings back the partner choice
   that save records.
