@@ -4239,6 +4239,7 @@ public:
 
     static void receiveJournal(CoopSession &session, net::JournalState journal) {
         session._hostJournal = std::move(journal);
+        ++session._hostJournalRevision;
         session.clientApplyJournal();
     }
 
@@ -6135,6 +6136,85 @@ TEST_F(CoopClientSessionTest, the_host_s_message_lines_fill_the_guest_s_lists) {
     EXPECT_EQ(1u, log.entries().size());
     TestCoopSession::restoreMessageLines(*_session);
     EXPECT_EQ(2u, log.dialogEntries().size()) << "put back once";
+}
+
+// PR #304 review: the periodic check (every 15 client ticks) copied the host's
+// quests and scanned them for each, O(N^2), even when neither the host's
+// journal nor this guest's had changed. Only a journal that arrives or a reset
+// of this guest's own journal (a load) needs the copy now.
+TEST_F(CoopClientSessionTest, the_same_host_journal_is_not_applied_again_on_every_check) {
+    net::JournalState journal;
+    net::JournalQuest cure;
+    cure.plotId = "tar_rakghoul_cure";
+    cure.state = 10;
+    net::JournalQuest soldiers;
+    soldiers.plotId = "tar_republic_soldiers";
+    soldiers.state = 20;
+    journal.quests = {cure, soldiers};
+    TestCoopSession::receiveJournal(*_session, journal);
+    ASSERT_EQ(2u, _game->journal().quests().size());
+    ASSERT_EQ(1u, _session->journalsApplied());
+
+    // Nothing sent since: the check leaves this guest's own journal as it is.
+    _game->journal().removeEntry("tar_republic_soldiers");
+    for (int i = 0; i < 10; ++i) {
+        TestCoopSession::applyJournal(*_session);
+    }
+    ASSERT_EQ(1u, _game->journal().quests().size()) << "no copy or scan without a reason";
+    EXPECT_EQ(1u, _session->journalsApplied());
+
+    // A journal the host sends again applies even when it reads as it did.
+    TestCoopSession::receiveJournal(*_session, journal);
+    EXPECT_EQ(2u, _game->journal().quests().size());
+
+    // A load resets this guest's journal: the host's goes back on the check.
+    _game->journal().reset();
+    EXPECT_EQ(0u, _game->journal().quests().size());
+    TestCoopSession::applyJournal(*_session);
+    EXPECT_EQ(2u, _game->journal().quests().size());
+    EXPECT_EQ(10, _game->journal().getEntryState("tar_rakghoul_cure"));
+}
+
+// PR #304 review: the restore mirror was one deque of 256 lines mixing the
+// dialog, message and combat lists, so a few hundred combat lines pushed the
+// dialog history out before a load put it back. MessageLog keeps each list to
+// 64 lines; the mirror follows.
+TEST_F(CoopClientSessionTest, combat_lines_do_not_evict_dialog_history_from_the_restore) {
+    net::MessageLines join;
+    join.reset = true;
+    for (int i = 0; i < 3; ++i) {
+        net::MessageLine said;
+        said.dialog = true;
+        said.speaker = "Zelka Forn";
+        said.text = "Line " + std::to_string(i);
+        join.lines.push_back(said);
+    }
+    TestCoopSession::receiveMessageLines(*_session, join);
+
+    // 300 combat lines, in three batches: more than the mirror keeps.
+    for (int batch = 0; batch < 3; ++batch) {
+        net::MessageLines combat;
+        for (int i = 0; i < 100; ++i) {
+            net::MessageLine hit;
+            hit.type = MessageLog::kFeedbackMessageType;
+            hit.style = static_cast<uint8_t>(MessageLog::Style::Combat);
+            hit.buffer = static_cast<uint8_t>(MessageLog::Buffer::Combat);
+            hit.text = "Hit " + std::to_string(batch * 100 + i);
+            combat.lines.push_back(hit);
+        }
+        TestCoopSession::receiveMessageLines(*_session, combat);
+    }
+
+    // A load empties this guest's lists: the mirror puts the host's back.
+    _game->messageLog().clear();
+    TestCoopSession::restoreMessageLines(*_session);
+    const auto &log = _game->messageLog();
+    ASSERT_EQ(3u, log.dialogEntries().size()) << "the dialog history survives the combat";
+    EXPECT_EQ("Line 0", log.dialogEntries()[0].text);
+    EXPECT_EQ("Line 2", log.dialogEntries()[2].text);
+    ASSERT_EQ(MessageLog::kMaxEntries, log.entries().size()) << "the newest 64 combat lines, as the log keeps them";
+    EXPECT_EQ("Hit 299", log.entries().back().text);
+    EXPECT_EQ(MessageLog::Style::Combat, log.entries().back().style);
 }
 
 TEST_F(CoopSessionTest, a_host_that_asks_holds_a_new_player_until_accepted) {
@@ -14471,6 +14551,30 @@ TEST_F(CoopSessionTest, the_host_s_message_log_goes_to_each_client_whole_then_li
     EXPECT_TRUE(messages[0].reset);
     ASSERT_EQ(1u, messages[0].lines.size());
     EXPECT_EQ("Back on Taris.", messages[0].lines[0].text);
+}
+
+// A line a TLK or a script wrote may hold a control byte. The guest's decoder
+// refuses any line that does (validLogText), and the encoder sent them as they
+// were: one such line cost the whole batch (PR #304 review).
+TEST_F(CoopSessionTest, a_control_byte_in_a_host_line_costs_only_that_byte) {
+    _game->messageLog().addDialog("Zelka Forn", std::string("The cure") + static_cast<char>(7) + " is here.");
+    _game->messageLog().add(MessageLog::kFeedbackMessageType, MessageLog::Style::Combat,
+                            std::string("Sith Soldier attacks Trask") + static_cast<char>(0x1F) + ": hit");
+    _client.send(hello());
+    exchange();
+    _client.inbox.clear();
+    tick();
+    auto messages = _client.take<net::MessageLines>(net::MessageType::MessageLines);
+    ASSERT_EQ(1u, messages.size()) << "one control byte does not cost the batch";
+    EXPECT_TRUE(messages[0].reset);
+    bool dialog = false;
+    bool combat = false;
+    for (const auto &line : messages[0].lines) {
+        dialog = dialog || (line.dialog && line.speaker == "Zelka Forn" && line.text == "The cure is here.");
+        combat = combat || (!line.dialog && line.text == "Sith Soldier attacks Trask: hit");
+    }
+    EXPECT_TRUE(dialog) << "the strip leaves the line";
+    EXPECT_TRUE(combat) << "and every other line of the batch";
 }
 
 // Guest scenes (docs/guest_scenes.md)

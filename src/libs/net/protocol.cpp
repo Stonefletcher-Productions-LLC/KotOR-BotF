@@ -3213,8 +3213,27 @@ static bool validLogText(const std::string &text) {
     return true;
 }
 
+/**
+ * A decoder refuses a line that holds a control byte (validLogText), so
+ * encoding drops the ones it would refuse: one stray byte in one line must
+ * not cost the client the whole batch. 0x7F passes both ways, as it did
+ * before. The result is clipped to kMaxMessageLineBytes like the decoder's
+ * own limit.
+ */
 static std::string clipLogText(const std::string &text) {
-    return text.size() > kMaxMessageLineBytes ? text.substr(0, kMaxMessageLineBytes) : text;
+    std::string out;
+    out.reserve(std::min(text.size(), kMaxMessageLineBytes));
+    for (char c : text) {
+        if (out.size() >= kMaxMessageLineBytes) {
+            break;
+        }
+        auto byte = static_cast<unsigned char>(c);
+        if (byte < 0x20 && c != '\n' && c != '\r' && c != '\t') {
+            continue;
+        }
+        out.push_back(c);
+    }
+    return out;
 }
 
 std::vector<uint8_t> encode(const MessageLines &m) {

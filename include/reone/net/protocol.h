@@ -1307,7 +1307,9 @@ struct MessageLine {
  * Host -> client, reliable: the lines the host's message log gained since the
  * last MessageLines this client was sent. With reset set, the lines are the
  * host's whole log, and the client's lists start over from them (a join, or
- * the host's log cleared by a load).
+ * the host's log cleared by a load). Encoding drops control bytes other than
+ * tab and line breaks from a line (a decoder refuses a line that holds one),
+ * and clips each to kMaxMessageLineBytes.
  */
 struct MessageLines {
     bool reset {false};

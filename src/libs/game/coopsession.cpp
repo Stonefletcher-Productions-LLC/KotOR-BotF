@@ -3870,6 +3870,7 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
         ok = decode(data, journal);
         if (ok) {
             _hostJournal = std::move(journal);
+            ++_hostJournalRevision;
             clientApplyJournal();
         }
         break;

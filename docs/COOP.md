@@ -153,6 +153,11 @@ inventory is. Scripts run only on the host, so the host sends every guest:
 - **Its message log** (`MessageLines`): the whole log when the guest joins or
   the host loads a save, then each new line. The guest's Messages screen shows
   the conversation lines and the feedback and combat lines the host logged.
+  A control byte in a line (a TLK or a script's text) is dropped as the line is
+  encoded: a guest refuses a batch that holds one, and one stray byte must not
+  cost the log. The guest keeps each list to what its message log holds (64
+  lines in the conversation list, 64 in each message list), so a stretch of
+  combat never pushes the conversation history out of what a load puts back.
 
 Code: `coopjournal.cpp`. Builds up to v0.2.17 sent neither, so a guest's
 Quests and Messages screens were empty.
