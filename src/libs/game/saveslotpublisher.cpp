@@ -6,9 +6,11 @@
 #include <array>
 #include <atomic>
 #include <cctype>
+#include <chrono>
 #include <fstream>
 #include <iomanip>
 #include <limits>
+#include <mutex>
 #include <random>
 #include <set>
 #include <sstream>
@@ -88,7 +90,24 @@ struct ValidatedSlot {
     size_t nestedModules {0};
 };
 
+// Publications run on a save worker as well as on the simulation thread.
+std::mutex activeTargetsMutex;
 std::set<std::string> activeTargets;
+
+/** Milliseconds since the last lap, for a publication's timings. */
+class Stopwatch {
+public:
+    float lap() {
+        auto now = std::chrono::steady_clock::now();
+        float milliseconds =
+            std::chrono::duration<float, std::milli>(now - _mark).count();
+        _mark = now;
+        return milliseconds;
+    }
+
+private:
+    std::chrono::steady_clock::time_point _mark {std::chrono::steady_clock::now()};
+};
 
 std::string lower(std::string value) {
     boost::algorithm::to_lower(value);
@@ -985,10 +1004,12 @@ void removeTree(const std::filesystem::path &path) {
 class ActiveTargetGuard {
 public:
     explicit ActiveTargetGuard(std::string target) : _target(std::move(target)) {
+        std::lock_guard<std::mutex> lock(activeTargetsMutex);
         _active = activeTargets.insert(_target).second;
     }
     ~ActiveTargetGuard() {
         if (_active) {
+            std::lock_guard<std::mutex> lock(activeTargetsMutex);
             activeTargets.erase(_target);
         }
     }
@@ -1138,11 +1159,14 @@ SaveSlotPublishResult SaveSlotPublisher::publish(
     std::filesystem::path backupPath;
     std::filesystem::path markerFile;
     try {
+        SaveSlotPublishTimings timings;
+        Stopwatch stopwatch;
         try {
             validateExpectedInput(input);
         } catch (const std::exception &e) {
             return failure(SaveSlotPublishError::InvalidInput, e.what());
         }
+        timings.validateInputMs = stopwatch.lap();
         auto targetKey = lower(
             input.target.directory.lexically_normal().string());
         ActiveTargetGuard guard(targetKey);
@@ -1161,12 +1185,15 @@ SaveSlotPublishResult SaveSlotPublisher::publish(
             }
         }
 
+        timings.recoverMs = stopwatch.lap();
+
         ExpectedSlot expected;
         try {
             expected = compose(input);
         } catch (const std::exception &e) {
             return failure(SaveSlotPublishError::CompositionFailure, e.what());
         }
+        timings.encodeMs = stopwatch.lap();
         if (inject(input, SaveSlotPublishCheckpoint::AfterOuterPackaging)) {
             return failure(
                 SaveSlotPublishError::PackagingFailure,
@@ -1197,6 +1224,7 @@ SaveSlotPublishResult SaveSlotPublisher::publish(
                     "Injected failure during candidate write");
             }
         }
+        timings.writeMs = stopwatch.lap();
         if (inject(input, SaveSlotPublishCheckpoint::BeforeCandidateValidation)) {
             removeTree(candidatePath);
             return failure(
@@ -1204,6 +1232,7 @@ SaveSlotPublishResult SaveSlotPublisher::publish(
                 "Injected failure before candidate validation");
         }
         validateSlot(candidatePath, &expected);
+        timings.verifyCandidateMs = stopwatch.lap();
 
         TransactionMarker marker;
         marker.targetName = targetName;
@@ -1265,6 +1294,8 @@ SaveSlotPublishResult SaveSlotPublisher::publish(
                 "Invalid published target was rolled back");
         }
 
+        timings.commitMs = stopwatch.lap();
+
         ValidatedSlot published;
         try {
             published = validateSlot(input.target.directory, &expected);
@@ -1291,6 +1322,7 @@ SaveSlotPublishResult SaveSlotPublisher::publish(
         }
         marker.phase = TransactionPhase::NewTargetReopened;
         writeMarker(markerFile, marker);
+        timings.verifyPublishedMs = stopwatch.lap();
 
         SaveSlotPublishResult result;
         result.publishedSlot = input.target;
@@ -1304,6 +1336,7 @@ SaveSlotPublishResult SaveSlotPublisher::publish(
             result.cleanupPending = true;
             result.message =
                 "Durable save published; transaction cleanup remains pending";
+            result.timings = timings;
             return result;
         }
         try {
@@ -1317,6 +1350,8 @@ SaveSlotPublishResult SaveSlotPublisher::publish(
             result.message = std::string(
                 "Durable save published; cleanup remains pending: ") + e.what();
         }
+        timings.cleanupMs = stopwatch.lap();
+        result.timings = timings;
         return result;
     } catch (const std::invalid_argument &e) {
         return failure(SaveSlotPublishError::InvalidInput, e.what());

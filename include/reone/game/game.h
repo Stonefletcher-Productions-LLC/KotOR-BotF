@@ -1690,7 +1690,11 @@ public:
     }
     SaveEligibilityReason saveEligibility(bool requireStablePoint = false) const;
     /** A save is waiting for its frame boundary or running (the dedicated host waits on this). */
-    bool isSaveBusy() const { return _pendingSave.has_value() || _saveInProgress; }
+    bool isSaveBusy() const {
+        return _pendingSave.has_value() || _saveInProgress || _asyncSave != nullptr;
+    }
+    /** Waits for any background save publication to finish and finalizes it. */
+    void drainAsyncSave();
 
     // Clear state of the current game before loading a new game.
     void resetGame();
@@ -3301,10 +3305,13 @@ private:
     /** Counts \p dt toward the wait unless the world is held, time is stopped or a movie plays. */
     void advanceDialogGate(float dt);
 
+    struct AsyncSaveState;
+
     std::optional<SaveRequest> _pendingSave;
     std::optional<SaveResult> _lastSaveResult;
     uint64_t _nextSaveRequestId {1};
     bool _saveInProgress {false};
+    std::shared_ptr<AsyncSaveState> _asyncSave;
     bool _transitionInProgress {false};
     bool _atStableSavePoint {false};
     SaveOrchestrationSeams _saveSeams;
@@ -3628,11 +3635,27 @@ private:
         const std::string &entry,
         std::shared_ptr<const resource::SaveWorkingState> workingState);
     void processPendingSave();
+    void pollAsyncSave();
+    void drainAsyncSave(bool allowAdopt, bool finalize);
+    bool hasAsyncCheckpoint() const;
     void finalizeSaveRequest(const SaveRequest &request, SaveResult result);
-    SaveResult executeSave(SaveRequest request);
+    SaveResult completeAsyncSave(AsyncSaveState &state, bool async, bool allowAdopt);
+    std::optional<SaveResult> startSave(SaveRequest request);
     /**
-     * Serializes and publishes a save over \p workingState. A template-world
+     * Captures a save over \p workingState and either hands publication to the
+     * thread pool (returning std::nullopt) or publishes inline when no async
+     * worker is available (returning the terminal SaveResult). A template-world
      * save stores no state for the module it names.
+     */
+    std::optional<SaveResult> startSavePublication(
+        const SaveRequest &request,
+        std::shared_ptr<const resource::SaveWorkingState> workingState,
+        std::optional<TemplateWorldSave> templateWorld,
+        bool adoptPublished,
+        bool allowAsync);
+    /**
+     * Serializes and publishes a save synchronously over \p workingState.
+     * A template-world save stores no state for the module it names.
      */
     SaveResult publishSave(
         const SaveRequest &request,
@@ -3640,8 +3663,6 @@ private:
         std::optional<TemplateWorldSave> templateWorld,
         bool adoptPublished);
     SaveMetadataInput buildSaveMetadata(const SaveRequest &request) const;
-    resource::SaveSlotDescriptor saveTarget(const SaveRequest &request) const;
-    std::map<std::string, ByteBuffer> currentLooseSavePassthrough() const;
     /** Host: read the co-op loot ledger from the loaded slot, if it has one. */
     void restoreCoopLootFromSave();
     std::optional<ByteBuffer> captureSaveScreenshot();

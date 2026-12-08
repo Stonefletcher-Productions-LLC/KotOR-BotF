@@ -705,6 +705,7 @@ void SaveLoad::deleteGame(uint32_t number) {
         _confirmation->showConfirm(
             _services.resource.strings.getText(kStrRefConfirmDelete),
             [this, number]() {
+                _game.drainAsyncSave();
                 auto confirmed = findSave(number);
                 const int row = _controls.LB_GAMES->selectedItemIndex();
                 if (!confirmed ||
@@ -716,6 +717,7 @@ void SaveLoad::deleteGame(uint32_t number) {
             });
         return;
     }
+    _game.drainAsyncSave();
     const int row = _controls.LB_GAMES->selectedItemIndex();
     if (!deleteSavedGame(_game.gamePath(), save->descriptor)) {
         showStatus("The selected save could not be deleted.");

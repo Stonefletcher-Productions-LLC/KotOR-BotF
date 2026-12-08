@@ -1,9 +1,13 @@
 /* Copyright (c) 2026 The reone project contributors */
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <fstream>
 #include <functional>
+#include <future>
 #include <iterator>
+#include <thread>
 
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
@@ -21,13 +25,17 @@
 #include "reone/game/object/creature.h"
 #include "reone/game/object/module.h"
 #include "reone/graphics/format/tgareader.h"
+#include "reone/graphics/format/tgawriter.h"
 #include "reone/resource/2da.h"
 #include "reone/resource/exception/notfound.h"
+#include "reone/resource/format/erfwriter.h"
+#include "reone/resource/format/gffreader.h"
 #include "reone/resource/format/gffwriter.h"
 #include "reone/resource/layout.h"
 #include "reone/resource/saveworkingstate.h"
 #include "reone/scene/node/camera.h"
 #include "reone/system/stream/memoryinput.h"
+#include "reone/system/threadpool.h"
 
 #include <cstring>
 
@@ -2108,3 +2116,554 @@ INSTANTIATE_TEST_SUITE_P(
     [](const ::testing::TestParamInfo<GameID> &info) {
         return info.param == GameID::TSL ? "TSL" : "KotOR";
     });
+
+namespace {
+
+ByteBuffer encodeTestGff(const std::string &signature, const Gff &root) {
+    return GffWriter(GffFileFormat::v32(signature), root).toBytes();
+}
+
+std::shared_ptr<Gff> decodeTestGff(const ByteBuffer &bytes) {
+    ByteBuffer copy(bytes);
+    MemoryInputStream stream(copy);
+    GffReader reader(stream);
+    reader.load();
+    return reader.root();
+}
+
+SavedModuleSnapshot realModuleSnapshot(const std::string &moduleName) {
+    auto areaEntry = Gff::Builder().type(6)
+                         .field(Gff::Field::newResRef("Area_Name", moduleName))
+                         .field(Gff::Field::newDword("ObjectId", 10))
+                         .build();
+    auto playerRecord = Gff::Builder().type(4)
+                            .field(Gff::Field::newDword("ObjectId", 11))
+                            .field(Gff::Field::newByte("Mod_IsPrimaryPlr", 1))
+                            .build();
+    auto ifo = Gff::Builder()
+                   .field(Gff::Field::newResRef("Mod_Entry_Area", moduleName))
+                   .field(Gff::Field::newDword("Mod_Area", 10))
+                   .field(Gff::Field::newDword("Mod_NextObjId0", 30))
+                   .field(Gff::Field::newDword64("Mod_Effect_NxtId", 2))
+                   .field(Gff::Field::newList("Mod_Area_list", {areaEntry}))
+                   .field(Gff::Field::newList("Mod_PlayerList", {playerRecord}))
+                   .field(Gff::Field::newList("Creature List", {}))
+                   .build();
+    auto are = Gff::Builder().build();
+    auto git = Gff::Builder()
+                   .field(Gff::Field::newList("Creature List", {}))
+                   .field(Gff::Field::newList(
+                       "Door List",
+                       {Gff::Builder().type(8)
+                            .field(Gff::Field::newDword("ObjectId", 12))
+                            .field(Gff::Field::newByte("OpenState", 1))
+                            .build()}))
+                   .field(Gff::Field::newList("Placeable List", {}))
+                   .field(Gff::Field::newList("TriggerList", {}))
+                   .field(Gff::Field::newList("Encounter List", {}))
+                   .field(Gff::Field::newList("StoreList", {}))
+                   .field(Gff::Field::newList("WaypointList", {}))
+                   .field(Gff::Field::newList("SoundList", {}))
+                   .field(Gff::Field::newList("List", {}))
+                   .build();
+
+    SavedModuleSnapshot snapshot;
+    snapshot.target = {moduleName, ResType::Sav};
+    snapshot.ifoBytes = encodeTestGff("IFO ", *ifo);
+    snapshot.areBytes = encodeTestGff("ARE ", *are);
+    snapshot.gitBytes = encodeTestGff("GIT ", *git);
+    snapshot.ifo = decodeTestGff(snapshot.ifoBytes);
+    snapshot.are = decodeTestGff(snapshot.areBytes);
+    snapshot.git = decodeTestGff(snapshot.gitBytes);
+    ErfWriter writer;
+    writer.add({"module", ResType::Ifo, snapshot.ifoBytes});
+    writer.add({moduleName, ResType::Are, snapshot.areBytes});
+    writer.add({moduleName, ResType::Git, snapshot.gitBytes});
+    snapshot.archiveBytes = writer.toBytes(ErfWriter::FileType::MOD);
+    return snapshot;
+}
+
+SaveWideSnapshot realSaveWideSnapshot(
+    const std::string &moduleName,
+    const SaveMetadataInput &metadata) {
+    SaveWideSnapshot wide;
+    wide.gameId = GameID::KotOR;
+    wide.moduleName = moduleName;
+    wide.areaName = moduleName;
+    wide.managedOuterResources = {
+        {"inventory", ResType::Res},
+        {"repute", ResType::Fac},
+        {"pc", ResType::Utc}};
+    for (int i = 0; i < 9; ++i) {
+        wide.managedOuterResources.insert({"availnpc" + std::to_string(i), ResType::Utc});
+    }
+
+    auto inventoryBytes = encodeTestGff("INV ", *Gff::Builder().build());
+    auto reputeBytes = encodeTestGff("FAC ", *Gff::Builder().build());
+    wide.outerWorkingResources.emplace(ResourceId("inventory", ResType::Res), inventoryBytes);
+    wide.outerWorkingResources.emplace(ResourceId("repute", ResType::Fac), reputeBytes);
+
+    std::vector<std::shared_ptr<Gff>> npcs;
+    for (int i = 0; i < 9; ++i) {
+        npcs.push_back(Gff::Builder().type(0)
+                           .field(Gff::Field::newByte("PT_NPC_AVAIL", 0))
+                           .field(Gff::Field::newByte("PT_NPC_SELECT", 0))
+                           .build());
+    }
+    auto partyGff = Gff::Builder()
+                        .field(Gff::Field::newInt("PT_CONTROLLED_NP", -1))
+                        .field(Gff::Field::newList("PT_AVAIL_NPCS", std::move(npcs)))
+                        .field(Gff::Field::newList("PT_MEMBERS", {}))
+                        .field(Gff::Field::newByte("PT_NUM_MEMBERS", 0))
+                        .build();
+    auto nfoGff = Gff::Builder()
+                      .field(Gff::Field::newCExoString("LASTMODULE", moduleName))
+                      .field(Gff::Field::newCExoString("AREANAME", moduleName))
+                      .field(Gff::Field::newCExoString("SAVEGAMENAME", metadata.displayName))
+                      .field(Gff::Field::newDword64("TIMESTAMP", metadata.timestamp))
+                      .build();
+    wide.looseSlotResources.emplace(
+        ResourceId("globalvars", ResType::Res),
+        encodeTestGff("GVT ", *Gff::Builder().build()));
+    wide.looseSlotResources.emplace(
+        ResourceId("partytable", ResType::Res),
+        encodeTestGff("PT  ", *partyGff));
+    wide.looseSlotResources.emplace(
+        ResourceId("savenfo", ResType::Res),
+        encodeTestGff("NFO ", *nfoGff));
+
+    for (const auto &[id, bytes] : wide.looseSlotResources) {
+        wide.semanticResources.emplace(id, decodeTestGff(bytes));
+    }
+    for (const auto &[id, bytes] : wide.outerWorkingResources) {
+        wide.semanticResources.emplace(id, decodeTestGff(bytes));
+    }
+    return wide;
+}
+
+ByteBuffer validScreenshotTga() {
+    return graphics::TgaWriter(
+               1, 1, graphics::PixelFormat::RGB8, ByteBuffer {10, 20, 30})
+        .toBytes();
+}
+
+struct AsyncSaveFixture : Test {
+    void SetUp() override {
+        engine.init();
+        pool.init();
+        asyncSystem = std::make_unique<SystemServices>(
+            engine.services().system.clock, pool);
+        asyncServices = std::make_unique<ServicesView>(
+            engine.services().game,
+            engine.services().movie,
+            engine.services().audio,
+            engine.services().graphics,
+            engine.services().scene,
+            engine.services().gui,
+            engine.services().script,
+            engine.services().resource,
+            *asyncSystem);
+
+        ON_CALL(engine.sceneModule().graphs(), get(_))
+            .WillByDefault(ReturnRef(sceneGraph));
+        EXPECT_CALL(engine.sceneModule().graphs(), get(_)).Times(AnyNumber());
+        portraitRows.push_back({"po_live_player", 0, -1, -1, true, 0});
+        EXPECT_CALL(engine.gameModule().portraits(), portraits())
+            .Times(AnyNumber())
+            .WillRepeatedly(ReturnRef(portraitRows));
+
+        game = std::make_unique<Game>(
+            GameID::KotOR, root.path, engine.options(), *asyncServices, console);
+        TestGameModule::installMainMenu(*game);
+        area = game->newArea();
+        player = game->newCreature();
+        player->setMaxHitPoints(10);
+        player->setCurrentHitPoints(10);
+        TestGameModule::setPortraitRow(*player, portraitRows.front());
+        TestGameModule::configureModuleSnapshot(
+            *game, area, player, "module_a", "module_a");
+
+        committed = std::make_shared<const SaveWorkingState>();
+        auto &director = engine.resourceModule().director();
+        EXPECT_CALL(director, committedSaveWorkingState())
+            .Times(AnyNumber())
+            .WillRepeatedly(Invoke([this]() { return committed; }));
+        EXPECT_CALL(director, saveSlotDescriptor())
+            .Times(AnyNumber())
+            .WillRepeatedly(Invoke([this]() { return sourceSlot; }));
+        EXPECT_CALL(director, adoptSaveWorkingState(_))
+            .Times(AnyNumber())
+            .WillRepeatedly(Invoke([this](auto state) {
+                ++workingAdoptions;
+                committed = std::move(state);
+            }));
+        EXPECT_CALL(director, adoptPublishedSave(_, _))
+            .Times(AnyNumber())
+            .WillRepeatedly(Invoke([this](auto descriptor, auto state) {
+                ++publishedAdoptions;
+                sourceSlot = std::move(descriptor);
+                committed = std::move(state);
+            }));
+        EXPECT_CALL(director, saveNames())
+            .Times(AnyNumber())
+            .WillRepeatedly(Return(std::set<std::string> {}));
+
+        destinationIfo = Gff::Builder()
+                             .field(Gff::Field::newResRef("Mod_Entry_Area", "area_b"))
+                             .build();
+        destinationAre = Gff::Builder().build();
+        destinationGit = Gff::Builder().build();
+        EXPECT_CALL(director, prepareModuleLoad(_, _))
+            .Times(AnyNumber())
+            .WillRepeatedly(Invoke([this](
+                                       const std::string &name,
+                                       std::shared_ptr<const SaveWorkingState>) {
+                return PreparedModuleLoadTestFactory::validated(
+                    name, destinationIfo, destinationAre, destinationGit);
+            }));
+    }
+
+    // Declared in teardown-safe order: game drains before pool shuts down.
+    test::TmpDir root {"reone_save_coordinator_async_save"};
+    TestEngine engine;
+    ThreadPool pool {1};
+    std::unique_ptr<SystemServices> asyncSystem;
+    std::unique_ptr<ServicesView> asyncServices;
+    NiceMock<scene::MockSceneGraph> sceneGraph;
+    StubConsole console;
+    std::unique_ptr<Game> game;
+    std::shared_ptr<Area> area;
+    std::shared_ptr<Creature> player;
+    std::shared_ptr<const SaveWorkingState> committed;
+    std::optional<SaveSlotDescriptor> sourceSlot;
+    std::vector<Portrait> portraitRows;
+    std::vector<SaveRequest> terminalRequests;
+    std::vector<SaveResult> terminalResults;
+    int workingAdoptions {0};
+    int publishedAdoptions {0};
+    std::shared_ptr<Gff> destinationIfo;
+    std::shared_ptr<Gff> destinationAre;
+    std::shared_ptr<Gff> destinationGit;
+};
+
+} // namespace
+
+TEST_F(AsyncSaveFixture, async_publish_produces_identical_bytes_and_populates_timings) {
+    auto configureRealSeams = [this](Game &targetGame) {
+        SaveOrchestrationSeams seams;
+        seams.captureModule = [](const Game &, const std::string &group) {
+            ModuleSnapshotResult result;
+            result.snapshot = realModuleSnapshot(group);
+            return result;
+        };
+        seams.captureSaveWide = [](const Game &, SaveMetadataInput metadata) {
+            SaveWideSnapshotResult result;
+            result.snapshot = realSaveWideSnapshot("module_a", metadata);
+            return result;
+        };
+        seams.captureScreenshot = []() -> std::optional<ByteBuffer> {
+            return validScreenshotTga();
+        };
+        seams.timestamp = []() { return 130950622286030000ULL; };
+        seams.terminalResult = [this](const SaveRequest &request,
+                                      const SaveResult &result) {
+            terminalRequests.push_back(request);
+            terminalResults.push_back(result);
+        };
+        // Leave seams.publish unset so the real SaveSlotPublisher writes to disk.
+        TestGameModule::configureSaveOrchestration(targetGame, std::move(seams));
+    };
+
+    // Synchronous baseline using engine's MockThreadPool.
+    auto syncGame = std::make_unique<Game>(
+        GameID::KotOR, root.path, engine.options(), engine.services(), console);
+    TestGameModule::installMainMenu(*syncGame);
+    auto syncArea = syncGame->newArea();
+    auto syncPlayer = syncGame->newCreature();
+    TestGameModule::setPortraitRow(*syncPlayer, portraitRows.front());
+    TestGameModule::configureModuleSnapshot(
+        *syncGame, syncArea, syncPlayer, "module_a", "module_a");
+    configureRealSeams(*syncGame);
+
+    ASSERT_EQ(SaveStatus::Accepted,
+              syncGame->requestManualSave(20, "Identical Save").status);
+    TestGameModule::processPendingSave(*syncGame);
+    ASSERT_TRUE(syncGame->lastSaveResult());
+    ASSERT_EQ(SaveStatus::DurableSuccess, syncGame->lastSaveResult()->status);
+    EXPECT_FALSE(syncGame->lastSaveResult()->timings.async);
+    const auto syncSlot = *syncGame->lastSaveResult()->publishedSlot;
+
+    // Reset committed state so both saves start from the exact same base.
+    committed = std::make_shared<const SaveWorkingState>();
+    sourceSlot.reset();
+    publishedAdoptions = 0;
+    configureRealSeams(*game);
+
+    ASSERT_EQ(SaveStatus::Accepted,
+              game->requestManualSave(21, "Identical Save").status);
+    TestGameModule::processPendingSave(*game);
+    game->drainAsyncSave();
+
+    ASSERT_TRUE(game->lastSaveResult());
+    ASSERT_EQ(SaveStatus::DurableSuccess, game->lastSaveResult()->status);
+    EXPECT_TRUE(game->lastSaveResult()->durable);
+    EXPECT_TRUE(game->lastSaveResult()->timings.async);
+    EXPECT_GE(game->lastSaveResult()->timings.publish.totalMs(), 0.0f);
+    EXPECT_EQ(1, publishedAdoptions);
+    ASSERT_TRUE(committed);
+    EXPECT_TRUE(committed->contains({"module_a", ResType::Sav}));
+    EXPECT_TRUE(committed->contains({"inventory", ResType::Res}));
+    EXPECT_TRUE(committed->contains({"repute", ResType::Fac}));
+
+    const auto asyncSlot = *game->lastSaveResult()->publishedSlot;
+    for (const char *file :
+         {"SAVEGAME.sav", "GLOBALVARS.res", "PARTYTABLE.res", "savenfo.res", "Screen.tga"}) {
+        EXPECT_EQ(
+            readSlotFile(syncSlot.directory / file),
+            readSlotFile(asyncSlot.directory / file))
+            << "Mismatch in published file " << file;
+    }
+}
+
+TEST_F(AsyncSaveFixture, async_publish_keeps_game_unblocked_while_worker_runs_and_rejects_overlap) {
+    std::promise<void> workerStarted;
+    std::promise<void> allowFinish;
+    auto allowFinishFuture = allowFinish.get_future().share();
+
+    SaveOrchestrationSeams seams;
+    seams.captureModule = [](const Game &, const std::string &group) {
+        return moduleSnapshot(group);
+    };
+    seams.captureSaveWide = [](const Game &, SaveMetadataInput) {
+        return saveWideSnapshot("module_a");
+    };
+    seams.publish = [&workerStarted, allowFinishFuture](SaveSlotPackageInput input) {
+        workerStarted.set_value();
+        allowFinishFuture.wait();
+        SaveSlotPublishResult result;
+        result.publishedSlot = input.target;
+        result.committedWorkingState = std::make_shared<const SaveWorkingState>();
+        result.durable = true;
+        result.message = "async published";
+        return result;
+    };
+    seams.terminalResult = [this](const SaveRequest &request,
+                                  const SaveResult &result) {
+        terminalRequests.push_back(request);
+        terminalResults.push_back(result);
+    };
+    TestGameModule::configureSaveOrchestration(*game, std::move(seams));
+
+    auto accepted = game->requestManualSave(30, "Background");
+    ASSERT_EQ(SaveStatus::Accepted, accepted.status);
+    TestGameModule::processPendingSave(*game);
+    workerStarted.get_future().wait();
+
+    EXPECT_TRUE(game->isSaveBusy());
+    EXPECT_EQ(SaveEligibilityReason::SaveInProgress, game->saveEligibility());
+    EXPECT_EQ(SaveStatus::Busy, game->requestQuickSave().status);
+    ASSERT_TRUE(game->lastSaveResult());
+    EXPECT_EQ(SaveStatus::Accepted, game->lastSaveResult()->status);
+    EXPECT_EQ(0, publishedAdoptions);
+    EXPECT_TRUE(terminalResults.empty());
+
+    // Simulation updates keep running without blocking while the worker writes.
+    game->update(0.016f);
+    EXPECT_TRUE(game->isSaveBusy());
+
+    allowFinish.set_value();
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (game->isSaveBusy() && std::chrono::steady_clock::now() < deadline) {
+        game->update(0.016f);
+        if (game->isSaveBusy()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+    }
+
+    EXPECT_FALSE(game->isSaveBusy());
+    ASSERT_TRUE(game->lastSaveResult());
+    EXPECT_EQ(SaveStatus::DurableSuccess, game->lastSaveResult()->status);
+    EXPECT_TRUE(game->lastSaveResult()->timings.async);
+    EXPECT_EQ(1, publishedAdoptions);
+    ASSERT_EQ(1u, terminalResults.size());
+    EXPECT_EQ(accepted.requestId, terminalResults[0].requestId);
+}
+
+TEST_F(AsyncSaveFixture, concurrent_working_state_mutation_is_preserved_when_async_save_completes) {
+    std::promise<void> workerStarted;
+    std::promise<void> allowFinish;
+    auto allowFinishFuture = allowFinish.get_future().share();
+
+    SaveOrchestrationSeams seams;
+    seams.captureModule = [](const Game &, const std::string &group) {
+        return moduleSnapshot(group);
+    };
+    seams.captureSaveWide = [](const Game &, SaveMetadataInput) {
+        return saveWideSnapshot("module_a");
+    };
+    seams.publish = [&workerStarted, allowFinishFuture](SaveSlotPackageInput input) {
+        workerStarted.set_value();
+        allowFinishFuture.wait();
+        SaveSlotPublishResult result;
+        result.publishedSlot = input.target;
+        result.committedWorkingState = std::make_shared<const SaveWorkingState>();
+        result.durable = true;
+        result.message = "async published";
+        return result;
+    };
+    seams.terminalResult = [this](const SaveRequest &request,
+                                  const SaveResult &result) {
+        terminalRequests.push_back(request);
+        terminalResults.push_back(result);
+    };
+    TestGameModule::configureSaveOrchestration(*game, std::move(seams));
+
+    ASSERT_EQ(SaveStatus::Accepted, game->requestManualSave(31, "Concurrent").status);
+    TestGameModule::processPendingSave(*game);
+    workerStarted.get_future().wait();
+
+    // Simulate a live working-state update (e.g. saveRosterRecord) while the
+    // worker is publishing the earlier snapshot.
+    auto candidate = SaveWorkingStateCandidate::fromCommitted(committed);
+    candidate.put({"availnpc0", ResType::Utc}, ByteBuffer {'n', 'e', 'w'});
+    auto newerCommitted = candidate.freeze();
+    engine.resourceModule().director().adoptSaveWorkingState(newerCommitted);
+
+    allowFinish.set_value();
+    game->drainAsyncSave();
+
+    ASSERT_TRUE(game->lastSaveResult());
+    EXPECT_EQ(SaveStatus::DurableSuccess, game->lastSaveResult()->status);
+    EXPECT_TRUE(game->lastSaveResult()->durable);
+    EXPECT_EQ(0, publishedAdoptions);
+    EXPECT_EQ(newerCommitted, committed);
+    EXPECT_TRUE(committed->contains({"availnpc0", ResType::Utc}));
+}
+
+TEST_F(AsyncSaveFixture, retire_runtime_session_drains_inflight_save_without_adopting) {
+    std::promise<void> workerStarted;
+    std::promise<void> allowFinish;
+    auto allowFinishFuture = allowFinish.get_future().share();
+
+    SaveOrchestrationSeams seams;
+    seams.captureModule = [](const Game &, const std::string &group) {
+        return moduleSnapshot(group);
+    };
+    seams.captureSaveWide = [](const Game &, SaveMetadataInput) {
+        return saveWideSnapshot("module_a");
+    };
+    seams.publish = [&workerStarted, allowFinishFuture](SaveSlotPackageInput input) {
+        workerStarted.set_value();
+        allowFinishFuture.wait();
+        SaveSlotPublishResult result;
+        result.publishedSlot = input.target;
+        result.committedWorkingState = std::make_shared<const SaveWorkingState>();
+        result.durable = true;
+        result.message = "drained on retirement";
+        return result;
+    };
+    seams.terminalResult = [this](const SaveRequest &request,
+                                  const SaveResult &result) {
+        terminalRequests.push_back(request);
+        terminalResults.push_back(result);
+    };
+    TestGameModule::configureSaveOrchestration(*game, std::move(seams));
+
+    ASSERT_EQ(SaveStatus::Accepted, game->requestManualSave(32, "Retire").status);
+    TestGameModule::processPendingSave(*game);
+    workerStarted.get_future().wait();
+
+    std::thread unblocker([&allowFinish]() {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        allowFinish.set_value();
+    });
+    game->retireRuntimeSession();
+    unblocker.join();
+
+    EXPECT_FALSE(game->isSaveBusy());
+    EXPECT_EQ(0, publishedAdoptions);
+    ASSERT_EQ(1u, terminalResults.size());
+    EXPECT_EQ(SaveStatus::DurableSuccess, terminalResults[0].status);
+}
+
+TEST_F(AsyncSaveFixture, deferred_save_precedes_transition_snapshot_with_real_thread_pool) {
+    std::vector<std::string> events;
+    int captures = 0;
+    SaveOrchestrationSeams seams;
+    seams.captureScreenshot = [&events]() -> std::optional<ByteBuffer> {
+        events.push_back("screenshot");
+        return std::nullopt;
+    };
+    seams.captureModule = [&events, &captures](const Game &, const std::string &group) {
+        events.push_back(++captures == 1 ? "save-snapshot" : "transition-snapshot");
+        if (captures == 2) {
+            ModuleSnapshotResult failed;
+            failed.error = ModuleSnapshotError::EncodingFailure;
+            failed.message = "stop before destination teardown";
+            return failed;
+        }
+        return moduleSnapshot(group);
+    };
+    seams.captureSaveWide = [](const Game &, SaveMetadataInput) {
+        return saveWideSnapshot("module_a");
+    };
+    seams.publish = [&events](SaveSlotPackageInput input) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        events.push_back("publish");
+        SaveSlotPublishResult result;
+        result.publishedSlot = input.target;
+        result.committedWorkingState = std::make_shared<const SaveWorkingState>();
+        result.durable = true;
+        return result;
+    };
+    TestGameModule::configureSaveOrchestration(*game, std::move(seams));
+    ASSERT_EQ(SaveStatus::Accepted, game->requestAutoSave().status);
+    game->scheduleModuleTransition("module_b", "");
+
+    game->update(0.016f);
+
+    EXPECT_THAT(events, ElementsAre(
+        "screenshot", "save-snapshot", "publish", "transition-snapshot"));
+    EXPECT_EQ("module_a", game->module()->name());
+    EXPECT_FALSE(game->isSaveBusy());
+}
+
+TEST_F(AsyncSaveFixture, destructor_drains_inflight_async_save_cleanly) {
+    std::promise<void> workerStarted;
+    std::promise<void> allowFinish;
+    auto allowFinishFuture = allowFinish.get_future().share();
+    std::atomic<bool> publishCompleted {false};
+
+    SaveOrchestrationSeams seams;
+    seams.captureModule = [](const Game &, const std::string &group) {
+        return moduleSnapshot(group);
+    };
+    seams.captureSaveWide = [](const Game &, SaveMetadataInput) {
+        return saveWideSnapshot("module_a");
+    };
+    seams.publish = [&workerStarted, allowFinishFuture, &publishCompleted](
+                        SaveSlotPackageInput input) {
+        workerStarted.set_value();
+        allowFinishFuture.wait();
+        publishCompleted = true;
+        SaveSlotPublishResult result;
+        result.publishedSlot = input.target;
+        result.committedWorkingState = std::make_shared<const SaveWorkingState>();
+        result.durable = true;
+        return result;
+    };
+    TestGameModule::configureSaveOrchestration(*game, std::move(seams));
+
+    ASSERT_EQ(SaveStatus::Accepted, game->requestManualSave(33, "Shutdown").status);
+    TestGameModule::processPendingSave(*game);
+    workerStarted.get_future().wait();
+
+    std::thread unblocker([&allowFinish]() {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        allowFinish.set_value();
+    });
+    game.reset();
+    unblocker.join();
+
+    EXPECT_TRUE(publishCompleted.load());
+}

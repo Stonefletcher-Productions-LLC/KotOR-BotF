@@ -1955,6 +1955,7 @@ void Game::updateFrame(float frameTime) {
     processCoopSessionRequest();
     updateCoopLogPrompt();
     pollCoopPreparation(); // file workers finish on the main thread, even in menus/movies
+    pollAsyncSave();       // background save publications adopt and finalize on the main thread
     updatePad(frameTime);
     // Last frame's blend is presentation only: gone before anything else runs.
     scene::interp::restore();
@@ -2976,6 +2977,7 @@ bool Game::loadModule(
     const std::string &name,
     std::string entry,
     bool initialSaveRestore) {
+    drainAsyncSave();
     info("Preparing module '" + name + "'");
     // Every module the sequel loads but 950COR opens the music list's songs
     // of its planet, the leading digit of its name.
@@ -3220,6 +3222,7 @@ bool Game::loadPreparedModule(
         debug(LogChannel::Global, "Module '%s' %s took %d ms", name, phase, toMillis(now - phaseStart));
         phaseStart = now;
     };
+    drainAsyncSave();
     _transitionInProgress = true;
     struct TransitionGuard {
         bool &value;
@@ -3243,6 +3246,7 @@ bool Game::loadPreparedModule(
 
     std::vector<PartyTransitionState> partyTransitionState;
     std::vector<TravellingCompanion> travellingCompanions;
+    bool entryAutosaved = false;
 
     // Exit scripts are part of the source module's last observable state. The
     // resulting working state remains a candidate until the resource/runtime
@@ -3306,6 +3310,7 @@ bool Game::loadPreparedModule(
         // enters the module again.
         if (autosavesOnEntering(name)) {
             writeEntryAutosave(prepared, entry, sourceWorkingState);
+            entryAutosaved = true;
         }
         endPhase("leaving the source module");
     }
@@ -3331,6 +3336,7 @@ bool Game::loadPreparedModule(
                                  &commitStarted,
                                  &loaded,
                                  partyCarriedOver,
+                                 entryAutosaved,
                                  &endPhase,
                                  loadStart]() {
             try {
@@ -3501,7 +3507,7 @@ bool Game::loadPreparedModule(
 
                 info(LogChannel::Global, "Module '%s' loaded in %d ms", name, toMillis(std::chrono::steady_clock::now() - loadStart));
                 deleteSaveGroupOnEnter(name);
-                if (!initialSaveRestore) {
+                if (!initialSaveRestore && !entryAutosaved) {
                     queueAutosaveOnEnter(name);
                 }
                 // The area checkpoint (CO-OP_DESIGN.md "Party wipe"): every area
@@ -3640,7 +3646,11 @@ void Game::retireSavedObjectGraph() {
 }
 
 void Game::retireRuntimeSession() {
-    // Stable-frame save execution is synchronous and cannot ordinarily overlap
+    // Finish any already-captured background publication before tearing down
+    // the session so its on-disk slot completes durably without adopting onto
+    // the retiring session.
+    drainAsyncSave(/*allowAdopt=*/false, /*finalize=*/true);
+    // Stable-frame save capture is synchronous and cannot ordinarily overlap
     // retirement. A re-entrant retirement from an injected/service callback is
     // an invariant violation; the local request owner in processPendingSave()
     // still remains responsible for terminalization.
@@ -3918,6 +3928,7 @@ Game::PreparedSaveLoad Game::prepareSaveLoad(const resource::SaveSlotDescriptor 
 }
 
 bool Game::loadGame(const resource::SaveSlotDescriptor &slot) {
+    drainAsyncSave();
     info(LogChannel::Global, "Loading savegame '%s'", slot.directory.filename().string());
 
     // Resolve and validate the replacement before anything is given up. A
@@ -5630,6 +5641,7 @@ bool Game::isRuntimeObjectAttachable(const Object &object) const {
 }
 
 Game::~Game() {
+    drainAsyncSave(/*allowAdopt=*/false, /*finalize=*/false);
     shutdownCoopPreparation();
     // Session teardown uses the script runner and other live game services.
     _coop.reset();
@@ -10993,6 +11005,7 @@ std::shared_ptr<Creature> Game::spawnPuppet(int puppet, const glm::vec3 &positio
 }
 
 void Game::openSaveLoad(SaveLoadMode mode) {
+    drainAsyncSave();
     setRelativeMouseMode(false);
     setCursorType(CursorType::Default);
     _saveLoad->setMode(mode);
@@ -14704,6 +14717,9 @@ bool Game::canRetryArea() const {
     if (!_module) {
         return false;
     }
+    if (hasAsyncCheckpoint()) {
+        return true;
+    }
     auto saves = discoverSavedGames(_path);
     return areaCheckpoint(saves) != nullptr;
 }
@@ -14712,6 +14728,7 @@ bool Game::retryArea() {
     if (!_module) {
         return false;
     }
+    drainAsyncSave();
     auto saves = discoverSavedGames(_path);
     auto save = areaCheckpoint(saves);
     if (!save) {
@@ -14758,6 +14775,7 @@ bool Game::chooseDefeatOption(const std::string &choice) {
 }
 
 bool Game::loadLastSave() {
+    drainAsyncSave();
     auto saves = discoverSavedGames(_path);
     const SavedGame *latest = nullptr;
     std::filesystem::file_time_type latestTime;
@@ -14934,7 +14952,7 @@ void Game::processAutosaveOnEnter() {
 void Game::processCheckpointOnEnter() {
     // After the retail autosave (one save request at a time), never instead
     // of it. It does not count as a save for the autosave interval.
-    if (!_checkpointOnEnterPending || _autosaveOnEnterPending || _pendingSave || _saveInProgress) {
+    if (!_checkpointOnEnterPending || _autosaveOnEnterPending || isSaveBusy()) {
         return;
     }
     if (saveEligibility(false) != SaveEligibilityReason::None || _nextModule.size() > 0) {

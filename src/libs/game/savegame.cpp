@@ -4,12 +4,16 @@
 #include "reone/game/coopsession.h"
 
 #include <algorithm>
+#include <atomic>
+#include <cctype>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstring>
 #include <ctime>
 #include <fstream>
 #include <iomanip>
+#include <mutex>
 #include <sstream>
 
 #include "reone/game/object/module.h"
@@ -18,12 +22,17 @@
 #include "reone/graphics/context.h"
 #include "reone/graphics/format/tgawriter.h"
 #include "reone/resource/director.h"
+#include "reone/resource/format/gffreader.h"
 #include "reone/resource/parser/gff/are.h"
 #include "reone/resource/parser/gff/ifo.h"
+#include "reone/resource/parser/gff/nfo.h"
 #include "reone/system/exception/validation.h"
 #include "reone/system/fileutil.h"
+#include "reone/system/frameperf.h"
 #include "reone/system/logger.h"
 #include "reone/system/logutil.h"
+#include "reone/system/stream/fileinput.h"
+#include "reone/system/threadpool.h"
 
 namespace reone {
 namespace game {
@@ -266,10 +275,263 @@ const char *saveKindName(SaveKind kind) {
     return "Unknown";
 }
 
+float elapsedMillis(std::chrono::steady_clock::time_point start) {
+    return std::chrono::duration<float, std::milli>(
+               std::chrono::steady_clock::now() - start)
+        .count();
+}
+
+std::string formatSaveTimings(const SaveTimings &timings) {
+    std::ostringstream out;
+    out << std::fixed << std::setprecision(1)
+        << "mode=" << (timings.async ? "async" : "sync")
+        << " capture=" << timings.captureMs << "ms"
+        << " (screen=" << timings.screenshotMs << "ms"
+        << " module=" << timings.moduleSnapshotMs << "ms"
+        << " wide=" << timings.saveWideMs << "ms)"
+        << " worker=" << timings.workerMs << "ms"
+        << " (prep=" << timings.prepareTargetMs << "ms"
+        << " validate=" << timings.publish.validateInputMs << "ms"
+        << " recover=" << timings.publish.recoverMs << "ms"
+        << " encode=" << timings.publish.encodeMs << "ms"
+        << " write=" << timings.publish.writeMs << "ms"
+        << " verifyCand=" << timings.publish.verifyCandidateMs << "ms"
+        << " commit=" << timings.publish.commitMs << "ms"
+        << " verifyPub=" << timings.publish.verifyPublishedMs << "ms"
+        << " cleanup=" << timings.publish.cleanupMs << "ms)"
+        << " adopt=" << timings.adoptMs << "ms";
+    return out.str();
+}
+
+std::optional<uint32_t> parseSaveSlotPrefix(const std::string &name) {
+    if (name.size() < 6 ||
+        !std::all_of(name.begin(), name.begin() + 6,
+                     [](unsigned char ch) { return std::isdigit(ch) != 0; }) ||
+        (name.size() > 6 && name[6] != ' ')) {
+        return std::nullopt;
+    }
+    try {
+        auto value = std::stoul(name.substr(0, 6));
+        if (value > kMaxSemanticSlot) {
+            return std::nullopt;
+        }
+        return static_cast<uint32_t>(value);
+    } catch (const std::exception &) {
+        return std::nullopt;
+    }
+}
+
+bool isCompleteSaveSlotDirectory(const std::filesystem::path &directory) {
+    auto archive = directory / "SAVEGAME.sav";
+    auto nfoPath = directory / "savenfo.res";
+    if (!std::filesystem::is_regular_file(archive) ||
+        !std::filesystem::is_regular_file(nfoPath)) {
+        return false;
+    }
+    try {
+        FileInputStream nfoStream(nfoPath);
+        resource::GffReader reader(nfoStream);
+        reader.load();
+        (void)resource::parseNFO(*reader.root());
+        return true;
+    } catch (const std::exception &) {
+        return false;
+    }
+}
+
+resource::SaveSlotDescriptor resolveSaveTarget(
+    const std::filesystem::path &gamePath,
+    const SaveRequest &request) {
+    std::ostringstream prefix;
+    prefix << std::setw(6) << std::setfill('0') << request.slot;
+    auto saves = savedGamesDirectory(gamePath);
+    // A save keeps the user-entered title in SAVEGAMENAME. Manual directory
+    // suffixes use the allocation sequence after reserved quick/autosave slots.
+    // Existing exact slot directories are retained below for overwrite identity.
+    auto suffix = request.slot == kAreaCheckpointSlot ? std::string("AREACHECKPOINT")
+                  : request.slot >= 2               ? "Game" + std::to_string(request.slot - 1)
+                                                    : request.displayName;
+    auto directory = saves / (prefix.str() + " - " + suffix);
+    // Durable storage identity is the numeric slot. Reuse an existing complete slot
+    // even if its directory suffix differs from the newly entered display
+    // name; the authoritative user-facing name lives in savenfo.res.
+    if (std::filesystem::is_directory(saves)) {
+        std::optional<std::filesystem::path> bestDirectory;
+        std::filesystem::file_time_type bestModified {};
+        for (const auto &entry : std::filesystem::directory_iterator(saves)) {
+            auto status = entry.symlink_status();
+            if (std::filesystem::is_symlink(status) ||
+                !std::filesystem::is_directory(status)) {
+                continue;
+            }
+            auto slot = parseSaveSlotPrefix(entry.path().filename().string());
+            if (!slot || *slot != request.slot) {
+                continue;
+            }
+            if (!isCompleteSaveSlotDirectory(entry.path())) {
+                continue;
+            }
+            std::error_code ec;
+            auto modified = std::filesystem::last_write_time(entry.path(), ec);
+            if (ec) {
+                continue;
+            }
+            if (!bestDirectory || modified > bestModified ||
+                (modified == bestModified &&
+                 entry.path().string() < bestDirectory->string())) {
+                bestModified = modified;
+                bestDirectory = entry.path();
+            }
+        }
+        if (bestDirectory) {
+            directory = *bestDirectory;
+        }
+    }
+    return {directory, directory / "SAVEGAME.sav"};
+}
+
+std::map<std::string, ByteBuffer> readLooseSavePassthrough(
+    const std::optional<resource::SaveSlotDescriptor> &source) {
+    std::map<std::string, ByteBuffer> result;
+    if (!source || !std::filesystem::is_directory(source->directory)) {
+        return result;
+    }
+    for (const auto &entry : std::filesystem::directory_iterator(source->directory)) {
+        auto status = entry.symlink_status();
+        if (std::filesystem::is_symlink(status) ||
+            !std::filesystem::is_regular_file(status)) {
+            continue;
+        }
+        auto name = entry.path().filename().string();
+        if (!isSafePathComponent(name) || isManagedLooseFile(name)) {
+            continue;
+        }
+        result.emplace(name, readLooseFile(entry.path()));
+    }
+    return result;
+}
+
 } // namespace
 
+struct Game::AsyncSaveState {
+    struct Job {
+        SaveRequest request;
+        std::filesystem::path gamePath;
+        std::optional<resource::SaveSlotDescriptor> sourceSlot;
+        bool isCoopHost {false};
+        std::string coopPartyPreferences;
+        std::optional<std::string> coopLootLedger;
+
+        std::shared_ptr<const resource::SaveWorkingState> capturedWorkingState;
+        uint64_t capturedSessionGeneration {0};
+        bool adoptPublished {true};
+
+        SaveSlotPackageInput package;
+        std::function<SaveSlotPublishResult(SaveSlotPackageInput)> publishFn;
+
+        SaveTimings timings;
+    };
+
+    struct Outcome {
+        bool preparationFailed {false};
+        std::string preparationError;
+        bool threwException {false};
+        std::string exceptionMessage;
+        SaveSlotPublishResult published;
+        float prepareTargetMs {0.0f};
+        float workerMs {0.0f};
+    };
+
+    Job job;
+    Outcome outcome;
+    std::mutex mutex;
+    std::condition_variable finishedCv;
+    bool finished {false};
+
+    static Outcome runPublishJob(Job &job) noexcept {
+        Outcome outcome;
+        const auto workerStart = std::chrono::steady_clock::now();
+        try {
+            try {
+                const auto prepStart = std::chrono::steady_clock::now();
+                job.package.target = resolveSaveTarget(job.gamePath, job.request);
+                job.package.loosePassthrough = readLooseSavePassthrough(job.sourceSlot);
+                if (job.isCoopHost) {
+                    if (!job.coopPartyPreferences.empty()) {
+                        job.package.loosePassthrough[CoopSession::kPartyPreferencesFile] =
+                            ByteBuffer(job.coopPartyPreferences.begin(),
+                                       job.coopPartyPreferences.end());
+                    } else {
+                        job.package.loosePassthrough.erase(CoopSession::kPartyPreferencesFile);
+                    }
+                    if (job.coopLootLedger) {
+                        job.package.loosePassthrough[CoopLootLedger::kSaveFileName] =
+                            ByteBuffer(job.coopLootLedger->begin(),
+                                       job.coopLootLedger->end());
+                    } else {
+                        job.package.loosePassthrough.erase(CoopLootLedger::kSaveFileName);
+                    }
+                }
+                std::filesystem::create_directories(
+                    job.package.target.directory.parent_path());
+                outcome.prepareTargetMs = elapsedMillis(prepStart);
+            } catch (const std::exception &e) {
+                outcome.preparationFailed = true;
+                outcome.preparationError = e.what();
+                outcome.workerMs = elapsedMillis(workerStart);
+                return outcome;
+            }
+
+            outcome.published = job.publishFn
+                                    ? job.publishFn(std::move(job.package))
+                                    : SaveSlotPublisher().publish(std::move(job.package));
+        } catch (const std::exception &e) {
+            outcome.threwException = true;
+            outcome.exceptionMessage = e.what();
+        } catch (...) {
+            outcome.threwException = true;
+            outcome.exceptionMessage = "Unknown save execution exception";
+        }
+        outcome.workerMs = elapsedMillis(workerStart);
+        return outcome;
+    }
+
+    /**
+     * Guarantees a waiting drainAsyncSave() wakes up even if the thread pool
+     * discards a queued task during abnormal teardown without running it.
+     */
+    struct CompletionGuard {
+        std::shared_ptr<AsyncSaveState> state;
+        bool armed {true};
+
+        explicit CompletionGuard(std::shared_ptr<AsyncSaveState> target) :
+            state(std::move(target)) {
+        }
+
+        ~CompletionGuard() {
+            if (!armed || !state) {
+                return;
+            }
+            bool notified = false;
+            {
+                std::lock_guard<std::mutex> lock(state->mutex);
+                if (!state->finished) {
+                    state->outcome.threwException = true;
+                    state->outcome.exceptionMessage =
+                        "Background save task was discarded before execution";
+                    state->finished = true;
+                    notified = true;
+                }
+            }
+            if (notified) {
+                state->finishedCv.notify_all();
+            }
+        }
+    };
+};
+
 SaveEligibilityReason Game::saveEligibility(bool requireStablePoint) const {
-    if (_saveInProgress) return SaveEligibilityReason::SaveInProgress;
+    if (_saveInProgress || _asyncSave) return SaveEligibilityReason::SaveInProgress;
     if (_transitionInProgress) return SaveEligibilityReason::TransitionInProgress;
     if (!_runtimeSessionPlayable) {
         return _module ? SaveEligibilityReason::ReconstructionIncomplete
@@ -306,7 +568,7 @@ SaveResult Game::requestSave(SaveRequest request) {
         return {SaveStatus::NotAllowed, SaveEligibilityReason::NoPlayableSession,
                 SaveSlotPublishError::None, "Only the host saves in co-op"};
     }
-    if (_pendingSave || _saveInProgress) {
+    if (_pendingSave || _saveInProgress || _asyncSave) {
         return {SaveStatus::Busy, SaveEligibilityReason::SaveInProgress,
                 SaveSlotPublishError::None, "Another save request is pending"};
     }
@@ -348,26 +610,85 @@ SaveResult Game::requestAutoSave() {
 }
 
 void Game::processPendingSave() {
-    if (!_pendingSave) return;
+    pollAsyncSave();
+    if (!_pendingSave || _asyncSave) return;
     auto request = std::move(*_pendingSave);
     _pendingSave.reset();
     _atStableSavePoint = true;
     info("Save request #" + std::to_string(request.requestId) +
          " executing at stable frame: slot=" + std::to_string(request.slot) +
          " name=\"" + request.displayName + "\"");
-    SaveResult result;
+    std::optional<SaveResult> result;
     try {
-        result = executeSave(request);
+        result = startSave(request);
     } catch (const std::exception &e) {
-        result.status = SaveStatus::InternalExecutionFailure;
-        result.message =
+        SaveResult failed;
+        failed.status = SaveStatus::InternalExecutionFailure;
+        failed.message =
             std::string("Unexpected save execution exception: ") + e.what();
+        result = std::move(failed);
     } catch (...) {
-        result.status = SaveStatus::InternalExecutionFailure;
-        result.message = "Unknown save execution exception";
+        SaveResult failed;
+        failed.status = SaveStatus::InternalExecutionFailure;
+        failed.message = "Unknown save execution exception";
+        result = std::move(failed);
     }
     _atStableSavePoint = false;
-    finalizeSaveRequest(request, std::move(result));
+    if (result) {
+        finalizeSaveRequest(request, std::move(*result));
+    }
+}
+
+void Game::pollAsyncSave() {
+    if (!_asyncSave) {
+        return;
+    }
+    {
+        std::lock_guard<std::mutex> lock(_asyncSave->mutex);
+        if (!_asyncSave->finished) {
+            return;
+        }
+    }
+    frameperf::Scope perfScope(frameperf::Phase::SimSave);
+    auto state = std::move(_asyncSave);
+    _asyncSave.reset();
+    auto result = completeAsyncSave(*state, /*async=*/true, /*allowAdopt=*/true);
+    finalizeSaveRequest(state->job.request, std::move(result));
+}
+
+void Game::drainAsyncSave() {
+    drainAsyncSave(/*allowAdopt=*/true, /*finalize=*/true);
+}
+
+void Game::drainAsyncSave(bool allowAdopt, bool finalize) {
+    if (!_asyncSave) {
+        return;
+    }
+    auto state = std::move(_asyncSave);
+    _asyncSave.reset();
+    {
+        std::unique_lock<std::mutex> lock(state->mutex);
+        state->finishedCv.wait(lock, [&state]() { return state->finished; });
+    }
+    if (!finalize) {
+        if (state->outcome.threwException) {
+            warn("Background save #" + std::to_string(state->job.request.requestId) +
+                 " failed during shutdown: " + state->outcome.exceptionMessage);
+        } else if (state->outcome.preparationFailed) {
+            warn("Background save #" + std::to_string(state->job.request.requestId) +
+                 " failed preparation during shutdown: " + state->outcome.preparationError);
+        } else if (!state->outcome.published) {
+            warn("Background save #" + std::to_string(state->job.request.requestId) +
+                 " failed publication during shutdown: " + state->outcome.published.message);
+        }
+        return;
+    }
+    auto result = completeAsyncSave(*state, /*async=*/true, allowAdopt);
+    finalizeSaveRequest(state->job.request, std::move(result));
+}
+
+bool Game::hasAsyncCheckpoint() const {
+    return _asyncSave && _asyncSave->job.request.kind == SaveKind::Checkpoint;
 }
 
 void Game::finalizeSaveRequest(const SaveRequest &request, SaveResult result) {
@@ -386,6 +707,12 @@ void Game::finalizeSaveRequest(const SaveRequest &request, SaveResult result) {
         info(summary);
     } else {
         warn(summary);
+    }
+    if (_lastSaveResult->durable ||
+        _lastSaveResult->timings.captureMs > 0.0f ||
+        _lastSaveResult->timings.workerMs > 0.0f) {
+        info("Save request #" + std::to_string(request.requestId) +
+             " timings: " + formatSaveTimings(_lastSaveResult->timings));
     }
 
     if (request.kind == SaveKind::Developer) {
@@ -467,64 +794,103 @@ SaveMetadataInput Game::buildSaveMetadata(const SaveRequest &request) const {
     return metadata;
 }
 
-resource::SaveSlotDescriptor Game::saveTarget(const SaveRequest &request) const {
-    std::ostringstream prefix;
-    prefix << std::setw(6) << std::setfill('0') << request.slot;
-    auto saves = savedGamesDirectory(_path);
-    // A save keeps the user-entered title in SAVEGAMENAME. Manual directory
-    // suffixes use the allocation sequence after reserved quick/autosave slots.
-    // Existing exact slot directories are retained below for overwrite identity.
-    auto suffix = request.slot == kAreaCheckpointSlot ? std::string("AREACHECKPOINT")
-                  : request.slot >= 2               ? "Game" + std::to_string(request.slot - 1)
-                                                    : request.displayName;
-    auto directory = saves / (prefix.str() + " - " + suffix);
-    // Durable storage identity is the numeric slot. Reuse an existing complete slot
-    // even if its directory suffix differs from the newly entered display
-    // name; the authoritative user-facing name lives in savenfo.res.
-    if (std::filesystem::is_directory(saves)) {
-        auto candidates = discoverSavedGames(_path);
-        auto existing = std::find_if(
-            candidates.begin(), candidates.end(), [&request](const auto &save) {
-                return save.slot == request.slot;
-            });
-        if (existing != candidates.end()) directory = existing->descriptor.directory;
-    }
-    return {directory, directory / "SAVEGAME.sav"};
-}
+SaveResult Game::completeAsyncSave(
+    AsyncSaveState &state,
+    bool async,
+    bool allowAdopt) {
+    const auto adoptStart = std::chrono::steady_clock::now();
+    const auto &job = state.job;
+    auto &outcome = state.outcome;
 
-std::map<std::string, ByteBuffer> Game::currentLooseSavePassthrough() const {
-    std::map<std::string, ByteBuffer> result;
-    auto source = _services.resource.director.saveSlotDescriptor();
-    if (!source || !std::filesystem::is_directory(source->directory)) {
+    SaveTimings timings = job.timings;
+    timings.prepareTargetMs = outcome.prepareTargetMs;
+    timings.publish = outcome.published.timings;
+    timings.workerMs = outcome.workerMs;
+    timings.async = async;
+
+    auto finishResult = [&](SaveResult result) {
+        timings.adoptMs = elapsedMillis(adoptStart);
+        result.timings = timings;
         return result;
+    };
+
+    if (outcome.threwException) {
+        SaveResult result;
+        result.status = SaveStatus::InternalExecutionFailure;
+        result.message =
+            "Unexpected save execution exception: " + outcome.exceptionMessage;
+        return finishResult(std::move(result));
     }
-    for (const auto &entry : std::filesystem::directory_iterator(source->directory)) {
-        auto status = entry.symlink_status();
-        if (std::filesystem::is_symlink(status) ||
-            !std::filesystem::is_regular_file(status)) {
-            continue;
-        }
-        auto name = entry.path().filename().string();
-        if (!isSafePathComponent(name) || isManagedLooseFile(name)) {
-            continue;
-        }
-        result.emplace(name, readLooseFile(entry.path()));
+    if (outcome.preparationFailed) {
+        return finishResult(
+            {SaveStatus::SerializationFailure, SaveEligibilityReason::None,
+             SaveSlotPublishError::None, outcome.preparationError});
     }
-    return result;
+
+    auto &published = outcome.published;
+    if (!published) {
+        return finishResult(
+            {SaveStatus::PublicationFailure, SaveEligibilityReason::None,
+             published.error, published.message, published.publishedSlot,
+             published.durable, published.cleanupPending});
+    }
+
+    const bool sameSession =
+        _runtimeSessionGeneration == job.capturedSessionGeneration;
+
+    // An autosave written on the way into a module leaves the session on the
+    // working state the transition goes on to adopt. For an async save, adopt
+    // the published detached state only if nothing mutated the live committed
+    // working state (for example saveRosterRecord) while the worker ran.
+    if (job.adoptPublished && allowAdopt && sameSession) {
+        auto currentCommitted =
+            _services.resource.director.committedSaveWorkingState();
+        if (currentCommitted == job.capturedWorkingState) {
+            info("Save request #" + std::to_string(job.request.requestId) +
+                 " E3f complete; adopting detached committed state");
+            _services.resource.director.adoptPublishedSave(
+                *published.publishedSlot, published.committedWorkingState);
+            info("Save request #" + std::to_string(job.request.requestId) + " adopted");
+        } else {
+            info("Save request #" + std::to_string(job.request.requestId) +
+                 " E3f complete; keeping newer committed working state");
+        }
+    }
+
+    if (sameSession) {
+        _saveNames = _services.resource.director.saveNames();
+        // Area checkpoints exist for party-wipe retry and do not reset the
+        // autosave interval.
+        if (job.request.kind != SaveKind::Checkpoint) {
+            _secondsSinceSave = 0.0;
+            _lastSaveClock = std::chrono::steady_clock::now();
+        }
+    }
+
+    SaveResult result;
+    result.status = published.cleanupPending
+                        ? SaveStatus::DurableSuccessCleanupPending
+                        : SaveStatus::DurableSuccess;
+    result.publicationError = published.error;
+    result.message = published.message;
+    result.publishedSlot = published.publishedSlot;
+    result.durable = true;
+    result.cleanupPending = published.cleanupPending;
+    return finishResult(std::move(result));
 }
 
-SaveResult Game::executeSave(SaveRequest request) {
+std::optional<SaveResult> Game::startSave(SaveRequest request) {
     auto reason = saveEligibility(true);
     if (reason != SaveEligibilityReason::None) {
-        return {SaveStatus::NotAllowed, reason, SaveSlotPublishError::None,
-                "Save execution did not reach an eligible stable point"};
+        return SaveResult {SaveStatus::NotAllowed, reason, SaveSlotPublishError::None,
+                           "Save execution did not reach an eligible stable point"};
     }
     auto committed = _services.resource.director.committedSaveWorkingState();
     if (!committed) {
-        return {SaveStatus::SerializationFailure,
-                SaveEligibilityReason::ReconstructionIncomplete,
-                SaveSlotPublishError::None,
-                "The playable session has no committed save working state"};
+        return SaveResult {SaveStatus::SerializationFailure,
+                           SaveEligibilityReason::ReconstructionIncomplete,
+                           SaveSlotPublishError::None,
+                           "The playable session has no committed save working state"};
     }
 
     // A module left out of saved games stores nothing of itself: a load
@@ -541,42 +907,47 @@ SaveResult Game::executeSave(SaveRequest request) {
         world.pauseTime = worldTimeOfDay();
         templateWorld = std::move(world);
     }
-    return publishSave(
-        request, std::move(committed), std::move(templateWorld), /*adoptPublished=*/true);
+    return startSavePublication(
+        request, std::move(committed), std::move(templateWorld),
+        /*adoptPublished=*/true, /*allowAsync=*/true);
 }
 
-SaveResult Game::publishSave(
+std::optional<SaveResult> Game::startSavePublication(
     const SaveRequest &request,
     std::shared_ptr<const resource::SaveWorkingState> workingState,
     std::optional<TemplateWorldSave> templateWorld,
-    bool adoptPublished) {
+    bool adoptPublished,
+    bool allowAsync) {
     if (_coop && _coop->isClient()) {
         // Every save slot write ends here, an entry autosave included: a
         // co-op guest never writes the host's game into its own saves (#175).
         // Its character lives in its guest file (CoopSession::clientSaveGuest).
-        return {SaveStatus::NotAllowed, SaveEligibilityReason::NoPlayableSession,
-                SaveSlotPublishError::None, "Only the host saves in co-op"};
+        return SaveResult {SaveStatus::NotAllowed, SaveEligibilityReason::NoPlayableSession,
+                           SaveSlotPublishError::None, "Only the host saves in co-op"};
     }
     _saveInProgress = true;
     struct Guard {
         bool &value;
         ~Guard() { value = false; }
     } guard {_saveInProgress};
-    // Every sound waits while the save is written; the next update gives the
-    // screen its own sound mode again.
-    applySoundMode();
+
+    const auto captureStart = std::chrono::steady_clock::now();
+    SaveTimings timings;
 
     std::optional<ByteBuffer> screenshot;
     if (request.captureScreenshot && _saveSeams.captureScreenshot) {
+        const auto screenStart = std::chrono::steady_clock::now();
         try {
             screenshot = _saveSeams.captureScreenshot();
         } catch (const std::exception &e) {
             warn("Save screenshot capture failed: " + std::string(e.what()));
         }
+        timings.screenshotMs = elapsedMillis(screenStart);
     }
 
     std::optional<SavedModuleSnapshot> currentModule;
     if (!templateWorld) {
+        const auto moduleStart = std::chrono::steady_clock::now();
         CoopSnapshotScope coopScope(_coop.get()); // co-op: no stand-ins, base enemy hit points
         auto moduleResult = _saveSeams.captureModule
                                 ? _saveSeams.captureModule(*this, _module->name())
@@ -584,86 +955,93 @@ SaveResult Game::publishSave(
                                       .dropUnsaveableNpcActions()
                                       .build();
         coopScope.end();
+        timings.moduleSnapshotMs = elapsedMillis(moduleStart);
         if (!moduleResult) {
-            return {SaveStatus::SnapshotFailure, SaveEligibilityReason::None,
-                    SaveSlotPublishError::None, moduleResult.message};
+            timings.captureMs = elapsedMillis(captureStart);
+            SaveResult failed {SaveStatus::SnapshotFailure, SaveEligibilityReason::None,
+                               SaveSlotPublishError::None, moduleResult.message};
+            failed.timings = timings;
+            return failed;
         }
         currentModule = std::move(*moduleResult.snapshot);
     }
     info("Save request #" + std::to_string(request.requestId) +
          " E3d complete; serializing save-wide state");
+    const auto wideStart = std::chrono::steady_clock::now();
     auto metadata = buildSaveMetadata(request);
     metadata.templateWorld = std::move(templateWorld);
     auto wideResult = _saveSeams.captureSaveWide
                           ? _saveSeams.captureSaveWide(*this, metadata)
                           : SaveWideSnapshotBuilder(*this, metadata).build();
+    timings.saveWideMs = elapsedMillis(wideStart);
     if (!wideResult) {
-        return {SaveStatus::SerializationFailure, SaveEligibilityReason::None,
-                SaveSlotPublishError::None, wideResult.message};
+        timings.captureMs = elapsedMillis(captureStart);
+        SaveResult failed {SaveStatus::SerializationFailure, SaveEligibilityReason::None,
+                           SaveSlotPublishError::None, wideResult.message};
+        failed.timings = timings;
+        return failed;
     }
     info("Save request #" + std::to_string(request.requestId) +
          " E3e complete; preparing durable publication");
 
-    SaveSlotPackageInput package;
-    package.committedWorkingState = std::move(workingState);
-    package.currentModule = std::move(currentModule);
-    package.saveWide = std::move(*wideResult.snapshot);
-    package.target = saveTarget(request);
-    package.screenshot = std::move(screenshot);
-    try {
-        package.loosePassthrough = currentLooseSavePassthrough();
-        if (_coop && _coop->isHost()) {
-            auto preferences = _coop->serializePartyPreferences();
-            if (!preferences.empty()) {
-                package.loosePassthrough[CoopSession::kPartyPreferencesFile] = ByteBuffer(preferences.begin(), preferences.end());
-            } else {
-                package.loosePassthrough.erase(CoopSession::kPartyPreferencesFile);
-            }
-            // The host's loot ledger travels with the save; an empty one writes nothing.
-            if (_coop->lootLedger().size() > 0) {
-                auto text = _coop->lootLedger().serialize();
-                package.loosePassthrough[CoopLootLedger::kSaveFileName] = ByteBuffer(text.begin(), text.end());
-            } else {
-                package.loosePassthrough.erase(CoopLootLedger::kSaveFileName);
-            }
+    auto state = std::make_shared<AsyncSaveState>();
+    auto &job = state->job;
+    job.request = request;
+    job.gamePath = _path;
+    job.sourceSlot = _services.resource.director.saveSlotDescriptor();
+    if (_coop && _coop->isHost()) {
+        job.isCoopHost = true;
+        job.coopPartyPreferences = _coop->serializePartyPreferences();
+        // The host's loot ledger travels with the save; an empty one writes nothing.
+        if (_coop->lootLedger().size() > 0) {
+            job.coopLootLedger = _coop->lootLedger().serialize();
         }
-        std::filesystem::create_directories(package.target.directory.parent_path());
-    } catch (const std::exception &e) {
-        return {SaveStatus::SerializationFailure, SaveEligibilityReason::None,
-                SaveSlotPublishError::None, e.what()};
+    }
+    job.capturedWorkingState = workingState;
+    job.capturedSessionGeneration = _runtimeSessionGeneration;
+    job.adoptPublished = adoptPublished;
+    job.package.committedWorkingState = std::move(workingState);
+    job.package.currentModule = std::move(currentModule);
+    job.package.saveWide = std::move(*wideResult.snapshot);
+    job.package.screenshot = std::move(screenshot);
+    job.publishFn = _saveSeams.publish;
+    timings.captureMs = elapsedMillis(captureStart);
+    job.timings = timings;
+
+    if (allowAsync) {
+        auto completion = std::make_shared<AsyncSaveState::CompletionGuard>(state);
+        auto task = _services.system.threadPool.enqueue(
+            [state, completion](const std::atomic_bool &) {
+                auto outcome = AsyncSaveState::runPublishJob(state->job);
+                {
+                    std::lock_guard<std::mutex> lock(state->mutex);
+                    state->outcome = std::move(outcome);
+                    state->finished = true;
+                }
+                state->finishedCv.notify_all();
+            });
+        if (task) {
+            _asyncSave = std::move(state);
+            return std::nullopt;
+        }
+        completion->armed = false;
     }
 
-    auto published = _saveSeams.publish
-                         ? _saveSeams.publish(std::move(package))
-                         : SaveSlotPublisher().publish(std::move(package));
-    if (!published) {
-        return {SaveStatus::PublicationFailure, SaveEligibilityReason::None,
-                published.error, published.message, published.publishedSlot,
-                published.durable, published.cleanupPending};
-    }
+    // Synchronous fallback (unit tests with MockThreadPool or explicit sync publish):
+    // pause sound while blocking the simulation thread on disk I/O.
+    applySoundMode();
+    state->outcome = AsyncSaveState::runPublishJob(state->job);
+    return completeAsyncSave(*state, /*async=*/false, /*allowAdopt=*/true);
+}
 
-    // An autosave written on the way into a module leaves the session on the
-    // working state the transition goes on to adopt.
-    if (adoptPublished) {
-        info("Save request #" + std::to_string(request.requestId) +
-             " E3f complete; adopting detached committed state");
-        _services.resource.director.adoptPublishedSave(
-            *published.publishedSlot, published.committedWorkingState);
-        info("Save request #" + std::to_string(request.requestId) + " adopted");
-    }
-    _saveNames = _services.resource.director.saveNames();
-    _secondsSinceSave = 0.0;
-
-    SaveResult result;
-    result.status = published.cleanupPending
-                        ? SaveStatus::DurableSuccessCleanupPending
-                        : SaveStatus::DurableSuccess;
-    result.publicationError = published.error;
-    result.message = published.message;
-    result.publishedSlot = published.publishedSlot;
-    result.durable = true;
-    result.cleanupPending = published.cleanupPending;
-    return result;
+SaveResult Game::publishSave(
+    const SaveRequest &request,
+    std::shared_ptr<const resource::SaveWorkingState> workingState,
+    std::optional<TemplateWorldSave> templateWorld,
+    bool adoptPublished) {
+    return *startSavePublication(
+        request, std::move(workingState), std::move(templateWorld),
+        adoptPublished, /*allowAsync=*/false);
 }
 
 // Entering a module can discard the saved state of a group of modules, each
@@ -815,15 +1193,21 @@ void Game::writeEntryAutosave(
     request.requestId = _nextSaveRequestId++;
     request.displayName = safeDisplayName(std::move(request.displayName), request.slot);
     info("Autosave on entering '" + destination.name + "'");
-    SaveResult result;
+    std::optional<SaveResult> result;
     try {
-        result = publishSave(request, std::move(workingState), std::move(world), /*adoptPublished=*/false);
+        result = startSavePublication(
+            request, std::move(workingState), std::move(world),
+            /*adoptPublished=*/false, /*allowAsync=*/true);
     } catch (const std::exception &e) {
-        result.status = SaveStatus::InternalExecutionFailure;
-        result.message = std::string("Unexpected autosave exception: ") + e.what();
+        SaveResult failed;
+        failed.status = SaveStatus::InternalExecutionFailure;
+        failed.message = std::string("Unexpected autosave exception: ") + e.what();
+        result = std::move(failed);
     }
     // A failed autosave is reported; the transition goes on.
-    finalizeSaveRequest(request, std::move(result));
+    if (result) {
+        finalizeSaveRequest(request, std::move(*result));
+    }
 }
 
 } // namespace game

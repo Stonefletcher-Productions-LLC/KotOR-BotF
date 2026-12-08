@@ -18,6 +18,7 @@
 #include "reone/resource/saveworkingstate.h"
 
 #include <fstream>
+#include <mutex>
 
 #include "reone/system/exception/validation.h"
 
@@ -86,6 +87,8 @@ public:
         if (!_archive) {
             return std::nullopt;
         }
+        // One backing is read by the simulation and by a save's worker.
+        std::lock_guard<std::mutex> lock(_archiveMutex);
         auto data = _archive->findResourceData(id);
         if (!data) {
             return std::nullopt;
@@ -103,6 +106,7 @@ public:
 
 private:
     mutable std::unique_ptr<IResourceContainer> _archive;
+    mutable std::mutex _archiveMutex;
     std::unordered_set<ResourceId> _resourceIds;
 };
 
