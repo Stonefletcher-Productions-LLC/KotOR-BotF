@@ -2832,6 +2832,44 @@ void CoopSession::onSpellProjectileReleased(const Object &caster, const Object *
     _pendingEvents.push_back(event);
 }
 
+uint8_t CoopSession::hostCombatSide(uint32_t creatureId) const {
+    if (!isHost() || creatureId == 0) {
+        return 0;
+    }
+    if (isPairedGuestCompanion(creatureId)) {
+        return net::kCombatTextGuestSide;
+    }
+    const auto players = playerCreatureIds();
+    if (std::find(players.begin(), players.end(), creatureId) != players.end()) {
+        return net::kCombatTextGuestSide;
+    }
+    auto object = _game.getObjectById(creatureId);
+    return object && _game.party().isMember(*object) ? net::kCombatTextHostSide : 0;
+}
+
+bool CoopSession::isOtherPlayerSide(uint32_t creatureId) const {
+    return hostCombatSide(creatureId) == net::kCombatTextGuestSide;
+}
+
+void CoopSession::onCombatText(const Object &target, uint32_t source, int amount, bool miss) {
+    if (!isHost() || _pendingEvents.size() >= kMaxEvents / 2) {
+        return;
+    }
+    // What nobody's side dealt (an enemy's hit, a trap) no guest floats: a
+    // guest shows its own party's losses from the vitals it copies.
+    const uint8_t side = hostCombatSide(source);
+    if (!side) {
+        return;
+    }
+    NetEvent event;
+    event.kind = net::EventKind::CombatText;
+    event.a = target.id();
+    event.b = source;
+    event.row = miss ? 0u : static_cast<uint32_t>(std::max(0, amount));
+    event.flags = static_cast<uint8_t>(side | (miss ? net::kCombatTextMiss : 0));
+    _pendingEvents.push_back(event);
+}
+
 void CoopSession::afterTick(bool moreTicksFollow) {
     if (!isHost()) {
         return;
@@ -4950,6 +4988,31 @@ void CoopSession::clientApplyWorld(uint16_t fields, const WorldState &world) {
 
 void CoopSession::clientApplyEvent(const NetEvent &event) {
     switch (event.kind) {
+    case net::EventKind::CombatText: {
+        // A hit or a miss by a player's side on the host. This screen floats
+        // what its own leader dealt, as FloatingText::addDamage and addMiss
+        // do in a game of one (red, and a white "Miss"), and what the other
+        // player's side dealt in that side's colour. Its own companion's
+        // hits float nothing, as a companion's never have (playtest
+        // 2026-12-07, v0.2.17: "combat numbers dont show on guest").
+        auto target = localObjectForHost(event.a);
+        if (!target) {
+            break;
+        }
+        const bool own = event.b != 0 && event.b == controlledHostId();
+        const bool other = !own && (event.flags & net::kCombatTextSideMask) == net::kCombatTextHostSide;
+        if (!own && !other) {
+            break;
+        }
+        if (event.flags & net::kCombatTextMiss) {
+            _game.floatingText().addRemoteMiss(*target, other);
+        } else if (!_game.party().isMember(*target)) {
+            // A member of this screen's party floats its losses from the
+            // vitals it copies (clientApplyEntity): not twice.
+            _game.floatingText().addRemoteDamage(*target, static_cast<int>(std::min<uint32_t>(event.row, 99999u)), other);
+        }
+        break;
+    }
     case net::EventKind::VfxBegin: {
         auto desc = _game._services.game.visualEffects.get(event.row);
         if (!desc || _clientVfx.size() > 512) {

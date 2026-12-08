@@ -56,12 +56,24 @@ public:
     /**
      * A co-op guest's copy of a party member lost hit points on the host: the
      * amount over it. The guest runs no damage of its own (addDamage is the
-     * host's), so this is the only damage number its screen shows.
+     * host's), so this is how its screen shows its own party's losses.
      *
      * @param object the party member the text is shown over
      * @param amount the hit points lost
      */
     void addReplicaDamage(const Object &object, int amount);
+    /**
+     * A co-op guest was told of a hit the host ran (EventKind::CombatText):
+     * the amount over its copy of the target. The caller picks whose hits
+     * the screen shows (CoopSession::clientApplyEvent).
+     *
+     * @param object the object the text is shown over
+     * @param amount the damage dealt
+     * @param otherPlayer the other player's side dealt it: shown in that side's colour
+     */
+    void addRemoteDamage(const Object &object, int amount, bool otherPlayer);
+    /** As addRemoteDamage, for an attack that missed `target`. */
+    void addRemoteMiss(const Object &target, bool otherPlayer);
     void addMiss(const Creature &attacker, const Object &target);
     /**
      * Shows the experience a kill awarded, over the creature killed.
@@ -74,6 +86,8 @@ public:
     void addMessage(const Object &object, const std::string &text);
     /** Whether `object` currently has `text` floating over it. */
     bool hasText(uint32_t objectId, const std::string &text) const;
+    /** Whether `object` has `text` floating over it in the other player's colour (co-op). */
+    bool hasOtherPlayerText(uint32_t objectId, const std::string &text) const;
     /**
      * Shows the level a creature has reached by levelling up by itself.
      *
@@ -119,6 +133,8 @@ private:
         Miss,
         Experience,
         LevelUp,
+        OtherPlayerDamage, // co-op: a hit by the other player's side
+        OtherPlayerMiss,   // co-op: a miss by the other player's side
     };
 
     struct Entry {

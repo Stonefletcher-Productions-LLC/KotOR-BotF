@@ -483,8 +483,8 @@ TEST(NetProtocol, a_visual_at_a_point_carries_its_row_and_point) {
     EXPECT_FALSE(decode(encode(batch), out));
 
     auto unknown = encode(batch);
-    unknown[11] = static_cast<uint8_t>(EventKind::SpellProjectile) + 1; // generation, tick, count, then the first kind
-    EXPECT_FALSE(decode(unknown, out)) << "kinds after SpellProjectile are unknown";
+    unknown[11] = static_cast<uint8_t>(EventKind::CombatText) + 1; // generation, tick, count, then the first kind
+    EXPECT_FALSE(decode(unknown, out)) << "kinds after CombatText are unknown";
     EXPECT_GE(kProtocolVersion, 27) << "a 26 peer would refuse the event kind";
 }
 
@@ -536,6 +536,55 @@ TEST(NetProtocol, a_spell_projectile_carries_its_spell_ends_path_and_flight) {
     bad.events[0].location.x = std::numeric_limits<float>::infinity();
     EXPECT_FALSE(decode(encode(bad), out)) << "no such point";
     EXPECT_GE(kProtocolVersion, 30) << "a 29 peer would refuse the event kind";
+}
+
+TEST(NetProtocol, a_combat_text_event_carries_the_target_the_dealer_the_amount_and_the_side) {
+    // A hit or a miss by a player's side on the host reaches guests as
+    // CombatText, so a guest floats its own hits and the other player's.
+    EventBatch batch;
+    batch.generation = 3;
+    batch.tick = 78;
+    NetEvent hit;
+    hit.kind = EventKind::CombatText;
+    hit.a = 9001;
+    hit.b = 340;
+    hit.row = 17;
+    hit.flags = kCombatTextGuestSide;
+    batch.events.push_back(hit);
+    NetEvent miss;
+    miss.kind = EventKind::CombatText;
+    miss.a = 9001;
+    miss.b = 9002;
+    miss.flags = kCombatTextHostSide | kCombatTextMiss;
+    batch.events.push_back(miss);
+    NetEvent end;
+    end.kind = EventKind::VfxEnd;
+    end.handle = 4;
+    batch.events.push_back(end);
+    auto bytes = encode(batch);
+    EventBatch out;
+    ASSERT_TRUE(decode(bytes, out));
+    ASSERT_EQ(3u, out.events.size());
+    EXPECT_EQ(EventKind::CombatText, out.events[0].kind);
+    EXPECT_EQ(9001u, out.events[0].a);
+    EXPECT_EQ(340u, out.events[0].b);
+    EXPECT_EQ(17u, out.events[0].row);
+    EXPECT_EQ(kCombatTextGuestSide, out.events[0].flags);
+    EXPECT_EQ(EventKind::CombatText, out.events[1].kind);
+    EXPECT_EQ(9002u, out.events[1].b);
+    EXPECT_EQ(0u, out.events[1].row);
+    EXPECT_EQ(kCombatTextHostSide | kCombatTextMiss, out.events[1].flags);
+    EXPECT_EQ(EventKind::VfxEnd, out.events[2].kind) << "the next event reads from the right place";
+    EXPECT_EQ(4u, out.events[2].handle);
+    expectEveryTruncationRejected<EventBatch>(bytes);
+
+    batch.events[0].flags = 0;
+    EXPECT_FALSE(decode(encode(batch), out)) << "nobody's side";
+    batch.events[0].flags = 3;
+    EXPECT_FALSE(decode(encode(batch), out)) << "no such side";
+    batch.events[0].flags = kCombatTextGuestSide | 0x08;
+    EXPECT_FALSE(decode(encode(batch), out)) << "no such flag";
+    EXPECT_GE(kProtocolVersion, 31) << "a 30 peer would refuse the event kind";
 }
 
 TEST(NetProtocol, snapshot_acks_are_small_and_checked) {

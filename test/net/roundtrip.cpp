@@ -985,9 +985,10 @@ TEST(NetCoverage, notice_offer_event_and_ready_values_decode_only_in_their_range
         NetEvent event;
         event.kind = static_cast<EventKind>(value);
         event.handle = 1;
+        event.flags = kCombatTextHostSide; // valid for VfxBegin, Projectile, VfxApply, and CombatText
         batch.events.push_back(event);
         EventBatch batchOut;
-        EXPECT_EQ(value >= 1 && value <= 6, decode(encode(batch), batchOut)) << "event kind " << value; // VfxBegin..SpellProjectile (30)
+        EXPECT_EQ(value >= 1 && value <= 7, decode(encode(batch), batchOut)) << "event kind " << value; // VfxBegin..CombatText (31)
 
         ReadyCheck check;
         check.id = 1;

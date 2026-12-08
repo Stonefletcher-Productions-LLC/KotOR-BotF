@@ -3853,6 +3853,15 @@ public:
         session.clientApplyEntity(record);
     }
 
+    static void applyEvent(CoopSession &session, const net::NetEvent &event) {
+        session.clientApplyEvent(event);
+    }
+
+    /** Host: the events waiting for the next tick's batch. */
+    static const std::vector<net::NetEvent> &pendingEvents(const CoopSession &session) {
+        return session._pendingEvents;
+    }
+
     static void setGuestSlot(CoopSession &session, uint32_t clientId, uint32_t hostId) {
         session._welcome.clientId = clientId;
         session._slot.status = net::SlotStatus::Guest;
@@ -5315,6 +5324,69 @@ TEST_F(CoopClientSessionTest, a_guest_sees_its_character_s_damage_float_over_it)
 
     vitals(kHostSith, 20);
     EXPECT_FALSE(_game->floatingText().hasText(_sith->id(), "19")) << "only this screen's party members";
+}
+
+// Playtest 2026-12-07 (v0.2.17): "combat numbers dont show on guest". The
+// guest floated nothing over what it hit, as only the host runs the damage,
+// and the host's vitals name no damager. The host tells it each hit and miss
+// of a player's side (EventKind::CombatText): its own leader's float as in a
+// game of one, the other player's side's in blue-violet.
+TEST_F(CoopClientSessionTest, a_guest_sees_its_own_hits_in_red_and_the_host_s_side_s_in_the_other_player_s_colour) {
+    _engine.options().game.feedback.floatingNumbers = true;
+    constexpr uint32_t kGuest = 340;
+    constexpr uint32_t kHostCompanion = 341;
+    TestCoopSession::setGuestSlot(*_session, 1, kGuest);
+    TestCoopSession::bindReplica(*_session, kGuest, _trask->id());
+    TestCoopSession::setReplicaTag(*_session, kGuest, "coop_guest_1");
+    TestCoopSession::resolveControlled(*_session);
+    ASSERT_EQ(_trask, _game->party().getLeader());
+    TestCoopSession::bindReplica(*_session, kHostSith, _sith->id());
+    ASSERT_FALSE(_game->party().isMember(*_sith));
+    const auto &text = _game->floatingText();
+    const std::string missText = _game->getInterfaceText(1373);
+
+    auto combatText = [&](uint32_t target, uint32_t source, uint32_t amount, uint8_t flags) {
+        net::NetEvent event;
+        event.kind = net::EventKind::CombatText;
+        event.a = target;
+        event.b = source;
+        event.row = amount;
+        event.flags = flags;
+        TestCoopSession::applyEvent(*_session, event);
+    };
+
+    // Its own partner's hit and miss (its side, not its leader): nothing, as a companion's.
+    combatText(kHostSith, 399, 4, net::kCombatTextGuestSide);
+    combatText(kHostSith, 399, 0, net::kCombatTextGuestSide | net::kCombatTextMiss);
+    EXPECT_FALSE(text.hasText(_sith->id(), "4"));
+    EXPECT_FALSE(text.hasText(_sith->id(), missText));
+
+    // Its own character's hit on an enemy: the number, in red.
+    combatText(kHostSith, kGuest, 7, net::kCombatTextGuestSide);
+    EXPECT_TRUE(text.hasText(_sith->id(), "7")) << "the guest's own hit floats over the enemy";
+    EXPECT_FALSE(text.hasOtherPlayerText(_sith->id(), "7")) << "in the usual red";
+
+    // Its own miss: the usual white "Miss".
+    combatText(kHostSith, kGuest, 0, net::kCombatTextGuestSide | net::kCombatTextMiss);
+    EXPECT_TRUE(text.hasText(_sith->id(), missText)) << "the guest's own miss floats over the enemy";
+    EXPECT_FALSE(text.hasOtherPlayerText(_sith->id(), missText)) << "in the usual white";
+
+    // The host's character's hit, and its companion's: the other player's colour.
+    combatText(kHostSith, kHostPlayer, 12, net::kCombatTextHostSide);
+    EXPECT_TRUE(text.hasOtherPlayerText(_sith->id(), "12")) << "the host's hit floats in the other player's colour";
+    combatText(kHostSith, kHostCompanion, 3, net::kCombatTextHostSide);
+    EXPECT_TRUE(text.hasOtherPlayerText(_sith->id(), "3")) << "and its companion's";
+
+    // The host's side's miss: "Miss" in the other player's colour.
+    combatText(kHostSith, kHostPlayer, 0, net::kCombatTextHostSide | net::kCombatTextMiss);
+    EXPECT_TRUE(text.hasOtherPlayerText(_sith->id(), missText)) << "the host's miss floats in the other player's colour";
+
+    // A hit on this screen's own party floats from the vitals it copies, not twice.
+    combatText(kGuest, kHostPlayer, 5, net::kCombatTextHostSide);
+    EXPECT_FALSE(text.hasText(_trask->id(), "5"));
+
+    // A target this screen has no copy of: nothing, and no fault.
+    combatText(77777, kGuest, 9, net::kCombatTextGuestSide);
 }
 
 TEST_F(CoopClientSessionTest, a_respawned_guest_character_is_found_by_its_tag) {
@@ -8205,6 +8277,60 @@ TEST_F(CoopPairedSessionTest, a_guest_playing_its_own_character_is_told_its_part
     EXPECT_EQ(net::SlotStatus::Guest, slots.back().status);
     EXPECT_EQ(guestId(), slots.back().creatureId);
     EXPECT_EQ(1, slots.back().npc) << "Mission, the guest's partner";
+}
+
+// Playtest 2026-12-07 (v0.2.17): each player sees the other player's side's
+// hits and misses in blue-violet; its own keep the red and the white. The host
+// floats them where it runs them, and tells the guest each one.
+TEST_F(CoopPairedSessionTest, the_host_sees_the_guest_s_hits_and_misses_in_the_other_player_s_colour_and_tells_the_guest) {
+    _engine.options().game.feedback.floatingNumbers = true;
+    join(sampleGuest());
+    tick();
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    auto leader = _game->party().getLeader();
+    ASSERT_TRUE(leader);
+    ASSERT_NE(guest, leader);
+    ASSERT_FALSE(_game->party().isMember(*_sith));
+    auto &text = _game->floatingText();
+    const std::string missText = _game->getInterfaceText(1373);
+    const size_t before = TestCoopSession::pendingEvents(*_session).size();
+
+    // The host's own leader: red and white, as in a game of one.
+    text.addDamage(*_sith, 5, 5, leader->id());
+    EXPECT_TRUE(text.hasText(_sith->id(), "5"));
+    EXPECT_FALSE(text.hasOtherPlayerText(_sith->id(), "5")) << "the host's own hit keeps the red";
+    text.addMiss(*leader, *_sith);
+    EXPECT_TRUE(text.hasText(_sith->id(), missText));
+    EXPECT_FALSE(text.hasOtherPlayerText(_sith->id(), missText)) << "the host's own miss keeps the white";
+
+    // The guest's character: the other player's colour.
+    text.addDamage(*_sith, 7, 7, guest->id());
+    EXPECT_TRUE(text.hasOtherPlayerText(_sith->id(), "7")) << "the guest's hit floats in the other player's colour";
+    text.addMiss(*guest, *_sith);
+    EXPECT_TRUE(text.hasOtherPlayerText(_sith->id(), missText)) << "and so does its miss";
+
+    // An enemy's hit on something that is not the leader: nothing, and no event.
+    text.addDamage(*guest, 9, 9, _sith->id());
+    EXPECT_FALSE(text.hasText(guest->id(), "9"));
+
+    // The guest is told the four a player's side dealt, with who and whose side.
+    const auto &events = TestCoopSession::pendingEvents(*_session);
+    ASSERT_EQ(before + 4, events.size());
+    for (size_t i = before; i < events.size(); ++i) {
+        EXPECT_EQ(net::EventKind::CombatText, events[i].kind);
+        EXPECT_EQ(_sith->id(), events[i].a);
+    }
+    EXPECT_EQ(leader->id(), events[before].b);
+    EXPECT_EQ(5u, events[before].row);
+    EXPECT_EQ(net::kCombatTextHostSide, events[before].flags);
+    EXPECT_EQ(net::kCombatTextHostSide | net::kCombatTextMiss, events[before + 1].flags);
+    EXPECT_EQ(guest->id(), events[before + 2].b);
+    EXPECT_EQ(7u, events[before + 2].row);
+    EXPECT_EQ(net::kCombatTextGuestSide, events[before + 2].flags);
+    EXPECT_EQ(guest->id(), events[before + 3].b);
+    EXPECT_EQ(0u, events[before + 3].row);
+    EXPECT_EQ(net::kCombatTextGuestSide | net::kCombatTextMiss, events[before + 3].flags);
 }
 
 TEST_F(CoopPairedSessionTest, guest_partners_unequip_into_the_party_pool_and_cannot_modify_the_host_equipment) {

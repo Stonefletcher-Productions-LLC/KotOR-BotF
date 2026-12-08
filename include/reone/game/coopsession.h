@@ -380,6 +380,26 @@ public:
     void onSpellProjectileReleased(const Object &caster, const Object *target, const glm::vec3 &destination, int spell,
                                    int path, float seconds);
     /**
+     * Host: \p source hit \p target for \p amount, or missed it
+     * (FloatingText::addDamage and addMiss, which every hit and miss the
+     * host's screen may float passes through). When a player's side dealt it,
+     * guests are told (EventKind::CombatText) and float it themselves: they
+     * run no damage, and their copies of the host's vitals name no damager.
+     */
+    void onCombatText(const Object &target, uint32_t source, int amount, bool miss);
+    /**
+     * Host: whose side \p creatureId fights on: net::kCombatTextGuestSide for
+     * a guest's character or its paired partner, net::kCombatTextHostSide for
+     * the host's character and companions, 0 for anything else.
+     */
+    uint8_t hostCombatSide(uint32_t creatureId) const;
+    /**
+     * Host: \p creatureId is on the other player's side as this screen sees
+     * it, so what it deals floats in that side's colour. A guest's screen
+     * takes this from the host's events (clientApplyEvent): false there.
+     */
+    bool isOtherPlayerSide(uint32_t creatureId) const;
+    /**
      * Host: a conversation is starting (Game::startDialog). Right after a module load, while a
      * guest is still loading that module, it waits (true: not started now) until every guest
      * has its first state or kConversationHoldSeconds pass, so nobody misses its first line.
