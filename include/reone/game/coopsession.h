@@ -1578,8 +1578,12 @@ private:
     // the jitter buffer of states not yet applied; _applied is the state the
     // world shows now.
     struct Recon {
+        using State = std::shared_ptr<const net::EntityState>;
         uint32_t tick {0};
-        std::map<uint32_t, net::EntityState> entities;
+        // By host id. Unchanged entities share their EntityState pointer with
+        // the delta base, avoiding a full-area deep copy per snapshot and
+        // letting clientApplyRecon short-circuit unchanged diffs by pointer equality.
+        std::map<uint32_t, State> entities;
         net::WorldState world;
         net::OwnSteerAck own;
     };
@@ -1631,6 +1635,8 @@ private:
     uint32_t _lastArrivalTick {0};
     uint64_t _baseMissing {0};
     uint64_t _acksSent {0};
+    bool _coalescingAcks {false};
+    std::optional<net::SnapshotAck> _pendingSnapshotAck;
     uint32_t _hostBaseTick {0};          // the base of the host's latest delta: nothing older is a base again
     // Reconnect after a drop
     uint64_t _rejoinToken {0};
@@ -2108,6 +2114,9 @@ private:
     void clientHandleMessage(const std::vector<uint8_t> &data);
     void clientEnterModule();
     void clientReceiveSnapshot(const net::Snapshot &snapshot);
+    void clientSendSnapshotAck(uint32_t generation, uint32_t tick);
+    void clientQueueSnapshotAck(uint32_t generation, uint32_t tick);
+    void clientFlushSnapshotAck();
     void clientRepeatAck();
     /**
      * Applies \p recon; \p skipped are the states the jitter buffer passed

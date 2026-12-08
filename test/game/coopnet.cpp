@@ -4145,7 +4145,9 @@ public:
         auto make = [&tick](const std::map<uint32_t, net::EntityState> &entities) {
             auto recon = std::make_shared<CoopSession::Recon>();
             recon->tick = tick++;
-            recon->entities = entities;
+            for (const auto &[id, state] : entities) {
+                recon->entities.emplace(id, std::make_shared<net::EntityState>(state));
+            }
             return std::shared_ptr<const CoopSession::Recon>(recon);
         };
         session._applied = make(shown);
@@ -4466,6 +4468,24 @@ public:
 
     static void setPairedGuestNpc(CoopSession &session, int npc) {
         session._pairedGuestNpc = npc;
+    }
+
+    /** The shared EntityState pointer held in the guest's decoded Recon for \p tick and \p hostId, or null. */
+    static const net::EntityState *reconEntityPtr(const CoopSession &session, uint32_t tick, uint32_t hostId) {
+        auto it = session._recon.find(tick);
+        if (it == session._recon.end() || !it->second) {
+            return nullptr;
+        }
+        auto entity = it->second->entities.find(hostId);
+        return entity != it->second->entities.end() ? entity->second.get() : nullptr;
+    }
+
+    static const net::EntityState *appliedEntityPtr(const CoopSession &session, uint32_t hostId) {
+        if (!session._applied) {
+            return nullptr;
+        }
+        auto entity = session._applied->entities.find(hostId);
+        return entity != session._applied->entities.end() ? entity->second.get() : nullptr;
     }
 };
 
@@ -4858,7 +4878,7 @@ TEST_F(CoopClientStreamTest, a_guest_without_the_base_of_a_delta_names_the_newes
     hostSendsState(100);
     hostSendsState(101, 100);
     _session->pollNetwork();
-    EXPECT_EQ((std::vector<uint32_t> {100, 101}), hostTakesAcks());
+    EXPECT_EQ((std::vector<uint32_t> {101}), hostTakesAcks());
 
     // News against a state that is not here: not decoded, and said so.
     hostSendsState(110, 105);
@@ -4870,7 +4890,7 @@ TEST_F(CoopClientStreamTest, a_guest_without_the_base_of_a_delta_names_the_newes
     hostSendsState(111, 101);
     hostSendsState(112, 111);
     guestTick(); // the tick lets go of what is older than the host's base
-    EXPECT_EQ((std::vector<uint32_t> {111, 112}), hostTakesAcks());
+    EXPECT_EQ((std::vector<uint32_t> {112}), hostTakesAcks());
     EXPECT_EQ(2, stat("bases"));
 
     // Late and out of order: older than what is held, its base let go. Not news, not reported.
@@ -19994,4 +20014,120 @@ TEST_F(CoopPacingTest, budgeted_snapshot_precomputed_masks_match_fresh_encode_by
         ASSERT_TRUE(net::decode(wire[0], snapshot));
         _guest.receive(snapshot);
     }
+}
+
+TEST_F(CoopClientStreamTest, burst_of_snapshots_in_one_poll_coalesces_to_single_ack_for_newest_tick) {
+    // A burst of 3 snapshots arriving in one pollNetwork() emits a single
+    // coalesced SnapshotAck for the newest tick.
+    hostSendsState(100);
+    hostSendsState(101, 100);
+    hostSendsState(102, 101);
+    _session->pollNetwork();
+    EXPECT_EQ((std::vector<uint32_t> {102}), hostTakesAcks());
+    EXPECT_EQ(1, stat("acksSent"));
+
+    // A duplicate resend arriving after newer ticks in the same batch never
+    // regresses the coalesced ack below the newest tick in the batch.
+    hostSendsState(103, 102);
+    hostSendsState(104, 103);
+    hostSendsState(102, 101);
+    _session->pollNetwork();
+    EXPECT_EQ((std::vector<uint32_t> {104}), hostTakesAcks());
+    EXPECT_EQ(2, stat("acksSent"));
+
+    // A subsequent single-snapshot poll still acknowledges normally.
+    hostSendsState(105, 104);
+    _session->pollNetwork();
+    EXPECT_EQ((std::vector<uint32_t> {105}), hostTakesAcks());
+    EXPECT_EQ(3, stat("acksSent"));
+}
+
+TEST_F(CoopClientStreamTest, unchanged_entities_share_recon_state_pointer_and_apply_deltas_and_removals) {
+    TestCoopSession::bindReplica(*_session, kHostPlayer, _player->id());
+    TestCoopSession::bindReplica(*_session, kHostSith, _sith->id());
+
+    auto makeCreature = [](uint32_t id, const std::string &tag, float x, int hp, uint16_t fields) {
+        net::EntityRecord record;
+        record.fields = fields;
+        record.state.id = id;
+        record.state.type = static_cast<uint8_t>(ObjectType::Creature);
+        record.state.tag = tag;
+        record.state.position = {x, 0.0f, 0.0f};
+        record.state.hp = hp;
+        record.state.maxHp = 20;
+        record.state.flags = net::kFlagVisible | net::kFlagSelectable;
+        return record;
+    };
+    const uint16_t kAll = static_cast<uint16_t>(net::kFieldAllMask & ~net::kFieldRemoved);
+
+    // Full snapshot at tick 100 establishes both entities.
+    net::Snapshot s100;
+    s100.tick = 100;
+    s100.generation = kVisit;
+    s100.entities.push_back(makeCreature(kHostPlayer, "player", 1.0f, 20, kAll));
+    s100.entities.push_back(makeCreature(kHostSith, "end_sith", 5.0f, 10, kAll));
+    ASSERT_TRUE(_host->send(1, net::encode(s100), net::SendMode::Unreliable));
+    guestTick();
+    ASSERT_EQ(100, stat("appliedTick"));
+
+    const net::EntityState *player100 = TestCoopSession::reconEntityPtr(*_session, 100, kHostPlayer);
+    const net::EntityState *sith100 = TestCoopSession::reconEntityPtr(*_session, 100, kHostSith);
+    ASSERT_NE(nullptr, player100);
+    ASSERT_NE(nullptr, sith100);
+    EXPECT_EQ(player100, TestCoopSession::appliedEntityPtr(*_session, kHostPlayer));
+    EXPECT_EQ(sith100, TestCoopSession::appliedEntityPtr(*_session, kHostSith));
+    EXPECT_FLOAT_EQ(1.0f, _player->position().x);
+    EXPECT_FLOAT_EQ(5.0f, _sith->position().x);
+
+    // Delta at tick 101 moves only kHostSith; kHostPlayer must share its EntityState pointer.
+    net::Snapshot s101;
+    s101.tick = 101;
+    s101.generation = kVisit;
+    s101.baseTick = 100;
+    s101.entities.push_back(makeCreature(kHostSith, "end_sith", 6.5f, 10, net::kFieldPosition));
+    ASSERT_TRUE(_host->send(1, net::encode(s101), net::SendMode::Unreliable));
+    _session->pollNetwork();
+
+    const net::EntityState *player101 = TestCoopSession::reconEntityPtr(*_session, 101, kHostPlayer);
+    const net::EntityState *sith101 = TestCoopSession::reconEntityPtr(*_session, 101, kHostSith);
+    EXPECT_EQ(player100, player101) << "unchanged entity shares EntityState pointer across snapshots";
+    ASSERT_NE(nullptr, sith101);
+    EXPECT_NE(sith100, sith101) << "modified entity is cloned on write";
+    EXPECT_FLOAT_EQ(5.0f, sith100->position.x) << "base snapshot state is not mutated";
+    EXPECT_FLOAT_EQ(6.5f, sith101->position.x);
+
+    for (int i = 0; i < 10 && stat("appliedTick") < 101; ++i) {
+        guestTick();
+    }
+    ASSERT_EQ(101, stat("appliedTick"));
+    EXPECT_EQ(player100, TestCoopSession::appliedEntityPtr(*_session, kHostPlayer));
+    EXPECT_EQ(sith101, TestCoopSession::appliedEntityPtr(*_session, kHostSith));
+    EXPECT_FLOAT_EQ(1.0f, _player->position().x);
+    EXPECT_FLOAT_EQ(6.5f, _sith->position().x);
+
+    // Delta at tick 102 removes kHostSith while kHostPlayer stays shared.
+    net::Snapshot s102;
+    s102.tick = 102;
+    s102.generation = kVisit;
+    s102.baseTick = 101;
+    net::EntityRecord removed;
+    removed.fields = net::kFieldRemoved;
+    removed.state.id = kHostSith;
+    s102.entities.push_back(removed);
+    ASSERT_TRUE(_host->send(1, net::encode(s102), net::SendMode::Unreliable));
+    _session->pollNetwork();
+
+    EXPECT_EQ(player100, TestCoopSession::reconEntityPtr(*_session, 102, kHostPlayer));
+    EXPECT_EQ(nullptr, TestCoopSession::reconEntityPtr(*_session, 102, kHostSith));
+    EXPECT_EQ(sith101, TestCoopSession::reconEntityPtr(*_session, 101, kHostSith));
+
+    for (int i = 0; i < 10 && stat("appliedTick") < 102; ++i) {
+        guestTick();
+    }
+    ASSERT_EQ(102, stat("appliedTick"));
+    EXPECT_EQ(player100, TestCoopSession::appliedEntityPtr(*_session, kHostPlayer));
+    EXPECT_EQ(nullptr, TestCoopSession::appliedEntityPtr(*_session, kHostSith));
+    EXPECT_FALSE(_session->localObjectForHost(kHostSith));
+    EXPECT_EQ(_player, _session->localObjectForHost(kHostPlayer));
+    EXPECT_FLOAT_EQ(1.0f, _player->position().x);
 }

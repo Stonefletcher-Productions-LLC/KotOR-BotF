@@ -471,52 +471,73 @@ void CoopSession::pollNetwork(float frameSeconds) {
     }
     std::vector<TransportEvent> events;
     _transport->poll(events);
-    for (auto &event : events) {
-        if (isHost()) {
-            switch (event.type) {
-            case TransportEventType::Connected:
-                hostHandleConnected(event);
-                break;
-            case TransportEventType::Disconnected:
-                hostHandleDisconnected(event);
-                break;
-            case TransportEventType::Message: {
-                auto it = _clients.find(event.connection);
-                if (it == _clients.end()) {
+    {
+        struct AckBatchGuard {
+            CoopSession &session;
+            bool active {false};
+            AckBatchGuard(CoopSession &s, bool enable) :
+                session(s),
+                active(enable && !s._coalescingAcks) {
+                if (active) {
+                    session._coalescingAcks = true;
+                }
+            }
+            ~AckBatchGuard() {
+                if (active) {
+                    session._coalescingAcks = false;
+                    session.clientFlushSnapshotAck();
+                }
+            }
+        };
+        AckBatchGuard ackBatch(*this, isClient());
+        for (auto &event : events) {
+            if (isHost()) {
+                switch (event.type) {
+                case TransportEventType::Connected:
+                    hostHandleConnected(event);
+                    break;
+                case TransportEventType::Disconnected:
+                    hostHandleDisconnected(event);
+                    break;
+                case TransportEventType::Message: {
+                    auto it = _clients.find(event.connection);
+                    if (it == _clients.end()) {
+                        break;
+                    }
+                    // The transport refuses an oversized message before copying it;
+                    // a transport that does not (loopback) is checked here.
+                    size_t size = event.oversizedBytes ? event.oversizedBytes : event.data.size();
+                    if (event.oversizedBytes || size > clientMessageLimit(event.data.empty() ? 0 : event.data[0])) {
+                        hostViolation(it->second, "oversized message (" + std::to_string(size) + " bytes)");
+                        break;
+                    }
+                    hostHandleMessage(it->second, event.data);
                     break;
                 }
-                // The transport refuses an oversized message before copying it;
-                // a transport that does not (loopback) is checked here.
-                size_t size = event.oversizedBytes ? event.oversizedBytes : event.data.size();
-                if (event.oversizedBytes || size > clientMessageLimit(event.data.empty() ? 0 : event.data[0])) {
-                    hostViolation(it->second, "oversized message (" + std::to_string(size) + " bytes)");
+                }
+            } else {
+                switch (event.type) {
+                case TransportEventType::Connected: {
+                    _hostConnection = event.connection;
+                    _pendingSnapshotAck.reset();
+                    _clientState = ClientState::Handshaking;
+                    _hostGap.reset();
+                    clientSendHello();
+                    info("Co-op: connected to host " + event.reason + "; handshaking");
                     break;
                 }
-                hostHandleMessage(it->second, event.data);
-                break;
-            }
-            }
-        } else {
-            switch (event.type) {
-            case TransportEventType::Connected: {
-                _hostConnection = event.connection;
-                _clientState = ClientState::Handshaking;
-                _hostGap.reset();
-                clientSendHello();
-                info("Co-op: connected to host " + event.reason + "; handshaking");
-                break;
-            }
-            case TransportEventType::Disconnected:
-                clientHandleDisconnect(event.reason);
-                break;
-            case TransportEventType::Message:
-                _bytesReceived += event.data.size();
-                ++_messagesFromHost;
-                clientHandleMessage(event.data);
-                break;
-            }
-            if (_clientState == ClientState::Reconnecting && !_transport) {
-                break; // the transport is gone; the rest of its events with it
+                case TransportEventType::Disconnected:
+                    clientHandleDisconnect(event.reason);
+                    break;
+                case TransportEventType::Message:
+                    _bytesReceived += event.data.size();
+                    ++_messagesFromHost;
+                    clientHandleMessage(event.data);
+                    break;
+                }
+                if (_clientState == ClientState::Reconnecting && !_transport) {
+                    break; // the transport is gone; the rest of its events with it
+                }
             }
         }
     }
@@ -655,6 +676,7 @@ void CoopSession::clientHandleDisconnect(const std::string &reason) {
         clientReceivePartnerChoice({});
     }
     _hostConnection = 0;
+    _pendingSnapshotAck.reset();
     clientClearProjectiles();
     _disconnectReason = reason;
     _disconnectRoutes = _transport ? _transport->connectionRoutes() : std::string();
@@ -3774,6 +3796,7 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
             // out at all (playtest 2026-12-06: the guest stood frozen and
             // unaware). The Disconnected this queues ends the session here,
             // without a reconnect, and says the host ended the game.
+            _pendingSnapshotAck.reset();
             if (_transport && _hostConnection) {
                 _transport->close(_hostConnection, "the host ended the session");
             }
@@ -3962,6 +3985,7 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
 }
 
 void CoopSession::clientEnterModule() {
+    clientFlushSnapshotAck();
     if (_defeatShown) {
         _defeatShown = false;
         if (_game._confirmPopup && _game._confirmPopup->isVisible()) {
@@ -4126,6 +4150,39 @@ constexpr uint32_t kMaxAnimLateTicks = 60;
 
 } // namespace
 
+void CoopSession::clientSendSnapshotAck(uint32_t generation, uint32_t tick) {
+    if (!_transport || !_hostConnection) {
+        return;
+    }
+    SnapshotAck ack {generation, tick};
+    _transport->send(_hostConnection, encode(ack), SendMode::Unreliable);
+    ++_acksSent;
+}
+
+void CoopSession::clientQueueSnapshotAck(uint32_t generation, uint32_t tick) {
+    if (!_coalescingAcks) {
+        clientSendSnapshotAck(generation, tick);
+        return;
+    }
+    if (!_pendingSnapshotAck || _pendingSnapshotAck->generation != generation) {
+        if (_pendingSnapshotAck) {
+            clientFlushSnapshotAck();
+        }
+        _pendingSnapshotAck = SnapshotAck {generation, tick};
+    } else if (tick > _pendingSnapshotAck->tick) {
+        _pendingSnapshotAck->tick = tick;
+    }
+}
+
+void CoopSession::clientFlushSnapshotAck() {
+    if (!_pendingSnapshotAck) {
+        return;
+    }
+    SnapshotAck ack = *_pendingSnapshotAck;
+    _pendingSnapshotAck.reset();
+    clientSendSnapshotAck(ack.generation, ack.tick);
+}
+
 void CoopSession::clientReceiveSnapshot(const Snapshot &snapshot) {
     if (snapshot.generation != _module.generation || !_moduleLoaded || _loadedGeneration != _module.generation) {
         ++_snapshotsDropped; // another module visit, or ours failed to load
@@ -4133,9 +4190,7 @@ void CoopSession::clientReceiveSnapshot(const Snapshot &snapshot) {
     }
     if (_recon.count(snapshot.tick)) {
         // A resend of one we hold: the ack was lost, so repeat it.
-        SnapshotAck ack {snapshot.generation, snapshot.tick};
-        _transport->send(_hostConnection, encode(ack), SendMode::Unreliable);
-        ++_acksSent;
+        clientQueueSnapshotAck(snapshot.generation, snapshot.tick);
         return;
     }
     auto recon = std::make_shared<Recon>();
@@ -4154,12 +4209,12 @@ void CoopSession::clientReceiveSnapshot(const Snapshot &snapshot) {
             // where it no longer keeps it, a full snapshot: hostHandleAck).
             ++_baseMissing;
             if (newest) {
-                SnapshotAck ack {snapshot.generation, newest};
-                _transport->send(_hostConnection, encode(ack), SendMode::Unreliable);
-                ++_acksSent;
+                clientQueueSnapshotAck(snapshot.generation, newest);
             }
             return;
         }
+        // Shallow-copies shared_ptr<const EntityState> entries so unchanged
+        // entities share their state with the delta base (copy-on-write).
         *recon = *base->second;
     }
     recon->tick = snapshot.tick;
@@ -4177,17 +4232,22 @@ void CoopSession::clientReceiveSnapshot(const Snapshot &snapshot) {
                 ++_snapshotsDropped;
                 return;
             }
-            EntityState state;
-            mergeEntity(state, record.state, record.fields);
-            state.animSentTick = snapshot.tick;
+            auto state = std::make_shared<EntityState>();
+            mergeEntity(*state, record.state, record.fields);
+            state->animSentTick = snapshot.tick;
             recon->entities.emplace(id, std::move(state));
         } else {
-            mergeEntity(it->second, record.state, record.fields);
+            if (!record.fields) {
+                continue;
+            }
+            auto state = std::make_shared<EntityState>(*it->second);
+            mergeEntity(*state, record.state, record.fields);
             if (record.fields & kFieldAnim) {
                 // The host tick its clip time is of: a state the playhead
                 // passes over starts the clip that much further in.
-                it->second.animSentTick = snapshot.tick;
+                state->animSentTick = snapshot.tick;
             }
+            it->second = std::move(state);
         }
     }
     mergeWorld(recon->world, snapshot.world, snapshot.worldFields);
@@ -4212,9 +4272,7 @@ void CoopSession::clientReceiveSnapshot(const Snapshot &snapshot) {
         }
         _recon.erase(oldest);
     }
-    SnapshotAck ack {snapshot.generation, snapshot.tick};
-    _transport->send(_hostConnection, encode(ack), SendMode::Unreliable);
-    ++_acksSent;
+    clientQueueSnapshotAck(snapshot.generation, snapshot.tick);
 
     // When it came against the tick it carries: the playback clock reads
     // the host's time and the link's lateness from that (coopplayback.h),
@@ -4242,9 +4300,7 @@ void CoopSession::clientRepeatAck() {
     if (newest - _hostBaseTick < kAckRepeatLagTicks) {
         return;
     }
-    SnapshotAck ack {_module.generation, newest};
-    _transport->send(_hostConnection, encode(ack), SendMode::Unreliable);
-    ++_acksSent;
+    clientSendSnapshotAck(_module.generation, newest);
 }
 
 void CoopSession::clientTick(float dt) {
@@ -4381,13 +4437,21 @@ void CoopSession::clientApplyRecon(const std::shared_ptr<const Recon> &recon,
     // Apply what differs from what the world shows: a snapshot skipped by
     // the jitter buffer or lost on the way costs nothing but smoothness.
     _applyingTick = recon->tick;
-    for (const auto &[id, state] : recon->entities) {
+    for (const auto &[id, curPtr] : recon->entities) {
+        if (!curPtr) {
+            continue;
+        }
         const EntityState *was = nullptr;
         if (_applied) {
-            auto it = _applied->entities.find(id);
-            was = it != _applied->entities.end() ? &it->second : nullptr;
+            auto prevIt = _applied->entities.find(id);
+            if (prevIt != _applied->entities.end()) {
+                if (prevIt->second == curPtr) {
+                    continue; // shared EntityState: unchanged from what is already applied
+                }
+                was = prevIt->second.get();
+            }
         }
-        uint16_t mask = was ? exactDiffEntity(*was, state) : static_cast<uint16_t>(kFieldAllMask & ~kFieldRemoved);
+        uint16_t mask = was ? exactDiffEntity(*was, *curPtr) : static_cast<uint16_t>(kFieldAllMask & ~kFieldRemoved);
         if (was && id == _ownId && _ownTick >= recon->tick) {
             // This player's own creature already shows a newer state.
             mask &= ~(kFieldPosition | kFieldFacing | kFieldAnim);
@@ -4395,13 +4459,13 @@ void CoopSession::clientApplyRecon(const std::shared_ptr<const Recon> &recon,
         if (mask) {
             EntityRecord record;
             record.fields = mask;
-            record.state = state;
+            record.state = *curPtr;
             record.state.id = id;
             clientApplyEntity(record);
         }
     }
     if (_applied) {
-        for (const auto &[id, state] : _applied->entities) {
+        for (const auto &[id, statePtr] : _applied->entities) {
             if (!recon->entities.count(id)) {
                 // A state passed over may show it fall before it went (the
                 // host keeps a creature it destroyed as it fell until we
@@ -4409,23 +4473,27 @@ void CoopSession::clientApplyRecon(const std::shared_ptr<const Recon> &recon,
                 // so the copy dies, and cries, before it goes.
                 for (auto it = skipped.rbegin(); it != skipped.rend(); ++it) {
                     auto last = (*it)->entities.find(id);
-                    if (last == (*it)->entities.end()) {
+                    if (last == (*it)->entities.end() || !last->second) {
                         continue;
                     }
-                    uint16_t mask = exactDiffEntity(state, last->second);
+                    uint16_t mask = 0;
+                    if (statePtr != last->second) {
+                        mask = statePtr ? exactDiffEntity(*statePtr, *last->second)
+                                        : static_cast<uint16_t>(kFieldAllMask & ~kFieldRemoved);
+                    }
                     uint16_t carried = 0;
                     if (mask & kFieldVitals) {
                         carried = static_cast<uint16_t>(mask & (kFieldVitals | kFieldAnim));
                     }
                     // Or hidden before it went (onCreatureDestroyedWithoutFade):
                     // it leaves no body.
-                    if ((mask & kFieldFlags) && !(last->second.flags & kFlagVisible)) {
+                    if ((mask & kFieldFlags) && !(last->second->flags & kFlagVisible)) {
                         carried = static_cast<uint16_t>(carried | kFieldFlags);
                     }
                     if (carried) {
                         EntityRecord fall;
                         fall.fields = carried;
-                        fall.state = last->second;
+                        fall.state = *last->second;
                         fall.state.id = id;
                         clientApplyEntity(fall);
                     }
@@ -5888,9 +5956,9 @@ void CoopSession::clientUpdateTracks(float dtTicks, bool clockSnapped) {
         coopplayback::Pose ahead;
         const coopplayback::Pose *nextPose = nullptr;
         if (next) {
-            if (auto it = next->entities.find(id); it != next->entities.end()) {
-                ahead.position = glm::vec3(it->second.position.x, it->second.position.y, it->second.position.z);
-                ahead.facing = it->second.facing;
+            if (auto it = next->entities.find(id); it != next->entities.end() && it->second) {
+                ahead.position = glm::vec3(it->second->position.x, it->second->position.y, it->second->position.z);
+                ahead.facing = it->second->facing;
                 nextPose = &ahead;
             }
         }
