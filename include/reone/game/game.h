@@ -560,6 +560,14 @@ public:
      */
     bool holdsWorld() const;
     /**
+     * Whether nothing advances the world's models: play is paused, time is
+     * stopped, or a screen freezes the area behind it (the scene's update
+     * roots stand still then). Model animation is the simulation's, so a model
+     * an equipment change rebuilds meanwhile gets no clip of its own until the
+     * world runs again.
+     */
+    bool isWorldFrozen() const;
+    /**
      * Whether a conversation may speak its first line now. Conversations may
      * speak once a second has passed since the player arrived in a module, by
      * a clock that runs at the game's speed and stands still while the world

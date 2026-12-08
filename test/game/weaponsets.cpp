@@ -558,3 +558,74 @@ TEST_F(WeaponSetSwapPresentation, a_model_rebuilt_by_an_equipment_change_while_p
     node->update(0.3f);
     EXPECT_NEAR(0.6f, rootX(), 1e-4f);
 }
+
+// Review of #320: the pause above freezes every model's animation, so a change
+// while it holds poses the rebuilt model by hand. A store, container or upgrade
+// screen freezes the area the same way, and so does a time stop: gear swapped
+// there left the character in its bind pose until the screen closed
+// (Game::isWorldFrozen; the scene's update roots).
+TEST_F(WeaponSetSwapPresentation, a_model_rebuilt_while_a_screen_or_a_time_stop_freezes_the_world_keeps_its_clip_and_pose) {
+    TwoDA::Builder builder;
+    builder.columns({"modeltype", "walkdist", "rundist", "footsteptype", "envmap", "race", "racetex", "creperspace", "modela"});
+    for (int i = 0; i < 3; ++i) {
+        builder.row({"S", "1", "1", "-1", "", "", "", "0.6", ""});
+    }
+    builder.row({"B", "1", "1", "-1", "", "", "", "0.6", "body"});
+    EXPECT_CALL(engine.resourceModule().twoDas(), get("appearance"))
+        .Times(AnyNumber())
+        .WillRepeatedly(Return(std::shared_ptr<TwoDA>(builder.build())));
+    std::shared_ptr<graphics::Model> body;
+    EXPECT_CALL(engine.resourceModule().models(), get("body"))
+        .Times(AnyNumber())
+        .WillRepeatedly([&body](const std::string &) { return body; });
+    auto creature = humanoid();
+    const auto rebuiltBody = [] {
+        auto root = std::make_shared<graphics::ModelNode>(
+            0, "root_node", glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), true, nullptr);
+        return std::make_shared<graphics::Model>(
+            "body", graphics::MdlClassification::character, root,
+            std::vector<std::shared_ptr<graphics::Animation>> {makeClip("pause1"), makeClip("equip")}, "", 1.0f);
+    };
+    const auto rootX = [this] {
+        auto root = node->getNodeByName("root_node");
+        return root ? root->localTransform()[3].x : -1.0f;
+    };
+    const auto loop = scene::AnimationProperties::fromFlags(scene::AnimationFlags::loopBlend | scene::AnimationFlags::propagate);
+    // Standing in its pause, 0.6 s into the clip (which moves the root 1 in 1.5 s).
+    node->playAnimation("pause1", nullptr, loop);
+    node->update(0.6f);
+    ASSERT_NEAR(0.4f, rootX(), 1e-4f);
+
+    // A change under a frozen world rebuilds the model; it keeps the clip where
+    // it stood, and is posed with it, though nothing updates it.
+    const auto swappedWhileFrozen = [&](int slot, const char *tag, float expectedTime, float expectedX) {
+        auto rebuilt = rebuiltBody();
+        body = rebuilt;
+        ASSERT_TRUE(creature->equip(slot, makeItem(game, tag, kPistol)));
+        ASSERT_EQ(rebuilt.get(), &node->model());
+        auto base = node->baseAnimationChannel();
+        ASSERT_TRUE(base);
+        EXPECT_EQ("pause1", base->get().anim->name());
+        EXPECT_EQ(rebuilt->getAnimation("pause1").get(), base->get().anim);
+        EXPECT_NEAR(expectedTime, base->get().time, 1e-4f);
+        EXPECT_NEAR(expectedX, rootX(), 1e-4f);
+    };
+
+    // Gear swapped on a store screen, the world standing still behind it.
+    TestGameModule::setCurrentScreen(game, static_cast<int>(Game::Screen::Store));
+    swappedWhileFrozen(InventorySlots::rightWeapon, "pistol_a", 0.6f, 0.4f);
+    TestGameModule::setCurrentScreen(game, static_cast<int>(Game::Screen::InGame));
+
+    // Play running between freezes: the clip goes on from where it stood.
+    node->update(0.3f);
+    ASSERT_NEAR(0.6f, rootX(), 1e-4f);
+
+    // And in a time stop, which no pause request of the player's causes.
+    game.toggleTimeStop();
+    swappedWhileFrozen(InventorySlots::leftWeapon, "pistol_b", 0.9f, 0.6f);
+    game.toggleTimeStop();
+
+    // Play running, the clip goes on from where it stood.
+    node->update(0.3f);
+    EXPECT_NEAR(0.8f, rootX(), 1e-4f);
+}

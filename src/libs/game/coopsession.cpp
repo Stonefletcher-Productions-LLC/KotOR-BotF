@@ -6046,14 +6046,22 @@ bool CoopSession::isOtherPlayersCharacter(const Object &object) const {
     if (_game.party().getLeader().get() == &object) {
         return false; // the creature this player controls, or watches
     }
-    if (_game.party().isMember(object)) {
-        return true; // the host's player, kept in the presentation party
+    // A player's character is the creature the host names a player over
+    // (EntityLook::playerName): the host's own, which the presentation party
+    // keeps, and every guest's. This player's own is left above.
+    if (host) {
+        auto replica = _replicas.find(*host);
+        if (replica != _replicas.end() && !replica->second.state.look.playerName.empty()) {
+            return true;
+        }
     }
-    if (!host) {
-        return false;
-    }
-    auto replica = _replicas.find(*host);
-    return replica != _replicas.end() && !replica->second.state.look.playerName.empty();
+    // The host's player may carry no name over it (a dedicated host has none):
+    // the party's player character is still another's. Any other member of the
+    // party is nobody's character — the guest's own companion stands in the
+    // presentation party too (#302) — and a click on it is the host's to
+    // answer. Before, every non-leader party member was another's.
+    auto player = _game.party().player();
+    return player && player.get() == &object;
 }
 
 bool CoopSession::interceptClick(const std::shared_ptr<Object> &object, bool sound) {
