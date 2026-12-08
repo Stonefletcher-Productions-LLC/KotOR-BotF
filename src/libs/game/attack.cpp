@@ -60,6 +60,7 @@
 #include "reone/scene/collision.h"
 #include "reone/scene/graph.h"
 #include "reone/system/arrayref.h"
+#include "reone/system/logutil.h"
 #include "reone/system/randomutil.h"
 
 namespace reone {
@@ -227,7 +228,6 @@ static AttackResolution computeAttack(
 
     if (attacker.hasAssuredHit()) {
         resolution.result = AttackResultType::HitSuccessful;
-        debug(LogChannel::Combat, "computeAttack: assured hit: roll(%d)", resolution.roll);
         return resolution;
     }
 
@@ -242,14 +242,12 @@ static AttackResolution computeAttack(
     if (resolution.roll == 1) {
         resolution.result = AttackResultType::Miss;
         resolution.naturalOne = true;
-        debug(LogChannel::Combat, "computeAttack: miss: roll(1)");
         return resolution;
     }
 
     if (resolution.roll != 20 &&
         (resolution.roll + attackBonus) < defense) {
         resolution.result = AttackResultType::Miss;
-        debug(LogChannel::Combat, "computeAttack: miss: roll(%d), bonus(%d), defense(%d)", resolution.roll, attackBonus, defense);
         return resolution;
     }
 
@@ -288,19 +286,12 @@ static AttackResolution computeAttack(
             resolution.criticalHitImmune = criticalHitImmune;
             if (!criticalHitImmune) {
                 resolution.result = AttackResultType::CriticalHit;
-                debug(LogChannel::Combat, "computeAttack: critical hit: roll(%d), confirmation(%d),"
-                                          " bonus(%d), defense(%d), critical threat(%d)",
-                      resolution.roll, resolution.criticalConfirmationRoll, attackBonus, defense, criticalThreat);
                 return resolution;
             }
         }
     }
 
     resolution.result = AttackResultType::HitSuccessful;
-    debug(LogChannel::Combat, "computeAttack: hit: roll(%d), bonus(%d), defense(%d),"
-                              " critical threat(%d)",
-          resolution.roll, attackBonus, defense, criticalThreat);
-
     return resolution;
 }
 
@@ -1157,6 +1148,67 @@ struct ResolvingAttackScope {
 };
 } // namespace
 
+static const char *describeAttackResult(AttackResultType result, bool naturalTwenty, bool naturalOne) {
+    if (naturalOne) {
+        return "auto-miss";
+    }
+    switch (result) {
+    case AttackResultType::HitSuccessful:
+        return naturalTwenty ? "auto-hit" : "hit";
+    case AttackResultType::CriticalHit:
+        return naturalTwenty ? "crit (natural 20)" : "crit";
+    case AttackResultType::AutomaticHit:
+        return "auto-hit";
+    case AttackResultType::Miss:
+        return "miss";
+    case AttackResultType::AttackResisted:
+        return "resisted";
+    case AttackResultType::AttackFailed:
+        return "failed";
+    case AttackResultType::Parried:
+        return "parried";
+    case AttackResultType::Deflected:
+        return "deflected";
+    case AttackResultType::ShieldHit:
+        return "shield-hit";
+    default:
+        return "invalid";
+    }
+}
+
+// One line for every attack roll that joins a round: each melee swing, each
+// shot, each extra attack of a feat. Only the simulation rolls attacks, so a
+// co-op guest, which plays the host's snapshots back, writes none. A hit's
+// damage is what is left after the target's mitigation and the difficulty's
+// scaling, as the Messages screen reports it.
+static void logAttackRoll(const Creature &attacker, const Object &target, bool ranged, bool offHand, FeatType feat,
+                          bool cutscene, AttackResultType result, int roll, int bonus, int defense,
+                          bool naturalTwenty, bool naturalOne, const DamagePacket &damage) {
+    if (!Logger::instance.isEnabled(LogChannel::Combat, LogSeverity::Info)) {
+        return;
+    }
+    std::string outcome = describeAttackResult(result, naturalTwenty, naturalOne);
+    if (isAttackSuccessful(result)) {
+        const int dealt = damage.empty() || !damage.isResolved()
+                              ? 0
+                              : std::max(0, attacker.game().scaleDamageForDifficulty(damage.resolvedDamage(), target));
+        outcome += ", dmg " + std::to_string(dealt);
+    }
+    std::string kind = ranged ? "ranged" : "melee";
+    if (offHand) {
+        kind += " offhand";
+    }
+    if (feat != FeatType::Invalid) {
+        kind += " feat=" + std::to_string(static_cast<int>(feat));
+    }
+    if (cutscene) {
+        kind += " cutscene";
+    }
+    info(LogChannel::Combat, "Attack: %s[%s#%u] -> %s[%s#%u] %s: d20=%d %+d = %d vs def %d: %s",
+         attacker.name(), attacker.tag(), attacker.id(), target.name(), target.tag(), target.id(), kind,
+         roll, bonus, roll + bonus, defense, outcome);
+}
+
 bool AttackBuffer::addPhysicalAttack(
     Creature &attacker,
     Object &target,
@@ -1327,6 +1379,9 @@ bool AttackBuffer::addPhysicalAttack(
         attack.deferredFeedback.emplace_back(WeaponIneffectiveFeedback {});
         attacker.setWeaponIneffectiveReported(true);
     }
+    logAttackRoll(attacker, target, ranged, offHand, resolvedFeat, _cutscene.has_value(), attack.result, attack.roll,
+                  _cutscene ? 0 : attackRollBonus, attack.defenseBreakdown.total, attack.naturalTwenty,
+                  attack.naturalOne, attack.damage);
     _attacks.emplace_back(std::move(attack));
     return true;
 }
