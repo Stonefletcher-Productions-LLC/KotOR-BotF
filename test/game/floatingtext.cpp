@@ -93,3 +93,33 @@ TEST(FloatingText, should_give_black_copies_the_alpha_of_the_text) {
         EXPECT_FLOAT_EQ(0.5f, draw.color.a);
     }
 }
+
+TEST(FloatingText, should_draw_a_thick_edge_on_all_eight_sides) {
+    // when
+    std::vector<Draw> draws;
+    FloatingText::drawWithEdge(
+        [&draws](const glm::vec3 &p, const glm::vec4 &c) { draws.push_back({p, c}); },
+        glm::vec2(400.0f, 300.0f),
+        glm::vec3(1.0f),
+        1.0f,
+        2.0f);
+
+    // then: four diagonal and four side copies, two pixels out, then the text
+    ASSERT_EQ(9u, draws.size());
+    EXPECT_EQ(glm::vec3(398.0f, 302.0f, 0.0f), draws[0].position);
+    EXPECT_EQ(glm::vec3(402.0f, 298.0f, 0.0f), draws[2].position);
+    EXPECT_EQ(glm::vec3(398.0f, 300.0f, 0.0f), draws[4].position);
+    EXPECT_EQ(glm::vec3(400.0f, 298.0f, 0.0f), draws[7].position);
+    EXPECT_EQ(glm::vec3(400.0f, 300.0f, 0.0f), draws[8].position);
+    EXPECT_EQ(glm::vec4(0.0f, 0.0f, 0.0f, 1.0f), draws[5].color);
+}
+
+TEST(FloatingText, should_stay_solid_before_fading_out) {
+    // a 2 s number: solid while more than 0.8 s is left, then fading
+    EXPECT_FLOAT_EQ(1.0f, FloatingText::fadeAlpha(2.0f, 2.0f));
+    EXPECT_FLOAT_EQ(1.0f, FloatingText::fadeAlpha(1.0f, 2.0f));
+    EXPECT_FLOAT_EQ(1.0f, FloatingText::fadeAlpha(0.8f, 2.0f));
+    EXPECT_FLOAT_EQ(0.5f, FloatingText::fadeAlpha(0.4f, 2.0f));
+    EXPECT_FLOAT_EQ(0.0f, FloatingText::fadeAlpha(0.0f, 2.0f));
+    EXPECT_FLOAT_EQ(0.0f, FloatingText::fadeAlpha(1.0f, 0.0f));
+}

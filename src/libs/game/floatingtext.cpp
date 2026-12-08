@@ -43,18 +43,20 @@ namespace reone {
 namespace game {
 
 static constexpr float kFloatingTextOffsetY = 32.0f;
-static constexpr float kFloatingTextDuration = 1.5f;
+static constexpr float kFloatingTextDuration = 2.0f;
 static constexpr float kExperienceTextDuration = 3.0f;
 static constexpr int kMaxFloatingTextEntries = 5;
 static constexpr int kMissStrRef = 1373;
 static constexpr int kExperienceStrRef = 38551;
 static constexpr int kLevelUpStrRef = 32154;
 
-// The black edge around floating text is one screen pixel thick at every
-// resolution; it does not scale with the GUI.
-static constexpr float kFloatingTextEdgeSize = 1.0f;
+// Text stays solid for this share of its time, then fades out (a fade over
+// the whole time left a number half see-through almost at once).
+static constexpr float kFloatingTextSolidShare = 0.6f;
 
-static const glm::vec3 kDamageColor(0.74f, 0.11f, 0.0f);
+// A brighter red than retail's (0.74, 0.11, 0.0), which was hard to read
+// over dark areas (playtest v0.2.17, 2026-12-07).
+static const glm::vec3 kDamageColor(1.0f, 0.22f, 0.12f);
 static const glm::vec3 kHealColor(0.28f, 0.92f, 0.11f);
 static const glm::vec3 kMissColor(1.0f);
 static const glm::vec3 kExperienceColor(0.95f, 0.0f, 0.85f);
@@ -78,17 +80,20 @@ void FloatingText::drawWithEdge(
     const std::function<void(const glm::vec3 &, const glm::vec4 &)> &draw,
     const glm::vec2 &position,
     const glm::vec3 &color,
-    float alpha) {
+    float alpha,
+    float edge) {
 
-    static const glm::vec2 kEdgeOffsets[] = {
-        {-kFloatingTextEdgeSize, kFloatingTextEdgeSize},
-        {kFloatingTextEdgeSize, kFloatingTextEdgeSize},
-        {kFloatingTextEdgeSize, -kFloatingTextEdgeSize},
-        {-kFloatingTextEdgeSize, -kFloatingTextEdgeSize},
-    };
+    static const glm::vec2 kDiagonals[] = {{-1.0f, 1.0f}, {1.0f, 1.0f}, {1.0f, -1.0f}, {-1.0f, -1.0f}};
+    static const glm::vec2 kSides[] = {{-1.0f, 0.0f}, {1.0f, 0.0f}, {0.0f, 1.0f}, {0.0f, -1.0f}};
     const glm::vec4 black(0.0f, 0.0f, 0.0f, alpha);
-    for (const glm::vec2 &offset : kEdgeOffsets) {
-        draw(glm::vec3(position + offset, 0.0f), black);
+    for (const glm::vec2 &offset : kDiagonals) {
+        draw(glm::vec3(position + offset * edge, 0.0f), black);
+    }
+    if (edge > 1.0f) {
+        // A thick edge drawn only diagonally leaves gaps beside the strokes.
+        for (const glm::vec2 &offset : kSides) {
+            draw(glm::vec3(position + offset * edge, 0.0f), black);
+        }
     }
     draw(glm::vec3(position, 0.0f), glm::vec4(color, alpha));
 }
@@ -155,6 +160,14 @@ void FloatingText::addLevelUp(const Object &object, int level) {
 }
 
 // Experience and a level reached stay up twice as long as the other numbers.
+float FloatingText::fadeAlpha(float remaining, float duration) {
+    if (duration <= 0.0f) {
+        return 0.0f;
+    }
+    const float fade = duration * (1.0f - kFloatingTextSolidShare);
+    return glm::clamp(remaining / fade, 0.0f, 1.0f);
+}
+
 float FloatingText::getDuration(Style style) {
     return style == Style::Experience || style == Style::LevelUp ? kExperienceTextDuration : kFloatingTextDuration;
 }
@@ -254,6 +267,8 @@ void FloatingText::render() {
     const float layoutScale = std::min(options.width / 800.0f, options.height / 600.0f) * options.guiScale;
     const float textScale = layoutScale * options.guiTextScale * kK1CombatTextScale;
     const float lineHeight = _font->lineAdvance(textScale);
+    // The black edge grows with the text, a whole number of pixels thick.
+    const float edge = std::max(1.0f, std::round(layoutScale));
 
     _services.graphics.uniforms.setGlobals([&options](auto &globals) {
         globals.reset();
@@ -270,15 +285,15 @@ void FloatingText::render() {
     _services.graphics.context.withDepthTestMode(
         DepthTestMode::None,
         [this, &projection, &view, cameraForward, cameraPosition,
-         &options, layoutScale, textScale, lineHeight]() {
+         &options, layoutScale, textScale, lineHeight, edge]() {
             _services.graphics.context.withDepthMask(
                 false,
                 [this, &projection, &view, cameraForward, cameraPosition,
-                 &options, layoutScale, textScale, lineHeight]() {
+                 &options, layoutScale, textScale, lineHeight, edge]() {
                     _services.graphics.context.withBlendMode(
                         BlendMode::Normal,
                         [this, &projection, &view, cameraForward, cameraPosition,
-                         &options, layoutScale, textScale, lineHeight]() {
+                         &options, layoutScale, textScale, lineHeight, edge]() {
                             for (auto it = _entries.rbegin();
                                  it != _entries.rend();
                                  ++it) {
@@ -333,7 +348,7 @@ void FloatingText::render() {
                                 float y = screen.y + entry.anchorOffset->y -
                                           kFloatingTextOffsetY * layoutScale -
                                           (entry.stack - 0.5f) * lineHeight;
-                                float alpha = entry.remaining / getDuration(entry.style);
+                                float alpha = fadeAlpha(entry.remaining, getDuration(entry.style));
 
                                 drawWithEdge(
                                     [this, &entry, textScale](const glm::vec3 &position, const glm::vec4 &drawColor) {
@@ -346,7 +361,8 @@ void FloatingText::render() {
                                     },
                                     glm::vec2(x, y),
                                     color,
-                                    alpha);
+                                    alpha,
+                                    edge);
                             }
                         });
                 });
