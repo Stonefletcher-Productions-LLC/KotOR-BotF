@@ -9,6 +9,7 @@
 
 #include <boost/algorithm/string.hpp>
 
+#include "reone/game/coopsession.h"
 #include "reone/game/game.h"
 #include "reone/game/object.h"
 #include "reone/game/object/creature.h"
@@ -480,8 +481,16 @@ void CoopReplication::apply(Game &game, Object &object, const EntityState &state
         static_cast<Creature &>(object).holdDeadPoseIfBare();
     }
     if (auto model = modelOf(object)) {
-        model->setPickable(object.isSelectable());
+        model->setPickable(pickable(game, object));
     }
+}
+
+bool CoopReplication::pickable(const Game &game, const Object &object) {
+    if (!object.isSelectable()) {
+        return false;
+    }
+    const auto *coop = game.coop();
+    return !(coop && coop->isOtherPlayersCharacter(object));
 }
 
 bool CoopReplication::isLocomotionClip(const std::string &clip) {

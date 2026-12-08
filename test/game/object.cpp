@@ -27,6 +27,7 @@
 
 #include "reone/game/action/closedoor.h"
 #include "reone/game/coopreplication.h"
+#include "reone/game/coopsession.h"
 #include "reone/game/action/attackobject.h"
 #include "reone/game/action/useskill.h"
 #include "reone/game/combat.h"
@@ -3263,6 +3264,54 @@ TEST(PointerSelection, should_ignore_an_object_behind_the_camera) {
             *leader,
             engine.options().graphics.width / 2,
             engine.options().graphics.height / 2));
+}
+
+// Playtest v0.2.17: on a co-op guest "selecting enemies is hard unless you
+// have a perfect LOS", and so was looting. The objects a pointer can be near
+// are listed by the simulation's target pass, which a guest never runs, so
+// its pointer found nothing near it: only a click right on a model, with
+// nothing in front, picked anything.
+TEST(PointerSelection, should_find_the_object_near_a_co_op_guest_s_pointer_from_what_the_host_shows) {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
+    game.initLocalServices(); // a session's script runner
+    testSceneGraph(engine);
+
+    auto area = game.newArea();
+    TestGameModule::setActiveModuleArea(game, area);
+    auto camera = game.newStaticCamera();
+    auto cameraGff = Gff::Builder()
+                         .field(Gff::Field::newInt("CameraID", 1))
+                         .field(Gff::Field::newFloat("FieldOfView", 55.0f))
+                         .field(Gff::Field::newFloat("Height", 0.0f))
+                         .field(Gff::Field::newVector("Position", glm::vec3(0.0f)))
+                         .field(Gff::Field::newOrientation("Orientation", glm::quat(1.0f, 0.0f, 0.0f, 0.0f)))
+                         .field(Gff::Field::newFloat("Pitch", 0.0f))
+                         .build();
+    camera->deserialize(*cameraGff);
+
+    auto leader = game.newCreature();
+    leader->setPosition({0.0f, 0.0f, -2.0f});
+    auto container = game.newPlaceable();
+    container->setPosition({0.0f, 0.0f, -10.0f});
+    container->setUsable(true);
+    area->add(container);
+    auto scenery = game.newPlaceable(); // not usable: nothing to pick
+    scenery->setPosition({0.0f, 0.0f, -6.0f});
+    area->add(scenery);
+    // The target pass has listed nothing, as on a guest.
+    TestGameModule::configurePointerSelection(game, *area, *camera, {});
+    const int x = engine.options().graphics.width / 2;
+    const int y = engine.options().graphics.height / 2;
+    ASSERT_EQ(nullptr, game.nearestObjectToPointer(*leader, x, y));
+
+    CoopConfig config;
+    config.role = CoopRole::Client;
+    auto session = std::make_shared<CoopSession>(game, config, nullptr);
+    game.setCoopSession(session);
+    EXPECT_EQ(container, game.nearestObjectToPointer(*leader, x, y));
+    game.setCoopSession(nullptr);
 }
 
 // Playtest 2026-12-06: a co-op guest watched end_trask01's line from Carth,

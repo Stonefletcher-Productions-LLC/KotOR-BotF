@@ -179,7 +179,7 @@ void Game::cycleSelection(bool previous) {
         if (!object || object == leader || !object->isSelectable()) {
             continue;
         }
-        if (_party.isMember(*object)) {
+        if (_party.isMember(*object) || (_coop && _coop->isOtherPlayersCharacter(*object))) {
             continue;
         }
         glm::vec3 position(object->getSelectablePosition());

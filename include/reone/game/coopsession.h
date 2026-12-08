@@ -316,6 +316,15 @@ public:
     void onModuleStructureLoaded();
     /** Client: a world click turns into a command. True when consumed. */
     bool interceptClick(const std::shared_ptr<Object> &object, bool sound = true);
+    /**
+     * Client: another player's character (the host's, or another guest's):
+     * the host's player this client keeps in its presentation party, and any
+     * creature the host names a player over that is not this player's own.
+     * Nothing a click or a use does applies to it (the host answers
+     * not_supported), so the pointer passes over it and it is offered as no
+     * target. False on a host and in single player.
+     */
+    bool isOtherPlayersCharacter(const Object &object) const;
     /** Host: one of our fire-and-forget rows started (hit sparks); replicated with its target. */
     void onVisualEffectBegin(const std::shared_ptr<VisualEffectPresenter::Request> &request);
     /** Host: upstream's VisualEffect was applied; guests present it with the same code (VfxApply). */

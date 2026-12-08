@@ -3861,6 +3861,8 @@ private:
                                        const Creature &leader, const Area &area);
     void presentPassTarget(const TargetPass &pass);
     std::vector<size_t> collectNearestObjects(const Creature &leader, const Area &area);
+    /** Co-op guest: the objects its pointer can be near, from what the host shows (nearestObjectToPointer). */
+    std::vector<NearestObject> collectShownObjects(const Creature &leader, const Area &area) const;
     bool isNearestObjectSeen(NearestObject &entry, const Creature &leader, const Area &area);
     bool isDownForSelection(const Creature &creature) const;
     void updateMusic(float dt);
