@@ -591,12 +591,14 @@ TEST_F(WeaponSetSwapPresentation, a_model_rebuilt_while_a_screen_or_a_time_stop_
         return root ? root->localTransform()[3].x : -1.0f;
     };
     const auto loop = scene::AnimationProperties::fromFlags(scene::AnimationFlags::loopBlend | scene::AnimationFlags::propagate);
+    // Standing in its pause, 0.6 s into the clip (which moves the root 1 in 1.5 s).
+    node->playAnimation("pause1", nullptr, loop);
+    node->update(0.6f);
+    ASSERT_NEAR(0.4f, rootX(), 1e-4f);
+
     // A change under a frozen world rebuilds the model; it keeps the clip where
     // it stood, and is posed with it, though nothing updates it.
-    const auto swappedWhileFrozen = [&](int slot, const char *tag) {
-        node->playAnimation("pause1", nullptr, loop);
-        node->update(0.6f);
-        ASSERT_NEAR(0.4f, rootX(), 1e-4f);
+    const auto swappedWhileFrozen = [&](int slot, const char *tag, float expectedTime, float expectedX) {
         auto rebuilt = rebuiltBody();
         body = rebuilt;
         ASSERT_TRUE(creature->equip(slot, makeItem(game, tag, kPistol)));
@@ -605,21 +607,25 @@ TEST_F(WeaponSetSwapPresentation, a_model_rebuilt_while_a_screen_or_a_time_stop_
         ASSERT_TRUE(base);
         EXPECT_EQ("pause1", base->get().anim->name());
         EXPECT_EQ(rebuilt->getAnimation("pause1").get(), base->get().anim);
-        EXPECT_NEAR(0.6f, base->get().time, 1e-4f);
-        EXPECT_NEAR(0.4f, rootX(), 1e-4f);
+        EXPECT_NEAR(expectedTime, base->get().time, 1e-4f);
+        EXPECT_NEAR(expectedX, rootX(), 1e-4f);
     };
 
     // Gear swapped on a store screen, the world standing still behind it.
     TestGameModule::setCurrentScreen(game, static_cast<int>(Game::Screen::Store));
-    swappedWhileFrozen(InventorySlots::rightWeapon, "pistol_a");
+    swappedWhileFrozen(InventorySlots::rightWeapon, "pistol_a", 0.6f, 0.4f);
     TestGameModule::setCurrentScreen(game, static_cast<int>(Game::Screen::InGame));
+
+    // Play running between freezes: the clip goes on from where it stood.
+    node->update(0.3f);
+    ASSERT_NEAR(0.6f, rootX(), 1e-4f);
 
     // And in a time stop, which no pause request of the player's causes.
     game.toggleTimeStop();
-    swappedWhileFrozen(InventorySlots::leftWeapon, "pistol_b");
+    swappedWhileFrozen(InventorySlots::leftWeapon, "pistol_b", 0.9f, 0.6f);
     game.toggleTimeStop();
 
     // Play running, the clip goes on from where it stood.
     node->update(0.3f);
-    EXPECT_NEAR(0.6f, rootX(), 1e-4f);
+    EXPECT_NEAR(0.8f, rootX(), 1e-4f);
 }
