@@ -106,6 +106,10 @@
 #include "reone/graphics/modelnode.h"
 #include "reone/scene/node/model.h"
 #include "reone/scene/node/trigger.h"
+#include "reone/audio/source.h"
+#include "reone/audio/types.h"
+#include "reone/game/object/sound.h"
+#include "reone/scene/node/sound.h"
 
 using namespace reone;
 using namespace reone::game;
@@ -5673,6 +5677,90 @@ TEST_F(CoopClientSessionTest, a_creature_the_host_destroys_with_no_fade_leaves_n
     CoopSession::presentAreaForViewer(*_area, 1.0f / 30.0f);
     EXPECT_EQ(nullptr, _game->getObjectById(victim->id())) << "the object goes at once";
     EXPECT_EQ(0u, TestGameModule::releasedBodyCount(*_area)) << "no body to stand there and fade";
+}
+
+// Playtest 2026-12-07 (v0.2.17, tar_m11aa): "co-op guest doesnt hear music in
+// hidden bek bar". The bar's music is no area music: it is a sound the area
+// places (GIT SoundList, template barloop: Tag BarLoop, al_en_emptybar,
+// looping, positional, 5 to 15 m). A placed sound plays only from its own
+// update, and a client runs no Area::update, so a guest heard none of them.
+TEST_F(CoopClientSessionTest, a_sound_the_area_places_plays_on_the_guest) {
+    ON_CALL(_sceneGraph, newSound()).WillByDefault(Invoke([this]() {
+        return std::make_shared<scene::SoundSceneNode>(
+            _sceneGraph, _engine.services().graphics, _engine.services().audio, _engine.services().resource);
+    }));
+    auto clip = std::make_shared<audio::AudioClip>();
+    EXPECT_CALL(_engine.resourceModule().audioClips(), get("al_en_emptybar")).WillRepeatedly(Return(clip));
+    int played = 0;
+    bool looped = false;
+    std::optional<glm::vec3> playedAt;
+    std::shared_ptr<audio::AudioSource> loop;
+    ON_CALL(_engine.audioModule().mixer(), play(_, audio::AudioType::Sound, _, _, _, _, _, _))
+        .WillByDefault(Invoke([&](std::shared_ptr<audio::AudioClip> played_, audio::AudioType, std::optional<int>, float, bool loops,
+                                  std::optional<glm::vec3> position, std::optional<audio::SoundDistances>, std::optional<float>) {
+            ++played;
+            looped = loops;
+            playedAt = position;
+            loop = std::make_shared<audio::AudioSource>(std::move(played_));
+            loop->startPaused(); // counts as playing without a device
+            return loop;
+        }));
+    auto sounds = Gff::Builder().type(0).field(Gff::Field::newResRef("Sound", "al_en_emptybar")).build();
+    auto record = Gff::Builder().type(6)
+                      .field(Gff::Field::newCExoString("Tag", "BarLoop"))
+                      .field(Gff::Field::newByte("Active", 1))
+                      .field(Gff::Field::newByte("Looping", 1))
+                      .field(Gff::Field::newByte("Positional", 1))
+                      .field(Gff::Field::newByte("Times", 3))
+                      .field(Gff::Field::newByte("Volume", 93))
+                      .field(Gff::Field::newFloat("MinDistance", 5.0f))
+                      .field(Gff::Field::newFloat("MaxDistance", 15.0f))
+                      .field(Gff::Field::newFloat("XPosition", 27.75f))
+                      .field(Gff::Field::newFloat("YPosition", 78.19f))
+                      .field(Gff::Field::newFloat("ZPosition", 1.46f))
+                      .field(Gff::Field::newList("Sounds", {sounds}))
+                      .build();
+    auto bar = _game->newSound(*record, SerializedIdentityContext::templateResource("barloop"));
+    _area->add(bar);
+    auto node = std::dynamic_pointer_cast<scene::SoundSceneNode>(bar->sceneNode());
+    ASSERT_TRUE(node);
+    constexpr float kTick = 1.0f / 30.0f;
+
+    // Nothing starts before the scene has told whether the sound is audible.
+    CoopSession::presentAreaForViewer(*_area, kTick);
+    EXPECT_EQ(0, played);
+
+    // The host's pause holds the guest's sounds as it holds the host's.
+    node->setAudible(true);
+    _game->setPausedNow(true);
+    CoopSession::presentAreaForViewer(*_area, kTick);
+    EXPECT_EQ(0, played) << "held while the game is paused";
+    _game->setPausedNow(false);
+
+    // The guest walks into the bar: its loop starts, where the area puts it.
+    CoopSession::presentAreaForViewer(*_area, kTick);
+    ASSERT_EQ(1, played) << "the guest's viewer pass plays the area's placed sounds";
+    EXPECT_TRUE(looped);
+    ASSERT_TRUE(playedAt.has_value());
+    EXPECT_FLOAT_EQ(27.75f, playedAt->x);
+    EXPECT_FLOAT_EQ(78.19f, playedAt->y);
+    EXPECT_TRUE(node->isSoundPlaying());
+
+    // A loop that plays is left alone.
+    for (int i = 0; i < 60; ++i) {
+        CoopSession::presentAreaForViewer(*_area, kTick);
+    }
+    EXPECT_EQ(1, played);
+
+    // Out of earshot the scene stops it; back in, the next pass starts it again.
+    node->setAudible(false);
+    CoopSession::presentAreaForViewer(*_area, kTick);
+    EXPECT_FALSE(node->isSoundPlaying());
+    EXPECT_EQ(1, played);
+    node->setAudible(true);
+    CoopSession::presentAreaForViewer(*_area, kTick);
+    EXPECT_EQ(2, played);
+    EXPECT_TRUE(node->isSoundPlaying());
 }
 
 TEST_F(CoopClientSessionTest, held_keys_with_nothing_to_drive_say_so) {

@@ -5463,6 +5463,11 @@ void CoopSession::presentAreaForViewer(Area &area, float dt) {
     area.updateReleasedPresentation(dt);
     area.updateRoomVisibility();
     area.updateObjectSelection();
+    // The area's placed sounds play only from their own update, which a
+    // client never runs: without this a guest heard the area's music and
+    // ambient loop (AreaMusicPlayer) but none of its sound objects, such as
+    // the bar music in the Hidden Bek base (playtest 2026-12-07, v0.2.17).
+    area.updateSoundPlayback(dt);
 }
 
 void CoopSession::clientUpdateProjectiles(float dt) {

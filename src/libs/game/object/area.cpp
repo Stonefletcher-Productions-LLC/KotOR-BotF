@@ -3484,6 +3484,22 @@ bool Area::handleKeyDown(const input::KeyEvent &event) {
     return false;
 }
 
+// The sounds an area places (its GIT SoundList) are presentation: looping
+// ambients such as the Hidden Bek base's bar music (tar_m11aa BarLoop,
+// al_en_emptybar) and lists of one-shots. Their state is the area file's;
+// what a host's script changes since (SoundObjectPlay and the like) is not
+// replicated.
+void Area::updateSoundPlayback(float dt) {
+    if (_game.isPaused() || _game.movie()) {
+        return;
+    }
+    for (const auto &object : getObjectsByType(ObjectType::Sound)) {
+        if (auto sound = dyn_cast<Sound>(object)) {
+            sound->updatePlayback(dt);
+        }
+    }
+}
+
 void Area::update(float dt) {
     // Grass turned on for the first time in the area grows from here on.
     if (!_grassBuilt && _game.options().graphics.grass) {
