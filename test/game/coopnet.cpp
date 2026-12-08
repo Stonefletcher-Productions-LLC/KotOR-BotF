@@ -5063,6 +5063,42 @@ TEST_F(CoopClientSessionTest, a_creature_the_host_destroys_alive_fades_out_on_th
     EXPECT_EQ(0u, TestGameModule::releasedBodyCount(*_area)) << "gone from the guest's screen too";
 }
 
+// Playtest 2026-12-07 (v0.2.17, tar_m03ae): Calo Nord's k_ptar_kill destroys
+// the cantina's three victims with no fade (DestroyObject bNoFade) and puts
+// bodies of the same look (bp_dead1-3) where they stood. The host shows the
+// victims gone at once; the guest left each one's body standing 8 s beside
+// its replacement, then fading over 2 more, as a translucent twin. The host
+// sends such a creature hidden before it goes (onCreatureDestroyedWithoutFade).
+TEST_F(CoopClientSessionTest, a_creature_the_host_destroys_with_no_fade_leaves_no_body_on_the_guest) {
+    constexpr uint32_t kHostVictim = 62;
+    auto victim = addCreature("Taproomvic031", glm::vec3(113.3f, 114.1f, 0.0f), Faction::Hostile1);
+    auto root = std::make_shared<graphics::ModelNode>(0, "root_node", glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), true, nullptr);
+    auto model = std::make_shared<graphics::Model>("n_rodianm", graphics::MdlClassification::character, root,
+                                                   std::vector<std::shared_ptr<graphics::Animation>>(), "", 1.0f);
+    auto body = std::make_shared<scene::ModelSceneNode>(model, scene::ModelUsage::Creature, _sceneGraph, _engine.services().graphics,
+                                                        _engine.services().audio, _engine.services().resource);
+    TestGameModule::setSceneNode(*victim, body);
+    TestCoopSession::bindReplica(*_session, kHostVictim, victim->id());
+    TestCoopSession::setReplicaTag(*_session, kHostVictim, "Taproomvic031");
+
+    // The host's last state of it: hidden.
+    net::EntityRecord hidden;
+    hidden.fields = net::kFieldFlags;
+    hidden.state.id = kHostVictim;
+    hidden.state.flags = 0;
+    TestCoopSession::applyEntity(*_session, hidden);
+    EXPECT_FALSE(victim->visible());
+
+    // Then it goes.
+    net::EntityRecord removed;
+    removed.fields = net::kFieldRemoved;
+    removed.state.id = kHostVictim;
+    TestCoopSession::applyEntity(*_session, removed);
+    CoopSession::presentAreaForViewer(*_area, 1.0f / 30.0f);
+    EXPECT_EQ(nullptr, _game->getObjectById(victim->id())) << "the object goes at once";
+    EXPECT_EQ(0u, TestGameModule::releasedBodyCount(*_area)) << "no body to stand there and fade";
+}
+
 TEST_F(CoopClientSessionTest, held_keys_with_nothing_to_drive_say_so) {
     // Row 13: no silent input loss. With no module loaded the keys are not
     // read; the notice itself is what the player sees once they are.
@@ -17667,6 +17703,62 @@ TEST_F(CoopSessionTest, a_corpse_the_guest_already_has_dead_goes_at_once_when_de
         removed |= record.state.id == sith && record.fields == net::kFieldRemoved;
     }
     EXPECT_TRUE(removed);
+}
+
+// Playtest 2026-12-07 (v0.2.17, tar_m03ae): k_ptar_kill destroys Calo Nord's
+// three victims standing, with no fade, and the host shows nothing of them.
+// A removal alone left the guest's copies to fade as translucent twins beside
+// the bodies that replace them; the guest is sent each hidden first.
+TEST_F(CoopSessionTest, a_creature_destroyed_with_no_fade_is_sent_hidden_before_it_goes) {
+    SessionOnGame on(*_game, _session);
+    _client.send(hello());
+    exchange();
+    tick(); // the guest has the sith standing, shown
+    ASSERT_TRUE(_sith->visible());
+
+    const uint32_t sith = _sith->id();
+    _sith->setDeleteNoFade(true); // DestroyObject(oSith, 0.0, TRUE)
+    _area->destroyObject(*_sith);
+    CoopSession::flushDestroyedObjects(*_area);
+    ASSERT_FALSE(_game->getObjectById(sith));
+    EXPECT_EQ(1u, _session->hostFallenLingerCount());
+
+    _client.inbox.clear();
+    tick();
+    auto snapshots = _client.take<net::Snapshot>(net::MessageType::Snapshot);
+    ASSERT_EQ(1u, snapshots.size());
+    bool hidden = false;
+    for (auto &record : snapshots[0].entities) {
+        if (record.state.id == sith) {
+            EXPECT_FALSE(record.fields & net::kFieldRemoved);
+            EXPECT_TRUE(record.fields & net::kFieldFlags);
+            EXPECT_FALSE(record.state.flags & net::kFlagVisible);
+            hidden = true;
+        }
+    }
+    EXPECT_TRUE(hidden) << "the guest is sent it hidden first";
+
+    // The guest acknowledged it: now it goes.
+    _client.inbox.clear();
+    tick();
+    EXPECT_EQ(0u, _session->hostFallenLingerCount());
+    snapshots = _client.take<net::Snapshot>(net::MessageType::Snapshot);
+    ASSERT_EQ(1u, snapshots.size());
+    bool removed = false;
+    for (auto &record : snapshots[0].entities) {
+        removed |= record.state.id == sith && record.fields == net::kFieldRemoved;
+    }
+    EXPECT_TRUE(removed);
+}
+
+TEST_F(CoopSessionTest, a_creature_destroyed_with_the_fade_goes_at_once) {
+    SessionOnGame on(*_game, _session);
+    _client.send(hello());
+    exchange();
+    tick();
+    _area->destroyObject(*_sith); // DestroyObject's default: the body fades on the guest too
+    CoopSession::flushDestroyedObjects(*_area);
+    EXPECT_EQ(0u, _session->hostFallenLingerCount());
 }
 
 namespace {

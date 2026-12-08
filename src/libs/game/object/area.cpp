@@ -1834,10 +1834,16 @@ void Area::doDestroyObject(uint32_t objectId, bool destroyRuntimeObject) {
         areaOfEffect->stopSounds();
     }
     if (auto creature = dyn_cast<Creature>(object)) {
-        if (auto *coop = _game.coop(); coop && coop->isHost() && destroyRuntimeObject && creature->hasFallen()) {
-            // A guest that never saw it fall (killed and destroyed in one
-            // frame) still sees it die and hears its death cry.
-            coop->onFallenCreatureDestroyed(*creature);
+        if (auto *coop = _game.coop(); coop && coop->isHost() && destroyRuntimeObject) {
+            if (creature->hasFallen()) {
+                // A guest that never saw it fall (killed and destroyed in one
+                // frame) still sees it die and hears its death cry.
+                coop->onFallenCreatureDestroyed(*creature);
+            } else if (creature->deletesWithoutFade() && !creature->keepsCorpse()) {
+                // Gone here at once, leaving no body (DestroyObject's
+                // bNoFade): a guest's copy goes the same way.
+                coop->onCreatureDestroyedWithoutFade(*creature);
+            }
         }
         creature->stopRollingFootstep();
         creature->stopLoopingSounds();

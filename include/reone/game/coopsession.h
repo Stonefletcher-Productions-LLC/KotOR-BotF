@@ -334,7 +334,17 @@ public:
      * falls, and cries, before it goes.
      */
     void onFallenCreatureDestroyed(const Creature &creature);
-    /** Host: the destroyed creatures kept in the snapshots as they died (inspection). */
+    /**
+     * Host: \p creature is destroyed (Area::doDestroyObject) standing, with no
+     * fade and no corpse (DestroyObject's bNoFade), so it leaves no body
+     * here. A removal alone tells a guest nothing of the fade, and its copy
+     * left a body that stood 8 s and faded over 2 more. When a guest was sent
+     * the creature shown, it stays in the snapshots hidden (kFlagVisible
+     * clear) until every guest has acknowledged one; a guest drops a copy
+     * last shown hidden without a body (clientApplyEntity).
+     */
+    void onCreatureDestroyedWithoutFade(const Creature &creature);
+    /** Host: the destroyed creatures kept in the snapshots as they died or hidden (inspection). */
     size_t hostFallenLingerCount() const { return _hostFallenLingers.size(); }
     /**
      * Client: the visualeffects.2da rows it presents from the host's
@@ -1114,6 +1124,9 @@ private:
         float previousFacing {0.0f};
         bool interpolate {false};
         bool spawned {false}; // created by the client from its template
+        // The host's flags last came with kFlagVisible clear: a removal then
+        // leaves no body (onCreatureDestroyedWithoutFade).
+        bool hidden {false};
         // The clip: the host tick its time was sent for, whether the local model plays it, and
         // the tick a late start was last tried (a model that was not ready when it came).
         uint32_t animTick {0};
@@ -1241,7 +1254,11 @@ private:
     uint64_t _captures {0};
     double _captureMsTotal {0.0}; // host time capturing the area's objects and the world, once a tick for every guest
     double _captureMsMax {0.0};
-    /** A creature destroyed as it fell, still sent as it died (onFallenCreatureDestroyed). */
+    /**
+     * A creature destroyed as it fell, still sent as it died
+     * (onFallenCreatureDestroyed), or destroyed with no fade, still sent
+     * hidden (onCreatureDestroyedWithoutFade).
+     */
     struct FallenLinger {
         net::EntityState state;
         uint32_t sinceTick {0}; // a snapshot of this tick or later carries it
