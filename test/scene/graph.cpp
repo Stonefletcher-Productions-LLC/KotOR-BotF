@@ -1,5 +1,7 @@
 /* Copyright (c) 2026 The reone project contributors */
 
+#include <optional>
+
 #include <gtest/gtest.h>
 
 #include "reone/graphics/animation.h"
@@ -110,6 +112,52 @@ TEST(SceneGraphs, a_renewed_graph_renders_with_the_pipeline_of_the_graph_it_repl
     graphs.get("view").render(glm::ivec2(64, 48));
     graphs.renew("view");
     EXPECT_EQ(&target, &graphs.get("view").render(glm::ivec2(64, 48)));
+}
+
+namespace {
+
+// Whether the graph tells its pipeline it draws a GUI scene, with a model root
+// of each usage given.
+bool rendersAsGuiScene(std::initializer_list<ModelUsage> usages) {
+    GraphFixture fixture;
+    for (ModelUsage usage : usages) {
+        auto rootNode = std::make_shared<ModelNode>(0, "root_node", glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), true, nullptr);
+        auto model = std::make_shared<Model>("model", 0, rootNode, std::vector<std::shared_ptr<Animation>>(), "", 1.0f);
+        auto node = std::make_shared<ModelSceneNode>(model, usage, *fixture.scene,
+                                                     fixture.graphicsModule.services(),
+                                                     fixture.audioModule.services(),
+                                                     fixture.resourceModule.services());
+        node->init();
+        fixture.scene->addRoot(node);
+    }
+    Texture target("target", TextureType::TwoDim, Texture::Properties {});
+    auto pipeline = std::make_unique<NiceMock<MockRenderPipeline>>();
+    ON_CALL(*pipeline, render(_)).WillByDefault(ReturnRef(target));
+    std::optional<bool> gui;
+    ON_CALL(*pipeline, setGuiScene(_)).WillByDefault([&gui](bool value) { gui = value; });
+    std::unique_ptr<IRenderPipeline> made = std::move(pipeline);
+    EXPECT_CALL(fixture.pipelineFactory, create(_, _)).WillOnce(Return(ByMove(std::move(made))));
+    fixture.scene->render(glm::ivec2(64, 48));
+    EXPECT_TRUE(gui.has_value());
+    return gui.value_or(false);
+}
+
+} // namespace
+
+// v0.2.17 playtest, 2026-12-07: the character sheet's view stands its light
+// model in the GUI room, and with the room counted as a place the view drew
+// with eye adaptation and volumetric light, a white panel.
+TEST(SceneGraph, a_gui_model_in_the_gui_room_is_a_gui_scene) {
+    EXPECT_TRUE(rendersAsGuiScene({ModelUsage::GUI}));
+    EXPECT_TRUE(rendersAsGuiScene({ModelUsage::Room, ModelUsage::GUI}));
+}
+
+TEST(SceneGraph, rooms_alone_or_with_a_creature_are_not_a_gui_scene) {
+    EXPECT_FALSE(rendersAsGuiScene({}));
+    EXPECT_FALSE(rendersAsGuiScene({ModelUsage::Room}));
+    EXPECT_FALSE(rendersAsGuiScene({ModelUsage::Room, ModelUsage::Creature}));
+    // A creature beside the GUI model (the main menu's leader) makes it a place.
+    EXPECT_FALSE(rendersAsGuiScene({ModelUsage::Room, ModelUsage::GUI, ModelUsage::Creature}));
 }
 
 namespace {

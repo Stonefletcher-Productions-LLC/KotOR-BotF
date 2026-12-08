@@ -150,6 +150,8 @@ public:
     MOCK_METHOD(void, inRenderPass, (RenderPassName, std::function<void(IRenderPass &)>), (override));
 
     MOCK_METHOD(graphics::Texture &, render, (const FrameEffects &), (override));
+
+    MOCK_METHOD(void, setGuiScene, (bool), (override));
 };
 
 class MockRenderPipelineFactory : public IRenderPipelineFactory, boost::noncopyable {
