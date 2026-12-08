@@ -3615,7 +3615,14 @@ void Game::retireActiveModuleRuntime() {
         }
     }
     for (const auto &object : retiredObjects) {
-        destroyRuntimeObjectGraph(object);
+        auto graph = collectRuntimeObjectGraph({object});
+        for (auto it = graph.rbegin(); it != graph.rend(); ++it) {
+            unregisterRuntimeObject(*it);
+            // Break Object -> Action -> target Object shared_ptr cycles without
+            // invoking arbitrary cancellation scripts during module retirement.
+            (*it)->_actions.clear();
+            (*it)->_executingActionNode.reset();
+        }
     }
     retireSavedObjectGraph();
     // Source module snapshot capture has already completed before
@@ -3784,6 +3791,12 @@ void Game::retireRuntimeSession() {
         // Copy: unregistering erases the map node that owns the reference.
         auto object = _objectById.begin()->second;
         unregisterRuntimeObject(object);
+        // Break Object -> Action -> target Object shared_ptr cycles without
+        // invoking arbitrary cancellation scripts during session retirement.
+        if (object) {
+            object->_actions.clear();
+            object->_executingActionNode.reset();
+        }
     }
     // Party and runtime objects have all been retired, so kSceneMain can be
     // renewed (preserving its render pipeline) to release its node arena.
@@ -5684,10 +5697,6 @@ void Game::unregisterRuntimeObject(const std::shared_ptr<Object> &object) {
             action->markCancelled();
         }
     }
-    // Break Object -> Action -> target Object shared_ptr cycles without
-    // invoking arbitrary cancellation scripts during retirement.
-    object->_actions.clear();
-    object->_executingActionNode.reset();
     object->_runtimeState = Object::RuntimeState::Retired;
     if (auto creature = std::dynamic_pointer_cast<Creature>(object)) {
         // A PartyTable binding denotes a live runtime object, not storage

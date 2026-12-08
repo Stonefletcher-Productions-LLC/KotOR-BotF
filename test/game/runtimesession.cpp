@@ -3627,7 +3627,7 @@ TEST(RuntimeSession, played_time_counts_whole_seconds_and_carries_the_rest) {
     EXPECT_EQ(12u, game.party().persistedState().playedSeconds);
 }
 
-TEST(RuntimeSession, unregister_runtime_object_breaks_mutual_action_target_cycles) {
+TEST(RuntimeSession, module_and_session_retirement_break_mutual_action_target_cycles) {
     TestEngine engine;
     engine.init();
     NiceMock<scene::MockSceneGraph> sceneGraph;
@@ -3662,6 +3662,39 @@ TEST(RuntimeSession, unregister_runtime_object_breaks_mutual_action_target_cycle
     EXPECT_TRUE(weakA.expired());
     EXPECT_TRUE(weakB.expired());
     EXPECT_TRUE(weakSelf.expired());
+    EXPECT_EQ(0, executions);
+
+    // Session retirement must also break cycles on retained party objects.
+    std::weak_ptr<Creature> weakPartyA;
+    std::weak_ptr<Creature> weakPartyB;
+    std::weak_ptr<Creature> weakPartySelf;
+    {
+        auto partyA = game.newCreature();
+        auto partyB = game.newCreature();
+        auto partySelf = game.newCreature();
+        game.party().addMember(kNpcPlayer, partyA);
+        game.party().setPlayer(partyA);
+        game.party().addAvailableMember(0, partyB);
+        game.party().addAvailableMember(1, partySelf);
+
+        partyA->addAction(game.newAction<TargetCountingAction>(partyB, executions));
+        partyB->addAction(game.newAction<TargetCountingAction>(partyA, executions));
+        partySelf->addAction(game.newAction<TargetCountingAction>(partySelf, executions));
+
+        weakPartyA = partyA;
+        weakPartyB = partyB;
+        weakPartySelf = partySelf;
+    }
+
+    ASSERT_FALSE(weakPartyA.expired());
+    ASSERT_FALSE(weakPartyB.expired());
+    ASSERT_FALSE(weakPartySelf.expired());
+
+    game.retireRuntimeSession();
+
+    EXPECT_TRUE(weakPartyA.expired());
+    EXPECT_TRUE(weakPartyB.expired());
+    EXPECT_TRUE(weakPartySelf.expired());
     EXPECT_EQ(0, executions);
 }
 
