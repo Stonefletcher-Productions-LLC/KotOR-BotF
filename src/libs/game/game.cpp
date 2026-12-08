@@ -10086,11 +10086,22 @@ std::shared_ptr<Object> Game::nearestObjectToPointer(const Creature &leader, int
     const float reachY = opts.height / 10.0f;
     const float reach2 = reachX * reachX + reachY * reachY;
 
+    // A co-op guest keeps no list of its own: the pass that builds it
+    // (updatePassiveSelection) is the simulation's and asks the leader's
+    // perception, which a guest does not run. Its pointer found nothing near
+    // it, so a foe or a container took a click right on its model with
+    // nothing in front (playtest v0.2.17). Its list is made here, from what
+    // the host shows.
+    std::vector<NearestObject> shown;
+    const bool client = _coop && _coop->isClient();
+    if (client) {
+        shown = collectShownObjects(leader, *area);
+    }
     std::shared_ptr<Object> found;
     float nearest2 = std::numeric_limits<float>::max();
-    for (auto &entry : _nearestObjects) {
+    for (auto &entry : client ? shown : _nearestObjects) {
         auto object = entry.object.resolve();
-        if (!object || !isNearestObjectSeen(entry, leader, *area)) {
+        if (!object) {
             continue;
         }
         const glm::vec3 coords(area->getSelectableScreenCoords(object, projection, view));
@@ -10099,12 +10110,56 @@ std::shared_ptr<Object> Game::nearestObjectToPointer(const Creature &leader, int
         }
         const glm::vec2 offset(opts.width * coords.x - x, opts.height * (1.0f - coords.y) - y);
         const float distance2 = glm::dot(offset, offset);
-        if (distance2 <= reach2 && distance2 < nearest2) {
+        // The sight line is asked last, of the ones in reach and nearer.
+        if (distance2 <= reach2 && distance2 < nearest2 && isNearestObjectSeen(entry, leader, *area)) {
             nearest2 = distance2;
             found = std::move(object);
         }
     }
     return found;
+}
+
+// A co-op guest's objects for the pointer, as collectNearestObjects lists the
+// host's: what is present, selectable and in range. A living creature is
+// listed when the host shows it, since the guest's own leader perceives
+// nothing; another player's character and mines are left out.
+std::vector<Game::NearestObject> Game::collectShownObjects(const Creature &leader, const Area &area) const {
+    const float otherRange = isTSL() ? kNearestOtherRangeTSL : kNearestOtherRange;
+    std::vector<NearestObject> shown;
+    for (const auto &object : area.objects()) {
+        if (!object || object.get() == &leader || !object->isPresent() || !object->isSelectable()) {
+            continue;
+        }
+        bool hostile = false;
+        if (auto *creature = dyn_cast<Creature>(object.get())) {
+            if (_coop && _coop->isOtherPlayersCharacter(*creature)) {
+                continue;
+            }
+            if (!isDownForSelection(*creature)) {
+                if (!creature->visible()) {
+                    continue;
+                }
+                hostile = _module->isHostileToPartyLeader(*creature);
+            }
+        } else if (auto *placeable = dyn_cast<Placeable>(object.get())) {
+            if (!placeable->isUsable()) {
+                continue;
+            }
+        } else if (auto *door = dyn_cast<Door>(object.get())) {
+            if (door->state() != DoorState::Closed || door->isStatic()) {
+                continue;
+            }
+        } else {
+            continue;
+        }
+        const glm::vec3 offset {object->position() - leader.position()};
+        const float range = hostile ? kNearestHostileRange : otherRange;
+        if (glm::dot(offset, offset) >= range * range) {
+            continue;
+        }
+        shown.push_back(NearestObject {RuntimeObjectRef<Object>(object), false, hostile, std::nullopt});
+    }
+    return shown;
 }
 
 // Target presentation
