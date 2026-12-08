@@ -880,7 +880,13 @@ public:
     /** Fill a creature's look for the wire: the player (if any), and a stand-in's whole look. */
     void hostFillLook(const Creature &creature, net::EntityLook &look) const;
 
-    boost::json::object statusJson() const;
+    /**
+     * What the harness, the screens and the recorder show. includeRoute asks
+     * the transport for each connection's route, a detailed status that takes
+     * the network stack's own lock and formats a long string: the recorder
+     * writes no route, so it asks for none (once a second).
+     */
+    boost::json::object statusJson(bool includeRoute = true) const;
     /** Client: every replicated object as its host state and local binding. */
     boost::json::object dumpJson() const;
     /** Last command result the host sent for a sequence number. */

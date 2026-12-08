@@ -389,6 +389,8 @@ public:
     // Whether the save sink refuses an entry autosave (a co-op guest's, #175).
     static bool entryAutosaveRefused(Game &game);
     static void recordCoopState(Game &game, float frameTime);
+    /** Waits until the recorder has written and committed every line. */
+    static void flushCoopRecord(Game &game);
     static void setCameraType(Game &game, CameraType type);
     static void updateCameraType(Game &game);
     static bool dispatchKeyAction(Game &game, KeyAction action);

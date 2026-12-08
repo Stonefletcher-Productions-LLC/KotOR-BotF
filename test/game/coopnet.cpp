@@ -13,6 +13,8 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
+#include <boost/json.hpp>
+
 #include <glm/gtc/constants.hpp>
 
 #include "../fixtures/engine.h"
@@ -7486,7 +7488,8 @@ TEST_F(CoopNetTest, caps_lock_is_free_look_and_always_comes_back_to_the_characte
 TEST_F(CoopNetTest, the_coop_recording_shows_its_size_while_it_is_written) {
     // W: Windows records the size of a file held open only when it closes, so
     // a playtester saw the recording at 0 bytes for minutes. The recorder
-    // reopens it every few lines, and the size shows as it grows.
+    // commits it every few lines on a thread of its own, so the size shows as
+    // it grows and no open ever costs a frame (a playtest's 775 ms spikes).
     auto dir = std::filesystem::temp_directory_path() / "reone-coop-record-test";
     std::filesystem::remove_all(dir);
     auto path = dir / "join.jsonl";
@@ -7494,12 +7497,17 @@ TEST_F(CoopNetTest, the_coop_recording_shows_its_size_while_it_is_written) {
     for (int second = 0; second < 6; ++second) {
         TestGameModule::recordCoopState(*_game, 1.0f);
     }
+    TestGameModule::flushCoopRecord(*_game); // as when recording stops
     auto shown = std::filesystem::directory_iterator(dir)->file_size();
     EXPECT_GT(shown, 0u) << "the size a folder listing shows, with the recorder still open";
     std::ifstream in(path);
     int lines = 0;
     for (std::string line; std::getline(in, line);) {
         ++lines;
+        // A whole JSON object, one per line: what the summary tools read.
+        boost::system::error_code ec;
+        boost::json::parse(line, ec);
+        EXPECT_FALSE(ec) << ec.message() << " in " << line;
         // Each line carries the frame-time breakdown since the last: mean and
         // longest per frame of the simulation, co-op work, render and swap.
         for (const char *key : {"\"perf\":{", "\"frames\":", "\"ticks\":", "\"frame\":[", "\"sim\":[", "\"coop\":[",
@@ -7507,7 +7515,7 @@ TEST_F(CoopNetTest, the_coop_recording_shows_its_size_while_it_is_written) {
             EXPECT_NE(std::string::npos, line.find(key)) << key << " in " << line;
         }
     }
-    EXPECT_EQ(6, lines) << "every second's line, none lost to the reopening";
+    EXPECT_EQ(6, lines) << "every second's line, none lost to the writer";
     _game->setCoopRecordPath(dir / "other.jsonl"); // lets the first file go
 }
 
@@ -11010,6 +11018,31 @@ public:
     net::TransportStats stats() const override { return {}; }
     std::string describe() const override { return "fake host"; }
 
+    std::string routeDescription(net::ConnectionId) const override {
+        ++routeQueries;
+        return _route;
+    }
+
+    int pingMs(net::ConnectionId) const override {
+        ++pingQueries;
+        return _link.valid ? _link.pingMs : -1;
+    }
+
+    net::LinkQuality linkQuality(net::ConnectionId) const override {
+        ++linkQueries;
+        return _link;
+    }
+
+    /** What the next status reports as the connection's route and link. */
+    void setRoute(std::string route) { _route = std::move(route); }
+    void setLink(net::LinkQuality link) { _link = link; }
+    /** Counts only what is asked from now on. */
+    void forgetQueries() { routeQueries = pingQueries = linkQueries = 0; }
+
+    mutable int routeQueries {0};
+    mutable int pingQueries {0};
+    mutable int linkQueries {0};
+
     // Test controls
 
     void connect(net::ConnectionId connection) {
@@ -11066,9 +11099,82 @@ private:
     std::set<net::ConnectionId> _closed;
     std::vector<net::TransportEvent> _incoming;
     std::vector<Sent> _sent;
+    std::string _route;
+    net::LinkQuality _link;
 };
 
 } // namespace
+
+/**
+ * A host's status over a transport that says what its link and route are, and
+ * counts what the status asks it for: the recorder writes no route, so it must
+ * not pay for the detailed status that finds one (a playtest's frame spikes).
+ */
+class CoopStatusTest : public CoopNetTest {
+protected:
+    void SetUp() override {
+        CoopNetTest::SetUp();
+        auto fake = std::make_unique<FakeHostTransport>();
+        _fake = fake.get();
+        CoopConfig config;
+        config.role = CoopRole::Host;
+        config.build = "build-A";
+        config.k1 = {true, 1, 2, 3};
+        _session = std::make_shared<CoopSession>(*_game, config, std::move(fake));
+        _session->pollNetwork();
+    }
+
+    void TearDown() override {
+        _session.reset();
+        CoopNetTest::TearDown();
+    }
+
+    /** Connects a guest that says hello, and lets the host take it in. */
+    void join(net::ConnectionId connection, const std::string &name) {
+        _fake->connect(connection);
+        net::Hello hello;
+        hello.build = "build-A";
+        hello.mode.clear();
+        hello.playerName = name;
+        hello.k1 = {true, 1, 2, 3};
+        _fake->deliver(connection, net::encode(hello));
+        _session->pollNetwork();
+    }
+
+    FakeHostTransport *_fake {nullptr};
+    std::shared_ptr<CoopSession> _session;
+};
+
+TEST_F(CoopStatusTest, the_status_asks_for_a_route_only_where_it_wants_one) {
+    net::LinkQuality link;
+    link.valid = true;
+    link.pingMs = 42;
+    _fake->setLink(link);
+    _fake->setRoute("relay 7, 120 ms");
+    join(1, "Trask");
+
+    _fake->forgetQueries();
+    auto full = _session->statusJson();
+    auto &client = full.at("clients").as_array().at(0).as_object();
+    EXPECT_EQ("relay 7, 120 ms", std::string(client.at("route").as_string()));
+    EXPECT_EQ(42, client.at("pingMs").to_number<int>());
+    EXPECT_EQ(42, client.at("link").as_object().at("pingMs").to_number<int>());
+    EXPECT_EQ(1, _fake->routeQueries);
+    EXPECT_EQ(1, _fake->linkQueries);
+    EXPECT_EQ(0, _fake->pingQueries) << "the link's real-time status carries the ping";
+
+    // The recorder drops the route: asked for none, the status leaves it out
+    // and makes no detailed query for it. It still reads the link once per
+    // connection, the real-time status that carries the ping.
+    _fake->forgetQueries();
+    auto lean = _session->statusJson(false);
+    auto &leanClient = lean.at("clients").as_array().at(0).as_object();
+    EXPECT_FALSE(leanClient.contains("route"));
+    EXPECT_EQ(0, _fake->routeQueries) << "no detailed status for a route the line drops";
+    EXPECT_EQ(1, _fake->linkQueries) << "one real-time status, for the ping and the link";
+    EXPECT_EQ(42, leanClient.at("pingMs").to_number<int>());
+    EXPECT_EQ(0, _fake->pingQueries) << "the link's real-time status carries the ping";
+}
 
 class CoopHostileTest : public CoopNetTest {
 protected:

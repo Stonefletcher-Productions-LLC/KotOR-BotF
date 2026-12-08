@@ -5981,7 +5981,7 @@ uint32_t CoopSession::resolveHostId(const std::string &idOrTag) const {
 
 // Harness
 
-json::object CoopSession::statusJson() const {
+json::object CoopSession::statusJson(bool includeRoute) const {
     json::object root;
     root["role"] = coopRoleName(_config.role);
     root["mode"] = _config.mode;
@@ -6094,16 +6094,20 @@ json::object CoopSession::statusJson() const {
                 pacing["buildMsMax"] = client.buildMsMax;
                 entry["pacing"] = std::move(pacing);
             }
-            entry["pingMs"] = _transport ? _transport->pingMs(connection) : -1;
+            // One real-time status query for both the ping and the link.
             if (_transport) {
-                entry["link"] = linkJson(_transport->linkQuality(connection));
+                auto link = _transport->linkQuality(connection);
+                entry["pingMs"] = link.pingMs;
+                entry["link"] = linkJson(link);
+            } else {
+                entry["pingMs"] = -1;
             }
             static const char *kApproval[] {"none", "pending", "accepted", "declined"};
             entry["approval"] = kApproval[static_cast<int>(client.approval)];
             entry["trusted"] = client.trusted;
             entry["guestReceived"] = client.guestReceived; // Free Mode: its character reached the host (the request follows)
             entry["stage"] = coopGuestStageName(hostGuestStage(client)); // where the join stands (issue #168)
-            if (_transport) {
+            if (includeRoute && _transport) {
                 auto route = _transport->routeDescription(connection);
                 if (!route.empty()) {
                     entry["route"] = route.substr(0, 1500);
@@ -6569,13 +6573,19 @@ json::object CoopSession::statusJson() const {
         root["acksSent"] = _acksSent;
         root["eventsQueued"] = _eventQueue.size();
         if (_transport) {
-            auto route = _transport->routeDescription(_hostConnection);
-            if (!route.empty() && _hostConnection) {
-                root["route"] = route.substr(0, 1500);
+            if (includeRoute) {
+                auto route = _transport->routeDescription(_hostConnection);
+                if (!route.empty() && _hostConnection) {
+                    root["route"] = route.substr(0, 1500);
+                }
             }
-            root["pingMs"] = _hostConnection ? _transport->pingMs(_hostConnection) : -1;
+            // One real-time status query for both the ping and the link.
             if (_hostConnection) {
-                root["link"] = linkJson(_transport->linkQuality(_hostConnection));
+                auto link = _transport->linkQuality(_hostConnection);
+                root["pingMs"] = link.pingMs;
+                root["link"] = linkJson(link);
+            } else {
+                root["pingMs"] = -1;
             }
             root["receiveGaps"] = _hostGap.gaps();
             root["longestReceiveGapMs"] = static_cast<int64_t>(_hostGap.longestSeconds() * 1000.0);
