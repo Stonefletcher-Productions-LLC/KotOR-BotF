@@ -71,8 +71,19 @@ public:
      */
     bool isDisabled() const;
 
-    /** The map notes the map shows, with the rect each one occupies. */
+    /**
+     * The map notes the map screen shows over the map control's \p bounds,
+     * with the rect each one occupies.
+     */
     std::vector<NoteMarker> noteMarkers(const glm::vec4 &bounds, float scale) const;
+
+    /**
+     * The rect the map screen lays an area's canvas, \p canvasWidth by
+     * \p canvasHeight, over in a map control at \p bounds: the largest rect of
+     * the canvas's proportions that fits the control, centred in it. The map
+     * image, its fog and its markers all take their places from this rect.
+     */
+    static glm::vec4 screenCanvasRect(const glm::vec4 &bounds, int canvasWidth, int canvasHeight);
 
     void setSelectedNote(std::shared_ptr<Waypoint> waypoint) { _selectedNote = std::move(waypoint); }
 
@@ -102,12 +113,13 @@ private:
 
     void renderArea(const glm::vec4 &rect);
     void renderFog(const glm::vec4 &bounds, const glm::vec4 &rect);
-    void renderNotes(Mode mode, const glm::vec4 &rect, float scale);
+    void renderNotes(Mode mode, const glm::vec4 &bounds, float scale);
     void renderParty(Mode mode, const glm::vec4 &rect, float scale, float pulsingAlpha);
 
     /**
-     * The rect the area image is drawn into. On the map screen that is the
-     * control's rect; the minimap centres the image on the party leader.
+     * The rect the area's canvas is drawn into. On the map screen that is
+     * screenCanvasRect of the control's rect; the minimap centres the canvas
+     * on the party leader.
      */
     glm::vec4 mapRect(Mode mode, const glm::vec4 &bounds, float scale) const;
 

@@ -17,6 +17,8 @@
 
 #include "reone/game/gui/map.h"
 
+#include <algorithm>
+
 #include "reone/game/areamapstate.h"
 #include "reone/game/coopchat.h"
 #include "reone/game/coopsession.h"
@@ -109,11 +111,15 @@ void Map::render(Mode mode, const glm::vec4 &bounds, float scale, float pulsingA
         return;
     }
     const glm::vec4 rect(mapRect(mode, bounds, scale));
+    // The map screen shows the canvas alone: past its right edge KotOR's
+    // image carries an empty strip, and a control wider than the canvas
+    // leaves room for it.
+    const glm::vec4 clip(mode == Mode::Default ? rect : bounds);
     _services.graphics.context.withBlendMode(BlendMode::Normal, [&]() {
-        renderScissored(bounds, [&]() {
+        renderScissored(clip, [&]() {
             renderArea(rect);
-            renderFog(bounds, rect);
-            renderNotes(mode, rect, scale);
+            renderFog(clip, rect);
+            renderNotes(mode, bounds, scale);
             renderParty(mode, rect, scale, pulsingAlpha);
         });
     });
@@ -125,15 +131,34 @@ void Map::renderScissored(const glm::vec4 &bounds, const std::function<void()> &
     graphics::withScissorRect(_services.graphics.context, {options.width, options.height}, clip, block, true);
 }
 
+glm::vec4 Map::screenCanvasRect(const glm::vec4 &bounds, int canvasWidth, int canvasHeight) {
+    const float fit = std::min(bounds[2] / canvasWidth, bounds[3] / canvasHeight);
+    const float width = fit * canvasWidth;
+    const float height = fit * canvasHeight;
+    return glm::vec4(
+        bounds[0] + 0.5f * (bounds[2] - width),
+        bounds[1] + 0.5f * (bounds[3] - height),
+        width,
+        height);
+}
+
 glm::vec4 Map::mapRect(Mode mode, const glm::vec4 &bounds, float scale) const {
+    auto state = mapState();
     if (mode == Mode::Default) {
-        // The map screen lays the area's map over its map control.
-        return bounds;
+        // The map screen lays the area's canvas over its map control, at the
+        // canvas's own proportions. The image is drawn at its own proportions
+        // from the canvas's height, so a canvas stretched to a wider control
+        // put the markers and the fog a third wider than the picture under
+        // them: the v0.2.17 playtest's Taris Upper City North map, through a
+        // widescreen mod's map.gui (LBL_Map 1320 x 576 where KotOR's is
+        // 440 x 256), showed the party's arrow over black and uncovered the
+        // picture of corridors east of the ones walked. KotOR's own layout
+        // is the canvas's shape and is unchanged.
+        return screenCanvasRect(bounds, state->canvasWidth(), state->canvasHeight());
     }
     // The minimap shows the map at a fixed size, at the layout's scale, and
     // keeps the party leader under the centre of its frame, on the map or off
     // it.
-    auto state = mapState();
     const float height = kMinimapMapHeight * scale;
     const float width = height * state->canvasWidth() / state->canvasHeight();
 
@@ -215,6 +240,8 @@ std::vector<Map::NoteMarker> Map::noteMarkers(const glm::vec4 &bounds, float sca
     if (!state) {
         return result;
     }
+    // The notes sit on the canvas, as drawn, and answer clicks there.
+    const glm::vec4 rect(mapRect(Mode::Default, bounds, scale));
     for (auto &object : _game.module()->area()->getObjectsByType(ObjectType::Waypoint)) {
         auto waypoint = std::static_pointer_cast<Waypoint>(object);
         if (!isNoteVisible(*waypoint)) {
@@ -226,8 +253,8 @@ std::vector<Map::NoteMarker> Map::noteMarkers(const glm::vec4 &bounds, float sca
         }
         const float size =
             (waypoint == _selectedNote ? kSelectedMapNoteSize : kMapNoteSize) * scale;
-        const float centerX = bounds[0] + mapPos->x * bounds[2];
-        const float centerY = bounds[1] + mapPos->y * bounds[3];
+        const float centerX = rect[0] + mapPos->x * rect[2];
+        const float centerY = rect[1] + mapPos->y * rect[3];
         result.push_back(
             NoteMarker {
                 waypoint,
@@ -240,14 +267,14 @@ std::vector<Map::NoteMarker> Map::noteMarkers(const glm::vec4 &bounds, float sca
     return result;
 }
 
-void Map::renderNotes(Mode mode, const glm::vec4 &rect, float scale) {
+void Map::renderNotes(Mode mode, const glm::vec4 &bounds, float scale) {
     if (mode != Mode::Default) {
         return;
     }
     const glm::vec3 selectedColor(_game.isTSL() ? kTSLGUIColorHilight : kGUIColorHilight);
     const glm::vec3 color(_game.isTSL() ? kTSLGUIColorBase : kGUIColorBase);
 
-    for (const auto &marker : noteMarkers(rect, scale)) {
+    for (const auto &marker : noteMarkers(bounds, scale)) {
         const bool selected = marker.waypoint == _selectedNote;
         renderMarker(
             marker.bounds,
