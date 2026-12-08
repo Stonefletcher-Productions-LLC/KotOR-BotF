@@ -9,9 +9,13 @@
 
 #include <cctype>
 #include <cmath>
+#include <condition_variable>
 #include <cstdio>
+#include <deque>
 #include <fstream>
 #include <map>
+#include <mutex>
+#include <thread>
 #include <utility>
 
 #include <boost/algorithm/string.hpp>
@@ -48,6 +52,7 @@
 #include "reone/scene/node/walkmesh.h"
 #include "reone/system/logutil.h"
 #include "reone/system/randomutil.h"
+#include "reone/system/threadutil.h"
 
 namespace reone {
 
@@ -115,20 +120,179 @@ void Game::restoreCoopLootFromSave() {
     }
 }
 
-void Game::setCoopRecordPath(const std::filesystem::path &path) {
-    std::error_code ec;
-    if (path.has_parent_path()) {
-        std::filesystem::create_directories(path.parent_path(), ec);
+/** Recorder lines (one a second) between commits of the file's size. */
+static constexpr int kCoopRecordLinesPerSync = 5;
+
+/**
+ * The tester's recorder file, written by a thread of its own. A line a second
+ * is no work in itself, but a write, a flush and the reopen that commits the
+ * file's size to the directory (Windows records it only then: a playtester saw
+ * the recording at 0 bytes for minutes) wait on the disk, and a disk another
+ * process scans or copies waits long: the co-op recording's reopens on the
+ * main thread cost frames up to 775 ms in one playtest. A line is complete
+ * before it is handed over here, so only the file's own work leaves the frame.
+ */
+class CoopRecorder {
+public:
+    explicit CoopRecorder(std::filesystem::path path) :
+        _path(std::move(path)) {
+        std::error_code ec;
+        if (_path.has_parent_path()) {
+            std::filesystem::create_directories(_path.parent_path(), ec);
+        }
+        _file.open(_path, std::ios::app);
+        if (!_file) {
+            return;
+        }
+        _opened = true;
+        _thread = startThread("coop-record", [this] {
+            run();
+        });
     }
-    auto file = std::make_shared<std::ofstream>(path, std::ios::app);
-    if (!*file) {
+
+    ~CoopRecorder() {
+        {
+            std::lock_guard<std::mutex> lock {_mutex};
+            _stopping = true;
+        }
+        _work.notify_all();
+        if (_thread.joinable()) {
+            _thread.join();
+        }
+    }
+
+    CoopRecorder(const CoopRecorder &) = delete;
+    CoopRecorder &operator=(const CoopRecorder &) = delete;
+
+    /** Whether the file could be opened at all. */
+    bool good() const { return _opened; }
+    const std::filesystem::path &path() const { return _path; }
+
+    /** Hands a whole line over; the writer thread adds the newline and writes it. */
+    void write(std::string line) {
+        std::lock_guard<std::mutex> lock {_mutex};
+        if (_failed || _stopping) {
+            return;
+        }
+        _lines.push_back(std::move(line));
+        _work.notify_one();
+    }
+
+    /** Whether the writer stopped on a write error since this was last asked (once). */
+    bool takeFailure() {
+        std::lock_guard<std::mutex> lock {_mutex};
+        return std::exchange(_failed, false);
+    }
+
+    /** Waits until every line handed over is written and the file committed. */
+    void flush() {
+        std::unique_lock<std::mutex> lock {_mutex};
+        if (_failed || _stopping) {
+            return;
+        }
+        _commitWanted = true;
+        _work.notify_one();
+        _done.wait(lock, [this] {
+            return (_lines.empty() && !_busy && !_commitWanted) || _failed;
+        });
+    }
+
+private:
+    void run() {
+        std::unique_lock<std::mutex> lock {_mutex};
+        for (;;) {
+            _work.wait(lock, [this] {
+                return _stopping || _failed || !_lines.empty() || _commitWanted;
+            });
+            if (_failed) {
+                break; // nothing more reaches the file
+            }
+            if (!_lines.empty()) {
+                auto line = std::move(_lines.front());
+                _lines.pop_front();
+                _busy = true;
+                lock.unlock();
+                const bool written = writeLine(line);
+                lock.lock();
+                _failed = _failed || !written;
+                _busy = false;
+                _done.notify_all();
+                continue;
+            }
+            if (_commitWanted) {
+                _commitWanted = false;
+                _busy = true;
+                lock.unlock();
+                const bool committed = commit();
+                lock.lock();
+                _failed = _failed || !committed;
+                _busy = false;
+                _done.notify_all();
+                continue;
+            }
+            if (_stopping) {
+                break; // drained, and the last commit done
+            }
+        }
+        // Closing here leaves every line on disk with its size in the listing.
+        _busy = true;
+        lock.unlock();
+        _file.close();
+        lock.lock();
+        _busy = false;
+        _done.notify_all();
+    }
+
+    /** Writes one line and commits now and then; false when the file stopped taking it. */
+    bool writeLine(const std::string &line) {
+        _file << line << '\n';
+        _file.flush();
+        if (!_file) {
+            return false;
+        }
+        if (++_unsynced >= kCoopRecordLinesPerSync) {
+            return commit();
+        }
+        return true;
+    }
+
+    /** Closes and reopens the file, so a listing shows what has been written. */
+    bool commit() {
+        _unsynced = 0;
+        _file.close();
+        _file.open(_path, std::ios::app);
+        return static_cast<bool>(_file);
+    }
+
+    std::filesystem::path _path;
+    std::ofstream _file;
+    bool _opened {false};
+    std::thread _thread;
+    std::mutex _mutex;
+    std::condition_variable _work;
+    std::condition_variable _done;
+    std::deque<std::string> _lines;
+    bool _stopping {false};    // the recorder is going away: drain and close
+    bool _busy {false};        // the writer is in the file, off the lock
+    bool _commitWanted {false}; // flush() asked for the file to be committed
+    bool _failed {false};
+    int _unsynced {0};
+};
+
+void Game::setCoopRecordPath(const std::filesystem::path &path) {
+    auto recorder = std::make_shared<CoopRecorder>(path);
+    if (!recorder->good()) {
         warn("Co-op: cannot write the recorder file " + path.string());
         return;
     }
-    _coopRecord = std::move(file);
-    _coopRecordPath = path;
-    _coopRecordUnsynced = 0;
+    _coopRecord = std::move(recorder);
     info("Co-op: recording state to " + path.string());
+}
+
+void Game::flushCoopRecord() {
+    if (_coopRecord) {
+        _coopRecord->flush();
+    }
 }
 
 /**
@@ -185,9 +349,6 @@ static boost::json::object roomViewJson(const Area &area, const scene::ISceneGra
     }
     return result;
 }
-
-/** Recorder lines (one a second) between commits of the file's size. */
-static constexpr int kCoopRecordLinesPerSync = 5;
 
 void Game::recordCoopState(float frameTime) {
     _coopRecordClock += frameTime;
@@ -247,32 +408,16 @@ void Game::recordCoopState(float frameTime) {
                                             {"textureUploads", perf.textureUploads}};
     }
     if (_coop) {
-        auto status = _coop->statusJson();
-        status.erase("route");
-        if (auto clients = status.if_contains("clients"); clients && clients->is_array()) {
-            for (auto &client : clients->as_array()) {
-                if (client.is_object()) {
-                    client.as_object().erase("route");
-                }
-            }
-        }
-        line["coop"] = std::move(status);
+        // The route is a long detailed status the line drops: the recorder
+        // does not ask for it (statusJson(false)).
+        line["coop"] = _coop->statusJson(false);
     }
-    *_coopRecord << boost::json::serialize(line) << '\n';
-    _coopRecord->flush();
-    // Each line reaches the system at once, but Windows records the size of
-    // a file held open only when it is closed: a playtester saw the recording
-    // at 0 bytes for minutes, then all at once. Reopening it every few lines
-    // (one a second) commits what is written; one open every few seconds
-    // costs nothing a frame notices.
-    if (++_coopRecordUnsynced >= kCoopRecordLinesPerSync) {
-        _coopRecordUnsynced = 0;
-        _coopRecord->close();
-        _coopRecord->open(_coopRecordPath, std::ios::app);
-        if (!*_coopRecord) {
-            warn("Co-op: cannot reopen the recorder file " + _coopRecordPath.string() + "; recording stops");
-            _coopRecord.reset();
-        }
+    // The writer thread appends, flushes and commits this line, so no file
+    // work waits in the frame.
+    _coopRecord->write(boost::json::serialize(line));
+    if (_coopRecord->takeFailure()) {
+        warn("Co-op: cannot write the recorder file " + _coopRecord->path().string() + "; recording stops");
+        _coopRecord.reset();
     }
 }
 

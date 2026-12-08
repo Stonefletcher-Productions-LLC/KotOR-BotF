@@ -57,7 +57,7 @@ enum class Phase {
     CoopTick, // a client's tick: the host's state applied, gaits, prediction
     CoopBind, // a client giving a host object its local copy: a spawn and its first state; inclusive in CoopNet or CoopTick
     Pace,     // a deliberate wait: the frame rate of an unfocused co-op session
-    Record,   // the co-op recorder's once-a-second line
+    Record,   // the co-op recorder's once-a-second line, built on the frame (a writer thread saves it)
     Count
 };
 

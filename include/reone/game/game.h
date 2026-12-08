@@ -268,6 +268,7 @@ struct SerializedScriptSituation;
 class SavedScriptContinuation;
 class ModuleSnapshotBuilder;
 class CoopSession;
+class CoopRecorder;
 class CoopPreparation;
 struct CoopPreparedFiles;
 struct CoopLaunch;
@@ -3139,14 +3140,13 @@ private:
     std::string _coopPreparationError;
     std::chrono::steady_clock::time_point _coopPreparationStarted;
     std::shared_ptr<CoopScriptAnalysis> _coopScriptAnalysis; // shared: incomplete here
-    std::shared_ptr<std::ofstream> _coopRecord;
-    /** Where the recorder writes; reopened from here to commit the file's size. */
-    std::filesystem::path _coopRecordPath;
-    /** Lines written since the recorder file was last reopened. */
-    int _coopRecordUnsynced {0};
+    /** The tester's recorder file: its own thread writes it (recordCoopState). */
+    std::shared_ptr<CoopRecorder> _coopRecord;
     double _coopRecordClock {0.0};
     double _coopRecordNext {0.0};
     void recordCoopState(float frameTime);
+    /** Waits until every recorded line is written and the file committed. */
+    void flushCoopRecord();
     void tickCoopClient(float dt);
     /** A guest's loading screen stays up until the host's first state is in (cooparrival.h). */
     CoopArrivalHold _coopArrival;

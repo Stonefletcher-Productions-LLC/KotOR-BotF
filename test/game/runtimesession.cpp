@@ -359,6 +359,10 @@ void reone::game::TestGameModule::recordCoopState(Game &game, float frameTime) {
     game.recordCoopState(frameTime);
 }
 
+void reone::game::TestGameModule::flushCoopRecord(Game &game) {
+    game.flushCoopRecord();
+}
+
 bool reone::game::TestGameModule::autosavesOnEntering(Game &game, const std::string &module) {
     return game.autosavesOnEntering(module);
 }
