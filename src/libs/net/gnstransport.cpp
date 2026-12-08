@@ -177,6 +177,7 @@ std::optional<std::string> resolveEndpointAddress(std::string_view endpoint) {
 #include "reone/net/protocol.h"
 #include "reone/net/routerace.h"
 #include "reone/net/signallink.h"
+#include "reone/net/stallwatch.h"
 #include "reone/system/logutil.h"
 
 namespace reone {
@@ -240,6 +241,17 @@ constexpr size_t kPollMessages = 512;
 constexpr size_t kHostPollBytes = 1024 * 1024;
 constexpr size_t kClientPollBytes = 8 * 1024 * 1024;
 constexpr auto kServiceRetry = std::chrono::seconds(5);
+// A library call that takes this long on the game's thread is named in the log
+// (stallwatch.h). The library's own "lock held" warning starts at the same 5 ms,
+// so the two lines stand together where a lock is what was slow.
+constexpr double kSlowCallMs = 5.0;
+
+/** Where a slow library call is named (stallwatch.h). */
+struct SlowCallLog {
+    void operator()(const std::string &line) const {
+        warn("Co-op: slow network call: " + line);
+    }
+};
 
 void debugOutput(ESteamNetworkingSocketsDebugOutputType type, const char *message) {
     if (type <= k_ESteamNetworkingSocketsDebugOutputType_Warning) {
@@ -541,6 +553,7 @@ public:
 
     std::string routeDescription(ConnectionId connection) const override {
         char status[2048];
+        auto timed = stallScope("GetDetailedConnectionStatus");
         if (_sockets->GetDetailedConnectionStatus(connection, status, sizeof(status)) != 0) {
             return std::string();
         }
@@ -571,8 +584,14 @@ public:
     bool isHost() const override { return _host; }
 
     void poll(std::vector<TransportEvent> &events) override {
-        pollService(events);
-        _sockets->RunCallbacks();
+        {
+            auto timed = stallScope("the join-code service link");
+            pollService(events);
+        }
+        {
+            auto timed = stallScope("RunCallbacks");
+            _sockets->RunCallbacks();
+        }
         if (_race && !_race->winner() && !_race->lost()) {
             const auto before = _race->status();
             _race->update(std::chrono::steady_clock::now());
@@ -590,6 +609,7 @@ public:
         SteamNetworkingMessage_t *messages[64];
         int count = 0;
         auto receive = [&](int max, std::vector<InboundMessage> &batch) {
+            auto timed = stallScope(_host ? "ReceiveMessagesOnPollGroup" : "ReceiveMessagesOnConnection");
             count = _host ? _sockets->ReceiveMessagesOnPollGroup(_pollGroup, messages, max)
                           : (_connections.count(_outgoing) ? _sockets->ReceiveMessagesOnConnection(_outgoing, messages, max) : 0);
             for (int i = 0; i < count; ++i) {
@@ -663,10 +683,12 @@ public:
                 message->m_nFlags = flags;
                 message->m_idxLane = static_cast<uint16>(mode == SendMode::Reliable ? kLaneReliable : kLaneUnreliable);
                 int64 result = 0;
+                auto timed = stallScope(mode == SendMode::Reliable ? "SendMessages (reliable)" : "SendMessages (unreliable)");
                 _sockets->SendMessages(1, &message, &result, true); // the library frees it either way
                 sent = result > 0;
             }
         } else {
+            auto timed = stallScope("SendMessageToConnection");
             sent = _sockets->SendMessageToConnection(connection, data.data(), static_cast<uint32>(data.size()), flags, nullptr) == k_EResultOK;
         }
         if (!sent) {
@@ -745,6 +767,7 @@ public:
 
     int pingMs(ConnectionId connection) const override {
         SteamNetConnectionRealTimeStatus_t status;
+        auto timed = stallScope("GetConnectionRealTimeStatus");
         if (_sockets->GetConnectionRealTimeStatus(connection, &status, 0, nullptr) != k_EResultOK) {
             return -1;
         }
@@ -753,6 +776,7 @@ public:
 
     size_t pendingBytes(ConnectionId connection) const override {
         SteamNetConnectionRealTimeStatus_t status;
+        auto timed = stallScope("GetConnectionRealTimeStatus");
         if (_sockets->GetConnectionRealTimeStatus(connection, &status, 0, nullptr) != k_EResultOK) {
             return 0;
         }
@@ -764,6 +788,7 @@ public:
             return pendingBytes(connection); // one queue: everything stands in front
         }
         SteamNetConnectionRealTimeStatus_t status;
+        auto timed = stallScope("GetConnectionRealTimeStatus");
         if (_sockets->GetConnectionRealTimeStatus(connection, &status, 0, nullptr) != k_EResultOK) {
             return 0;
         }
@@ -775,6 +800,7 @@ public:
         SteamNetConnectionRealTimeStatus_t status;
         SteamNetConnectionRealTimeLaneStatus_t lanes[kLanes];
         bool laned = _laned.count(connection) > 0;
+        auto timed = stallScope("GetConnectionRealTimeStatus (lanes)");
         if (_sockets->GetConnectionRealTimeStatus(connection, &status, laned ? kLanes : 0, laned ? lanes : nullptr) != k_EResultOK) {
             return link;
         }
@@ -977,6 +1003,12 @@ private:
     bool _haveIce {false};
     bool _locked {false};
     bool _serviceDone {false}; // client: the service part is over (connected or failed)
+    mutable StallWatch _stallWatch {kSlowCallMs};
+
+    /** Times the library call made in the scope it is held in; a slow one is named in the log. */
+    StallScope<SlowCallLog> stallScope(const char *what) const {
+        return StallScope<SlowCallLog>(_stallWatch, what, SlowCallLog());
+    }
 
     bool createPollGroup(std::string &error) {
         if (_pollGroup != k_HSteamNetPollGroup_Invalid) {

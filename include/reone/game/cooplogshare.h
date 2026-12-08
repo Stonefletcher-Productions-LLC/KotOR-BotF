@@ -18,10 +18,16 @@
 #pragma once
 
 #include <array>
+#include <chrono>
+#include <condition_variable>
 #include <cstdint>
+#include <deque>
 #include <filesystem>
+#include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "reone/net/protocol.h"
@@ -121,6 +127,59 @@ private:
     uint64_t _bytesSent {0};
 
     std::optional<net::LogChunk> nextFrom(State &state);
+};
+
+/**
+ * Guest: the outbox, read on a thread of its own. Reading a log is file work
+ * (its size, an open, a read), and a file the logger has just written to can
+ * take tens of milliseconds to open, at times seconds. Done on the game's
+ * thread four times a second, a new log line cost a frame hitch a quarter
+ * second later, and the line that logged the hitch cost the next (v0.2.17
+ * playtest: 2 s frames in a row, each 250 ms after the last one's log line).
+ *
+ * The thread keeps a few chunks read ahead; take() hands out the next and
+ * never touches a file. Chunks come in the order the outbox read them and are
+ * numbered as they are taken, so a restart of the numbering also holds for
+ * the chunks read before it.
+ */
+class CoopLogFeed {
+public:
+    explicit CoopLogFeed(std::unique_ptr<CoopLogOutbox> outbox, size_t readAhead = 4,
+                         std::chrono::milliseconds lookEvery = std::chrono::milliseconds(250));
+    ~CoopLogFeed();
+
+    CoopLogFeed(const CoopLogFeed &) = delete;
+    CoopLogFeed &operator=(const CoopLogFeed &) = delete;
+
+    /** True when at least one chunk is already read and waiting to be taken. Never waits for a file. */
+    bool hasReady() const;
+
+    /** The next chunk that is read already, or none. Never waits for a file. */
+    std::optional<net::LogChunk> take();
+
+    /** Pause or resume background reading (e.g. when the player withdraws or restores consent). */
+    void setPaused(bool paused);
+
+    /** A new connection numbers its chunks from 0 again; what was taken stays taken. */
+    void restartNumbering();
+
+    /** Waits until a chunk is ready to take, at most this long (tests). */
+    bool waitReady(std::chrono::milliseconds timeout);
+
+private:
+    std::unique_ptr<CoopLogOutbox> _outbox; // the reading thread's alone, once it runs
+    size_t _readAhead;
+    std::chrono::milliseconds _lookEvery;
+    std::array<uint32_t, 2> _nextSeq {0, 0}; // the taking thread's alone
+
+    mutable std::mutex _mutex;
+    std::condition_variable _changed;
+    std::deque<net::LogChunk> _ready;
+    bool _paused {false};
+    bool _stop {false};
+    std::thread _thread; // last: it starts when everything above exists
+
+    void run();
 };
 
 /**

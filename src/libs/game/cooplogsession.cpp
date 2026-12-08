@@ -30,18 +30,25 @@ constexpr size_t kLogSendBacklogBytes = 16 * 1024;
 // Client
 
 void CoopSession::clientUpdateLogShare() {
+    if (!_game.coopLogConsent().share) {
+        if (_logFeed) {
+            _logFeed->setPaused(true);
+        }
+        return; // opt-in: the player has not agreed (or took it back)
+    }
     if (_clientState != ClientState::Joined || !_transport || _config.logFile.empty()) {
         return;
     }
-    if (!_game.coopLogConsent().share) {
-        return; // opt-in: the player has not agreed (or took it back)
-    }
-    if (!_logOutbox) {
+    if (!_logFeed) {
         std::vector<CoopLogOutbox::Source> sources {
             {LogFile::Current, _config.logFile},
             {LogFile::Previous, previousLogPath(_config.logFile)}};
-        _logOutbox = std::make_unique<CoopLogOutbox>(std::move(sources), coopLogSecrets());
+        // The files are read on the feed's thread: none of it on this one.
+        _logFeed = std::make_unique<CoopLogFeed>(std::make_unique<CoopLogOutbox>(std::move(sources), coopLogSecrets()),
+                                                 static_cast<size_t>(kLogChunksPerSend), kLogSendEvery);
         info("Co-op: sharing this game's log with the host (the player agreed; coop_logshare.json)");
+    } else {
+        _logFeed->setPaused(false);
     }
     if (!_logShareAnnounced && _game.currentScreen() == Game::Screen::InGame) {
         // Once there is a HUD to show it on: a reminder that the log is shared.
@@ -53,15 +60,18 @@ void CoopSession::clientUpdateLogShare() {
         return;
     }
     _logSendNext = now + kLogSendEvery;
-    for (int i = 0; i < kLogChunksPerSend; ++i) {
-        if (_transport->pendingBytes(_hostConnection) >= kLogSendBacklogBytes) {
-            break;
-        }
-        auto chunk = _logOutbox->next();
+    if (!_logFeed->hasReady()) {
+        return; // nothing read: spare a transport status query
+    }
+    size_t pending = _transport->pendingBytes(_hostConnection);
+    for (int i = 0; i < kLogChunksPerSend && pending < kLogSendBacklogBytes; ++i) {
+        auto chunk = _logFeed->take();
         if (!chunk) {
             break;
         }
-        send(_hostConnection, encode(*chunk));
+        auto encoded = encode(*chunk);
+        pending += encoded.size();
+        send(_hostConnection, encoded);
     }
 }
 
