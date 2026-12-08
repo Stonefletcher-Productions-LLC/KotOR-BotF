@@ -21,6 +21,7 @@
 #include "../types.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <future>
 
 namespace reone {
@@ -74,6 +75,7 @@ public:
     }
 
     void clear() override {
+        _decoding.clear();
         _objects.clear();
     }
 
@@ -104,15 +106,34 @@ private:
     IResources &_streamResources;
 
     DecodedCache<std::string, audio::AudioClip> _objects;
-    /** Ours: clips decoding off the main thread, with the lookups they were read from. */
-    struct Decoding {
-        std::future<std::shared_ptr<audio::AudioClip>> clip;
+    /** Ours: a clip decoded off the main thread, with the lookups it was read from. */
+    struct DecodedClip {
+        std::shared_ptr<audio::AudioClip> clip;
         ResourceReads reads;
     };
-    std::unordered_map<std::string, Decoding> _decoding;
+    struct PendingDecode {
+        std::future<DecodedClip> future;
+        std::uint64_t resourcesGeneration {0};
+        std::uint64_t streamGeneration {0};
+    };
+    std::unordered_map<std::string, PendingDecode> _decoding;
 
+    bool isDecodeCurrent(const DecodedClip &decoded,
+                         std::uint64_t resourcesGeneration,
+                         std::uint64_t streamGeneration) const;
     std::shared_ptr<audio::AudioClip> doGet(const std::string &resRef, ResourceReads &reads);
-    std::optional<Resource> findClipData(const std::string &resRef, ResType type, ResourceReads &reads, bool &streamedUnreadable);
+    std::shared_ptr<audio::AudioClip> doGetFrom(
+        IResources &resources,
+        IResources &streamResources,
+        const std::string &resRef,
+        ResourceReads &reads);
+    std::optional<Resource> findClipData(
+        IResources &resources,
+        IResources &streamResources,
+        const std::string &resRef,
+        ResType type,
+        ResourceReads &reads,
+        bool &streamedUnreadable);
 };
 
 } // namespace resource

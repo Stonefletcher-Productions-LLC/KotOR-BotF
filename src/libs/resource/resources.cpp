@@ -147,11 +147,15 @@ Resource Resources::get(const ResourceId &id) {
 }
 
 std::optional<Resource> Resources::find(const ResourceId &id) {
-    frameperf::Scope scope(frameperf::Phase::Resource);
     auto container = _containers.resolve(holds(id));
     if (!container) {
         return std::nullopt;
     }
+    std::string scopeName;
+    if (frameperf::isRecordingThread()) {
+        scopeName = id.string();
+    }
+    frameperf::Scope scope(frameperf::Phase::Resource, scopeName.empty() ? nullptr : &scopeName);
     frameperf::countResourceLoad();
     auto source = ResourceContainerList::sourceRef(*container);
     // The bytes are read before anything is made of the source, so that a

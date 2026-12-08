@@ -15,16 +15,20 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include <chrono>
 #include <memory>
+#include <thread>
 
 #include <gtest/gtest.h>
 
+#include "reone/resource/container.h"
 #include "reone/resource/container/utils.h"
 #include "reone/resource/decodedcache.h"
 #include "reone/resource/exception/readfailed.h"
 #include "reone/resource/format/erfwriter.h"
 #include "reone/resource/resources.h"
 #include "reone/system/exception/fileread.h"
+#include "reone/system/frameperf.h"
 #include "reone/system/logutil.h"
 #include "reone/system/stream/fileoutput.h"
 #include "reone/system/stream/memoryoutput.h"
@@ -319,6 +323,70 @@ TEST(DecodedCache, sweep_unreferenced_drops_single_ref_entries_and_keeps_externa
     held.reset();
     EXPECT_EQ(1u, cache.sweepUnreferenced());
     EXPECT_EQ(0u, cache.size());
+}
+
+namespace {
+
+class SlowResourceContainer : public IResourceContainer {
+public:
+    SlowResourceContainer(ResourceId id, ByteBuffer data, std::chrono::milliseconds delay) :
+        _id(std::move(id)),
+        _data(std::move(data)),
+        _delay(delay) {
+        _ids.insert(_id);
+    }
+
+    std::optional<ByteBuffer> findResourceData(const ResourceId &id) const override {
+        if (id != _id) {
+            return std::nullopt;
+        }
+        auto until = std::chrono::steady_clock::now() + _delay;
+        while (std::chrono::steady_clock::now() < until) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        return _data;
+    }
+
+    const std::unordered_set<ResourceId> &resourceIds() const override {
+        return _ids;
+    }
+
+private:
+    ResourceId _id;
+    ByteBuffer _data;
+    std::chrono::milliseconds _delay;
+    std::unordered_set<ResourceId> _ids;
+};
+
+} // namespace
+
+TEST(Resources, find_names_slow_resource_loads_in_frameperf_hitch_records) {
+    frameperf::reset();
+    const auto id = ResourceId("n_line01", ResType::Lip);
+
+    Resources resources;
+    resources.addContainer(
+        std::make_unique<SlowResourceContainer>(id, toBytes("LIP "), std::chrono::milliseconds(60)),
+        ResourceSourceForm::Memory,
+        {},
+        ResourceOwner::Global,
+        std::nullopt);
+
+    frameperf::beginFrame(1);
+    auto found = resources.find(id);
+    ASSERT_TRUE(static_cast<bool>(found));
+    const frameperf::FrameRecord record = frameperf::endFrame();
+    frameperf::beginFrame(2);
+    frameperf::endFrame();
+
+    EXPECT_EQ(1, record.resourceLoads);
+    EXPECT_EQ("n_line01.lip", record.slowestLoads[0].name);
+    EXPECT_GE(record.slowestLoads[0].milliseconds, 50.0f);
+
+    const std::string json = frameperf::json(true);
+    EXPECT_NE(std::string::npos, json.find("\"type\":\"resource\"")) << json;
+    EXPECT_NE(std::string::npos, json.find("\"name\":\"n_line01.lip\"")) << json;
+    frameperf::reset();
 }
 
 TEST(DecodedCache, sweep_unreferenced_reclaims_chained_references_to_fixpoint) {
