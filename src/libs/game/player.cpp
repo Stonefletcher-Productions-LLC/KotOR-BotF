@@ -367,23 +367,36 @@ bool Player::keysSteer() const {
 }
 
 bool Player::steersBack() const {
-    return keysSteer() && _moveBackward && !_moveForward;
+    return keysSteer() && ((_moveBackward && !_moveForward) || _padMove.y < -0.25f);
 }
 
-// Each axis comes from its two keys, while they steer. The left button held in
-// mouse look steers ahead, unless the keys steer back. Steering along both axes
-// at once points the same full way as along one, and walking steers at half
-// strength.
+// Each axis comes from its two keys, while they steer; otherwise an analog
+// thumbstick provides 360-degree steering with proportional walk-to-run speed.
+// The left button held in mouse look steers ahead, unless the keys steer back.
+// Steering along both axes at once points the same full way as along one, and
+// walking steers at half strength.
 glm::vec2 Player::steeringInput() const {
     glm::vec2 steering(0.0f);
+    bool fromPad = false;
     if (keysSteer()) {
         steering = glm::vec2((_moveRight ? 1.0f : 0.0f) - (_moveLeft ? 1.0f : 0.0f),
                              (_moveForward ? 1.0f : 0.0f) - (_moveBackward ? 1.0f : 0.0f));
+        if (steering == glm::vec2(0.0f) && _padMove != glm::vec2(0.0f)) {
+            float mag = std::min(1.0f, glm::length(_padMove));
+            if (mag > 0.0f) {
+                // Remap non-zero stick deflection to 0.4..1.0 so gentle tilt walks
+                // smoothly above the drive rest threshold and full tilt runs at top speed.
+                float speedScale = 0.4f + 0.6f * mag;
+                steering = (_padMove / mag) * speedScale;
+                fromPad = true;
+            }
+        }
     }
     if (_module.game().isLeftButtonHeld() && _camera.isMouseLookMode() && steering.y >= 0.0f) {
         steering.y = 1.0f;
+        fromPad = false;
     }
-    if (steering.x != 0.0f && steering.y != 0.0f) {
+    if (!fromPad && steering.x != 0.0f && steering.y != 0.0f) {
         steering = glm::normalize(steering);
     }
     if (_walk) {
@@ -573,6 +586,7 @@ void Player::stopMovement() {
     _moveLeft = false;
     _moveBackward = false;
     _moveRight = false;
+    _padMove = glm::vec2(0.0f);
     _driveUpdateDelay = 0.0f;
 
     std::shared_ptr<Creature> partyLeader(_party.getLeader());
@@ -592,6 +606,14 @@ bool Player::requestedMove(float &facing, bool &walk) const {
         facing = _camera.facing() + glm::half_pi<float>();
     } else if (_moveRight) {
         facing = _camera.facing() - glm::half_pi<float>();
+    } else if (_padMove != glm::vec2(0.0f)) {
+        const float mag = glm::length(_padMove);
+        const glm::vec2 dir = _padMove / mag;
+        const float look = _camera.facing();
+        const glm::vec2 way(dir.x * std::cos(look) - dir.y * std::sin(look),
+                            dir.x * std::sin(look) + dir.y * std::cos(look));
+        facing = std::atan2(-way.x, way.y);
+        walk = _walk || mag < 0.55f;
     } else {
         return false;
     }
@@ -603,7 +625,7 @@ void Player::resetDriveAcceleration() {
 }
 
 bool Player::isMovementRequested() const {
-    return _moveForward || _moveLeft || _moveBackward || _moveRight;
+    return _moveForward || _moveLeft || _moveBackward || _moveRight || _padMove != glm::vec2(0.0f);
 }
 
 bool Player::isMoving() const {

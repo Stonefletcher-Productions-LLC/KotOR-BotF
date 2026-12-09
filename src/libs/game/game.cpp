@@ -1619,15 +1619,21 @@ bool Game::isCoolingDown(const input::Event &event) {
 }
 
 PadMode Game::padMode() const {
-    if (_confirmPopup && _confirmPopup->isVisible()) {
+    if (topShownPopup()) {
         return PadMode::Menu;
     }
-    if (_movie) {
+    if (_movie || _credits) {
         return PadMode::None;
     }
     switch (_screen) {
     case Screen::InGame:
-        return _cameraType == CameraType::ThirdPerson ? PadMode::World : PadMode::None;
+        if (_cameraType == CameraType::ThirdPerson) {
+            return PadMode::World;
+        }
+        if (_cameraType == CameraType::FirstPerson) {
+            return PadMode::FirstPerson;
+        }
+        return PadMode::None;
     case Screen::SwoopRace:
     case Screen::Turret:
         return PadMode::Minigame;
@@ -1637,11 +1643,35 @@ PadMode Game::padMode() const {
 }
 
 bool Game::handlePad(const input::Event &event) {
-    if (_padCapture && event.type == input::EventType::GamepadButtonDown) {
-        auto capture = _padCapture;
-        if (capture(event.padButton.button)) {
+    if (_padCapture) {
+        if (event.type == input::EventType::GamepadButtonDown) {
+            auto capture = _padCapture;
+            if (capture(event.padButton.button)) {
+                return true;
+            }
+        } else if (event.type == input::EventType::GamepadAxisMotion &&
+                   (event.padAxis.axis == input::GamepadAxis::LeftTrigger ||
+                    event.padAxis.axis == input::GamepadAxis::RightTrigger)) {
+            const bool isLeft = event.padAxis.axis == input::GamepadAxis::LeftTrigger;
+            bool &latched = isLeft ? _padCaptureLeftTrigger : _padCaptureRightTrigger;
+            if (!latched && event.padAxis.value >= 0.5f) {
+                latched = true;
+                auto capture = _padCapture;
+                if (capture(isLeft ? input::GamepadButton::LeftTrigger : input::GamepadButton::RightTrigger)) {
+                    return true;
+                }
+            } else if (latched && event.padAxis.value <= 0.3f) {
+                latched = false;
+            }
             return true;
         }
+    }
+    if (event.type == input::EventType::GamepadDevice && !event.padDevice.connected &&
+        _padInput.activePad() == event.padDevice.pad) {
+        _padRumble.stopAll();
+    }
+    if (_playerInputBlocked && !_movie && event.type == input::EventType::GamepadButtonDown) {
+        return true;
     }
     if (event.type == input::EventType::GamepadButtonDown && acceptsPairedPauseInput() &&
         event.padButton.button == _padBindings.buttonFor(KeyAction::Pause) &&
@@ -1653,12 +1683,57 @@ bool Game::handlePad(const input::Event &event) {
     for (const auto &output : _padInput.handle(event, padMode())) {
         applyPadOutput(output);
     }
+    syncAnalogPadInputs();
     return true;
 }
 
 void Game::updatePad(float dt) {
     for (const auto &output : _padInput.update(dt, padMode())) {
         applyPadOutput(output);
+    }
+    syncAnalogPadInputs();
+    _padRumble.update(dt);
+}
+
+void Game::releasePadInput() {
+    _padRumble.stopAll();
+    for (const auto &output : _padInput.releaseAll()) {
+        applyPadOutput(output);
+    }
+    syncAnalogPadInputs();
+}
+
+void Game::syncAnalogPadInputs() {
+    const PadMode mode = padMode();
+    const bool blocked = _playerInputBlocked && !_movie;
+    const glm::vec2 left = blocked ? glm::vec2(0.0f) : _padInput.leftStick();
+    const glm::vec2 right = blocked ? glm::vec2(0.0f) : _padInput.rightStick();
+
+    if (_module) {
+        if (_module->hasPlayer()) {
+            _module->player().setPadMove(mode == PadMode::World ? glm::vec2(left.x, -left.y) : glm::vec2(0.0f));
+        }
+        if (auto area = _module->area()) {
+            if (auto *thirdPerson = area->getCamera<ThirdPersonCamera>(CameraType::ThirdPerson)) {
+                thirdPerson->setPadLook(mode == PadMode::World ? right : glm::vec2(0.0f));
+            }
+            if (auto *firstPerson = area->getCamera<FirstPersonCamera>(CameraType::FirstPerson)) {
+                firstPerson->setPadLook(mode == PadMode::FirstPerson ? right : glm::vec2(0.0f));
+                firstPerson->setPadMove(mode == PadMode::FirstPerson ? glm::vec2(left.x, -left.y) : glm::vec2(0.0f));
+            }
+        }
+    }
+    if (mode == PadMode::Minigame && _screen == Screen::SwoopRace) {
+        float steer = left.x != 0.0f ? left.x : right.x;
+        _swoopRace.setPadSteer(steer);
+    } else {
+        _swoopRace.setPadSteer(0.0f);
+    }
+    if (mode == PadMode::Minigame && _screen == Screen::Turret) {
+        glm::vec2 aim = right != glm::vec2(0.0f) ? right : left;
+        _turret.setPadAim(aim);
+    } else {
+        _turret.setPadAim(glm::vec2(0.0f));
     }
 }
 
@@ -1671,9 +1746,9 @@ void Game::applyPadOutput(const PadOutput &output) {
     }
     case PadOutput::Kind::Navigate: {
         auto event = input::Event::newNavigate(output.navigate);
-        if (_confirmPopup && _confirmPopup->isVisible()) {
-            _confirmPopup->handle(event);
-        } else if (!_movie) {
+        if (ConfirmPopup *popup = topShownPopup()) {
+            popup->handle(event);
+        } else if (!_movie && !_credits) {
             if (auto gui = getScreenGUI()) {
                 gui->handle(event);
             }
@@ -7742,6 +7817,9 @@ void Game::updateVisualEffects(float dt) {
             ctx.cameraPosition = camera->sceneNode()->origin();
         }
     }
+    ctx.onRumble = [this](int pattern, float scale) {
+        _padRumble.playPattern(pattern, scale);
+    };
     _visualEffectPresenter.update(dt, ctx);
 }
 

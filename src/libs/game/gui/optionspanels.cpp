@@ -52,6 +52,7 @@ namespace {
 const char *const kBackTags[] {"BTN_BACK", "BTN_Accept", "BTN_OK", "BTN_Cancel", "BTN_CANCEL", "BTN_EXIT"};
 const char *const kSmartCompanionsTag = "CB_SMARTCOMPANIONS";
 const char *const kEasterEggsTag = "CB_EASTEREGGS";
+const char *const kControllerButtonTag = "BTN_CONTROLLER";
 const char *const kDefaultTags[] {"BTN_DEFAULT", "BTN_Default"};
 
 // Volume sliders and the settings they drive (0..100).
@@ -274,10 +275,12 @@ void styleToggleLabel(ToggleButton &toggle, bool tsl, const glm::vec3 &baseColor
 // gameplay panel's column, styled as its neighbours. Both layouts are full,
 // so the column makes room: K1 moves its two buttons into the space below
 // them; K2, which has none, closes the gaps between its check boxes.
-OptionsScroll addGameplayToggle(IGUI &gui, const char *newTag, const char *text, bool disabled, bool scrolls) {
+OptionsScroll addGameplayRow(IGUI &gui, const char *newTag, const char *text, bool disabled, bool scrolls,
+                             ControlType controlType = ControlType::ToggleButton) {
     OptionsScroll result;
     std::vector<std::shared_ptr<Control>> column;
-    for (const char *tag : {"CB_LEVELUP", "CB_INVERTCAM", "CB_AUTOSAVE", "CB_REVERSE_INGAME", "CB_REVERSE", "CB_DISABLEMOVE", kSmartCompanionsTag}) {
+    for (const char *tag : {"CB_LEVELUP", "CB_INVERTCAM", "CB_AUTOSAVE", "CB_REVERSE_INGAME", "CB_REVERSE", "CB_DISABLEMOVE",
+                            kSmartCompanionsTag, kEasterEggsTag, kControllerButtonTag}) {
         if (auto control = gui.findControl(tag)) {
             column.push_back(std::move(control));
         }
@@ -362,7 +365,7 @@ OptionsScroll addGameplayToggle(IGUI &gui, const char *newTag, const char *text,
         }
     }
 
-    auto toggle = std::shared_ptr<Control>(gui.newControl(ControlType::ToggleButton, newTag));
+    auto toggle = std::shared_ptr<Control>(gui.newControl(controlType, newTag));
     toggle->setBorder(last.border());
     toggle->setHilight(last.hilight());
     toggle->setText(last.text());
@@ -372,13 +375,15 @@ OptionsScroll addGameplayToggle(IGUI &gui, const char *newTag, const char *text,
     toggle->setExtent(extent);
     toggle->setDisabled(disabled);
     // Without the neighbours' checked art the box never drew its on state.
-    if (auto added = std::dynamic_pointer_cast<ToggleButton>(toggle)) {
-        // The column's last row may carry no checked art of its own.
-        for (auto it = column.rbegin(); it != column.rend(); ++it) {
-            auto source = std::dynamic_pointer_cast<ToggleButton>(*it);
-            if (source && source->hasCheckedFill()) {
-                added->copyCheckedFill(*source);
-                break;
+    if (controlType == ControlType::ToggleButton) {
+        if (auto added = std::dynamic_pointer_cast<ToggleButton>(toggle)) {
+            // The column's last row may carry no checked art of its own.
+            for (auto it = column.rbegin(); it != column.rend(); ++it) {
+                auto source = std::dynamic_pointer_cast<ToggleButton>(*it);
+                if (source && source->hasCheckedFill()) {
+                    added->copyCheckedFill(*source);
+                    break;
+                }
             }
         }
     }
@@ -594,6 +599,17 @@ const char *const kContentDescription =
     "Our content on top of upstream reone. Every box off plays as upstream does. "
     "A change applies on the next module load. The graphics preset is on the Graphics page.";
 
+// The Controller page reuses the auto-pause panel's six rows for Xbox & PlayStation settings.
+const char *const kControllerPanel = "optcontroller";
+const char *const kPadRumbleTag = "CB_PAD_RUMBLE";
+const char *const kPadInvertYTag = "CB_PAD_INVERTY";
+const char *const kPadPromptsTag = "BTN_PAD_PROMPTS";
+const char *const kPadDeadzoneTag = "BTN_PAD_DEADZONE";
+const char *const kPadSensitivityTag = "BTN_PAD_SENSITIVITY";
+const char *const kPadTestRumbleTag = "BTN_PAD_TESTRUMBLE";
+const float kDeadzoneSteps[] {0.15f, 0.20f, 0.25f, 0.30f, 0.35f};
+const float kSensitivitySteps[] {0.50f, 0.75f, 1.00f, 1.25f, 1.50f, 2.00f};
+
 // One more button under a column of panel buttons, styled as the last one,
 // a row further down.
 void addColumnButton(IGUI &gui, const std::vector<const char *> &columnTags, const char *newTag, const char *text) {
@@ -690,6 +706,9 @@ OptionsPanel::OptionsPanel(OptionsPanels &stack, Game &game, ServicesView &servi
     if (panelStem(_base) == kContentPanel) {
         // "optcontent" or "optcontent_p": the auto-pause layout of the same profile.
         _resRef = std::string(kContentLayout) + _base.substr(std::string(kContentPanel).size());
+    } else if (panelStem(_base) == kControllerPanel) {
+        // "optcontroller" or "optcontroller_p": reuses the auto-pause 6-row layout.
+        _resRef = std::string(kContentLayout) + _base.substr(std::string(kControllerPanel).size());
     }
 }
 
@@ -699,6 +718,12 @@ std::string OptionsPanel::settingKey(const Control &control) const {
         if (const auto *info = findContentToggle(control.tag().c_str())) {
             return info->settingKey;
         }
+    }
+    if (control.tag() == kPadRumbleTag) {
+        return "pad.rumble";
+    }
+    if (control.tag() == kPadInvertYTag) {
+        return "pad.invertY";
     }
     if (isAdvancedGraphics(stem)) {
         stem = "optgraphicsadv"; // K2's panel drops the "s"; one setting for both
@@ -738,6 +763,7 @@ void OptionsPanel::onGUILoaded() {
         {"optionsmain", kContentButtonTag, guiResRef(kContentPanel)},
         {"optgameplay", "BTN_KEYMAP", guiResRef("optkeymapping")},
         {"optgameplay", "BTN_MOUSE", guiResRef("optmouse")},
+        {"optgameplay", kControllerButtonTag, guiResRef(kControllerPanel)},
         {"optgraphics", "BTN_RESOLUTION", guiResRef("optresolution")},
         // K2 names this panel without the "s".
         {"optgraphics", "BTN_ADVANCED", isTSL() ? guiResRef("optgraphicadv") : guiResRef("optgraphicsadv")},
@@ -795,16 +821,147 @@ void OptionsPanel::onGUILoaded() {
         }
     }
 
+    if (panelStem(_base) == kControllerPanel) {
+        std::vector<std::shared_ptr<Control>> rows;
+        for (const char *tag : {"CB_ENDROUND", "CB_ENEMYSIGHTED", "CB_MINESIGHTED", "CB_PARTYKILLED", "CB_ACTIONMENU", "CB_TRIGGERS"}) {
+            if (auto control = _gui->findControl(tag)) {
+                rows.push_back(std::move(control));
+            }
+        }
+        std::stable_sort(rows.begin(), rows.end(), [](const auto &a, const auto &b) {
+            return a->authoredExtent().top < b->authoredExtent().top;
+        });
+        struct RowSpec {
+            const char *tag;
+            const char *label;
+            bool isToggle;
+        };
+        const RowSpec specs[] {
+            {kPadRumbleTag, "Controller Vibration", true},
+            {kPadInvertYTag, "Invert Camera Y-Axis", true},
+            {kPadPromptsTag, "Button Prompts: Auto", false},
+            {kPadDeadzoneTag, "Stick Deadzone: 25%", false},
+            {kPadSensitivityTag, "Camera Sensitivity: 100%", false},
+            {kPadTestRumbleTag, "Test Vibration", false},
+        };
+        auto sourceToggle = !rows.empty() ? std::dynamic_pointer_cast<ToggleButton>(rows.front()) : nullptr;
+        for (size_t i = 0; i < std::size(specs) && i < rows.size(); ++i) {
+            const Control &style = *rows[i];
+            auto control = std::shared_ptr<Control>(
+                _gui->newControl(specs[i].isToggle ? ControlType::ToggleButton : ControlType::Button, specs[i].tag));
+            control->setBorder(style.border());
+            control->setHilight(style.hilight());
+            control->setText(style.text());
+            control->setTextMessage(specs[i].label);
+            control->setPadding(style.padding());
+            control->setAuthoredExtent(style.authoredExtent());
+            control->setExtent(style.authoredExtent());
+            if (specs[i].isToggle) {
+                auto toggle = std::static_pointer_cast<ToggleButton>(control);
+                if (sourceToggle && sourceToggle->hasCheckedFill()) {
+                    toggle->copyCheckedFill(*sourceToggle);
+                }
+                if (isTSL()) {
+                    toggle->setBorderColor(_baseColor);
+                    toggle->setHilightColor(_hilightColor);
+                    toggle->setOnColor(_baseColor);
+                }
+                toggle->setShowCheckedFill(true);
+                styleToggleLabel(*toggle, isTSL(), _baseColor);
+                _toggles.push_back(toggle);
+                ToggleButton *raw = toggle.get();
+                toggle->setOnClick([this, raw]() {
+                    raw->toggle();
+                    _game.userSettings().setBool(settingKey(*raw), raw->isOn());
+                    _game.applyUserSettings(false);
+                    refresh();
+                });
+            }
+            _gui->addControlToBack(control, IGUI::ControlCoordinates::Authored);
+        }
+        for (auto &row : rows) {
+            row->setVisible(false);
+            row->setDisabled(true);
+        }
+        _gui->refreshLayout();
+
+        if (auto btn = findControl<Button>(kPadPromptsTag)) {
+            btn->setOnClick([this]() {
+                GamepadPromptStyle next = GamepadPromptStyle::Auto;
+                switch (_game.padPromptStyle()) {
+                case GamepadPromptStyle::Auto:
+                    next = GamepadPromptStyle::Xbox;
+                    break;
+                case GamepadPromptStyle::Xbox:
+                    next = GamepadPromptStyle::PlayStation;
+                    break;
+                case GamepadPromptStyle::PlayStation:
+                    next = GamepadPromptStyle::Auto;
+                    break;
+                }
+                _game.userSettings().set("pad.prompts", gamepadPromptStyleName(next));
+                _game.applyUserSettings(false);
+                refresh();
+            });
+        }
+        if (auto btn = findControl<Button>(kPadDeadzoneTag)) {
+            btn->setOnClick([this]() {
+                float cur = _game.padInput().deadZone();
+                size_t nextIdx = 0;
+                for (size_t i = 0; i < std::size(kDeadzoneSteps); ++i) {
+                    if (kDeadzoneSteps[i] > cur + 0.01f) {
+                        nextIdx = i;
+                        break;
+                    }
+                }
+                _game.userSettings().setFloat("pad.deadzone", kDeadzoneSteps[nextIdx]);
+                _game.applyUserSettings(false);
+                refresh();
+            });
+        }
+        if (auto btn = findControl<Button>(kPadSensitivityTag)) {
+            btn->setOnClick([this]() {
+                float cur = _game.padInput().sensitivity();
+                size_t nextIdx = 0;
+                for (size_t i = 0; i < std::size(kSensitivitySteps); ++i) {
+                    if (kSensitivitySteps[i] > cur + 0.01f) {
+                        nextIdx = i;
+                        break;
+                    }
+                }
+                _game.userSettings().setFloat("pad.sensitivity", kSensitivitySteps[nextIdx]);
+                _game.applyUserSettings(false);
+                refresh();
+            });
+        }
+        if (auto btn = findControl<Button>(kPadTestRumbleTag)) {
+            btn->setOnClick([this]() {
+                _game.padRumble().pulse(0.75f, 0.75f, 0.30f);
+            });
+        }
+        if (auto title = _gui->findControl("LBL_TITLE")) {
+            title->setTextMessage("Controller");
+        }
+    }
+
     if (panelStem(_base) == "optgameplay") {
         // A host setting in co-op: a client sees it but cannot change it.
         auto *coop = _game.coop();
         // The extra rows go in one after the other; the last one's scroll window covers them all.
         if (isTSL()) {
-            installScroll(addGameplayToggle(*_gui, kSmartCompanionsTag, "Smarter companions", coop && coop->isClient(), false));
+            addGameplayRow(*_gui, kSmartCompanionsTag, "Smarter companions", coop && coop->isClient(), false);
+            installScroll(addGameplayRow(*_gui, kControllerButtonTag, "Controller", false, true, ControlType::Button));
         } else {
             // K1: the easter eggs (easteregg.h) are K1's places.
-            addGameplayToggle(*_gui, kSmartCompanionsTag, "Smarter companions", coop && coop->isClient(), true);
-            installScroll(addGameplayToggle(*_gui, kEasterEggsTag, "Easter eggs", coop && coop->isClient(), true));
+            addGameplayRow(*_gui, kSmartCompanionsTag, "Smarter companions", coop && coop->isClient(), true);
+            addGameplayRow(*_gui, kEasterEggsTag, "Easter eggs", coop && coop->isClient(), true);
+            installScroll(addGameplayRow(*_gui, kControllerButtonTag, "Controller", false, true, ControlType::Button));
+        }
+        if (auto btn = findControl<Button>(kControllerButtonTag)) {
+            std::string target = guiResRef(kControllerPanel);
+            btn->setOnClick([this, target]() {
+                _stack.open(target);
+            });
         }
     }
 
@@ -1147,6 +1304,13 @@ void OptionsPanel::onGUILoaded() {
                     _game.padBindings().resetToDefaults();
                     _game.padBindings().storeSettings(settings);
                 }
+                if (panelStem(_base) == kControllerPanel) {
+                    settings.erase("pad.rumble");
+                    settings.erase("pad.invertY");
+                    settings.erase("pad.prompts");
+                    settings.erase("pad.deadzone");
+                    settings.erase("pad.sensitivity");
+                }
                 _game.applyUserSettings(false);
                 refresh();
             });
@@ -1184,7 +1348,7 @@ void OptionsPanel::refreshKeyList() {
         std::string text = label + ": " + keyName(_game.keymap().keyFor(info.action));
         if (PadBindings::bindable(info.action)) {
             auto button = _game.padBindings().buttonFor(info.action);
-            text += "  [" + (button ? gamepadButtonName(*button) : std::string("-")) + "]";
+            text += "  [" + (button ? gamepadButtonLabel(*button, _game.effectiveGamepadFamily()) : std::string("-")) + "]";
         }
         item.text = std::move(text);
         events->addItem(std::move(item));
@@ -1222,6 +1386,9 @@ void OptionsPanel::refresh() {
     if (panelStem(_base) == "optkeymapping") {
         refreshKeyList();
     }
+    if (panelStem(_base) == kControllerPanel) {
+        refreshControllerPanel();
+    }
     if (panelStem(_base) == "optsoundadv") {
         // The level's name, its arrows only where there is a level to step
         // to, and none of it while software sound is forced (upstream).
@@ -1254,6 +1421,36 @@ void OptionsPanel::refresh() {
     }
 }
 
+void OptionsPanel::refreshControllerPanel() {
+    const auto family = _game.effectiveGamepadFamily();
+    if (auto btn = findControl<Button>(kPadPromptsTag)) {
+        std::string label = "Button Prompts: " + gamepadPromptStyleName(_game.padPromptStyle());
+        if (_game.padPromptStyle() == GamepadPromptStyle::Auto) {
+            label += " (" + gamepadFamilyName(family) + ")";
+        }
+        btn->setTextMessage(label);
+    }
+    if (auto btn = findControl<Button>(kPadDeadzoneTag)) {
+        int pct = static_cast<int>(std::lround(_game.padInput().deadZone() * 100.0f));
+        btn->setTextMessage("Stick Deadzone: " + std::to_string(pct) + "%");
+    }
+    if (auto btn = findControl<Button>(kPadSensitivityTag)) {
+        int pct = static_cast<int>(std::lround(_game.padInput().sensitivity() * 100.0f));
+        btn->setTextMessage("Camera Sensitivity: " + std::to_string(pct) + "%");
+    }
+    if (auto desc = findControl<ListBox>("LB_DESC")) {
+        desc->clearItems();
+        std::string status = _game.padInput().activePad()
+                                 ? ("Connected: " + gamepadFamilyName(_game.padInput().activeFamily()) + " controller.")
+                                 : "No controller connected. Plug in an Xbox or PlayStation controller at any time.";
+        std::string summary =
+            family == input::GamepadFamily::PlayStation
+                ? " Left stick moves, right stick orbits/tilts camera. Cross acts, Circle cancels/backs out, Square pauses, Triangle/Touchpad opens Map, L1/R1 switch targets & menu tabs, L2/R2 switch leader & solo mode, Options opens Menu."
+                : " Left stick moves, right stick orbits/tilts camera. A acts, B cancels/backs out, X pauses, Y opens Map, LB/RB switch targets & menu tabs, LT/RT switch leader & solo mode, Menu opens Menu.";
+        desc->addTextLinesAsItems(status + summary);
+    }
+}
+
 bool OptionsPanel::toggleDefault(const std::string &tag) const {
     // Check boxes that mirror a running option start as that option.
     auto &graphics = _game.options().graphics; // already the setting or its launch value
@@ -1268,6 +1465,8 @@ bool OptionsPanel::toggleDefault(const std::string &tag) const {
     if (tag == "CB_SHARPEN") return graphics.sharpen;
     if (tag == kSmartCompanionsTag) return _game.options().game.smartCompanions;
     if (tag == kEasterEggsTag) return true; // on unless the player turned it off
+    if (tag == kPadRumbleTag) return true;
+    if (tag == kPadInvertYTag) return false;
     if (findContentToggle(tag.c_str())) return true; // content toggles default on
     for (const auto &feature : graphics::graphicsFeatureToggles()) {
         if (tag == feature.settingTag) return graphics.*feature.field;

@@ -17,6 +17,8 @@
 
 #include "reone/game/swooprace.h"
 
+#include <algorithm>
+
 #include "reone/audio/di/services.h"
 #include "reone/audio/mixer.h"
 #include "reone/audio/source.h"
@@ -420,9 +422,11 @@ void SwoopRace::onMinigameActorDied(const MinigameActor &actor) {
 
 void SwoopRace::publishInput() {
     auto &input = _game.miniGameInput();
-    // Steering keys held over the update keep steering.
+    // Steering keys held over the update keep steering; otherwise use analog stick steering.
     if (_steerLeft || _steerRight) {
         input.steer = (_steerRight ? 1.0f : 0.0f) - (_steerLeft ? 1.0f : 0.0f);
+    } else if (_padSteer != 0.0f) {
+        input.steer = std::clamp(_padSteer, -1.0f, 1.0f);
     }
 }
 

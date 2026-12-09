@@ -4643,18 +4643,18 @@ static Variable PlayRumblePattern(const std::vector<Variable> &args, const Routi
     // Transform
 
     // Execute
-    // The engine hands the pattern to the client and reports that it took
-    // it, whether or not a rumble device is there to feel it.
+    // Drive the local gamepad rumble if present and enabled, and report success
+    // whether or not a rumble device is connected.
+    ctx.game.padRumble().playPattern(nPattern);
     return Variable::ofInt(1);
 }
 
 static Variable StopRumblePattern(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto nPattern = getInt(args, 0);
-    (void)nPattern;
 
     // Execute
-    // As with starting one, the engine reports that the pattern was taken off.
+    ctx.game.padRumble().stopPattern(nPattern);
     return Variable::ofInt(1);
 }
 

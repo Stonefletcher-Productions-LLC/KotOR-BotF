@@ -180,6 +180,45 @@ bool InGameMenuHost::handle(const input::Event &event) {
     if (tabGui && tabGui->handle(event))
         return true;
 
+    if (event.type == input::EventType::Navigate) {
+        if (event.navigate.action == input::NavigateAction::PrevTab ||
+            event.navigate.action == input::NavigateAction::NextTab) {
+            const std::array<InGameMenuTab, 8> order = {
+                InGameMenuTab::Equipment,
+                InGameMenuTab::Inventory,
+                InGameMenuTab::Character,
+                InGameMenuTab::Abilities,
+                isTSL() ? InGameMenuTab::Party : InGameMenuTab::Messages,
+                InGameMenuTab::Journal,
+                InGameMenuTab::Map,
+                InGameMenuTab::Options};
+            int cur = -1;
+            for (int i = 0; i < static_cast<int>(order.size()); ++i) {
+                if (order[i] == _tab) {
+                    cur = i;
+                    break;
+                }
+            }
+            const int step = event.navigate.action == input::NavigateAction::NextTab ? 1 : -1;
+            const int count = static_cast<int>(order.size());
+            for (int offset = 1; offset <= count; ++offset) {
+                int idx = ((cur < 0 ? 0 : cur) + step * offset + count * 2) % count;
+                if (available(order[idx])) {
+                    navigate(order[idx]);
+                    return true;
+                }
+            }
+            return true;
+        }
+        if (_changeCharacter &&
+            (event.navigate.action == input::NavigateAction::PrevCharacter ||
+             event.navigate.action == input::NavigateAction::NextCharacter)) {
+            // Member slot 1 is the next party member; member slot 2 is the previous (wraps around).
+            _changeCharacter(event.navigate.action == input::NavigateAction::NextCharacter ? 1 : 2);
+            return true;
+        }
+    }
+
     if (_gui->handle(event))
         return true;
 

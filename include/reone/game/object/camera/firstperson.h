@@ -50,6 +50,10 @@ public:
     bool handle(const input::Event &event) override;
     void update(float dt) override;
     void stopMovement() override;
+    /** Analog right-stick look input (x right-positive, y down-positive, magnitude 0..1). */
+    void setPadLook(glm::vec2 look) { _padLook = look; }
+    /** Analog left-stick move input for unattached free camera (x right-positive, y forward-positive). */
+    void setPadMove(glm::vec2 move) { _padMove = move; }
 
     void setPosition(const glm::vec3 &position);
     void setFacing(float facing) override;
@@ -98,6 +102,8 @@ private:
     bool _pitchDown {false};
     float _tiltVelocity {0.0f};
     float _tiltInput {0.0f};
+    glm::vec2 _padLook {0.0f};
+    glm::vec2 _padMove {0.0f};
 
     bool handleAttached(const input::Event &event);
     void updateAttached(Creature &creature, float dt);

@@ -18,6 +18,7 @@
 #include "reone/game/turret.h"
 
 #include <array>
+#include <algorithm>
 #include <cmath>
 #include <stack>
 
@@ -1311,6 +1312,11 @@ void Turret::publishInput() {
     if (_keyPitch != 0 || _keyYaw != 0) {
         input.pitchRate = static_cast<float>(_keyPitch);
         input.yawRate = static_cast<float>(_keyYaw);
+    } else if (_padAim != glm::vec2(0.0f)) {
+        const float sensitivity = _game.padInput().sensitivity();
+        const int sign = _game.padInput().invertY() ? -pitchSign() : pitchSign();
+        input.yawRate = std::clamp(-_padAim.x * sensitivity, -1.5f, 1.5f);
+        input.pitchRate = std::clamp(-_padAim.y * static_cast<float>(sign) * sensitivity, -1.5f, 1.5f);
     }
 }
 

@@ -18,12 +18,78 @@
 #include "reone/graphics/gamepadevents.h"
 
 #include <algorithm>
+#include <cctype>
+#include <string>
 
 #include <SDL3/SDL_gamepad.h>
 
 namespace reone {
 
 namespace graphics {
+
+static std::string lowered(const char *text) {
+    std::string out;
+    if (!text) {
+        return out;
+    }
+    for (const char *p = text; *p; ++p) {
+        out.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(*p))));
+    }
+    return out;
+}
+
+input::GamepadFamily gamepadFamilyFromSDLType(SDL_GamepadType type) {
+    switch (type) {
+    case SDL_GAMEPAD_TYPE_PS3:
+    case SDL_GAMEPAD_TYPE_PS4:
+    case SDL_GAMEPAD_TYPE_PS5:
+        return input::GamepadFamily::PlayStation;
+    case SDL_GAMEPAD_TYPE_XBOX360:
+    case SDL_GAMEPAD_TYPE_XBOXONE:
+        return input::GamepadFamily::Xbox;
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO:
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT:
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
+        return input::GamepadFamily::Nintendo;
+    default:
+        return input::GamepadFamily::Unknown;
+    }
+}
+
+input::GamepadFamily gamepadFamilyForSDLId(SDL_JoystickID id) {
+    SDL_Gamepad *pad = SDL_GetGamepadFromID(id);
+    SDL_GamepadType type = pad ? SDL_GetRealGamepadType(pad) : SDL_GetRealGamepadTypeForID(id);
+    if (auto family = gamepadFamilyFromSDLType(type); family != input::GamepadFamily::Unknown) {
+        return family;
+    }
+    type = pad ? SDL_GetGamepadType(pad) : SDL_GetGamepadTypeForID(id);
+    if (auto family = gamepadFamilyFromSDLType(type); family != input::GamepadFamily::Unknown) {
+        return family;
+    }
+    const char *rawName = pad ? SDL_GetGamepadName(pad) : SDL_GetGamepadNameForID(id);
+    std::string name = lowered(rawName);
+    if (name.find("dualsense") != std::string::npos ||
+        name.find("dualshock") != std::string::npos ||
+        name.find("playstation") != std::string::npos ||
+        name.find("ps4") != std::string::npos ||
+        name.find("ps5") != std::string::npos ||
+        name.find("ps3") != std::string::npos ||
+        name.find("sony") != std::string::npos) {
+        return input::GamepadFamily::PlayStation;
+    }
+    if (name.find("xbox") != std::string::npos ||
+        name.find("xinput") != std::string::npos ||
+        name.find("microsoft") != std::string::npos) {
+        return input::GamepadFamily::Xbox;
+    }
+    if (name.find("nintendo") != std::string::npos ||
+        name.find("switch") != std::string::npos ||
+        name.find("joy-con") != std::string::npos) {
+        return input::GamepadFamily::Nintendo;
+    }
+    return input::GamepadFamily::Unknown;
+}
 
 static std::optional<input::GamepadButton> buttonFromSDL(Uint8 button) {
     switch (button) {
@@ -57,6 +123,8 @@ static std::optional<input::GamepadButton> buttonFromSDL(Uint8 button) {
         return input::GamepadButton::DPadLeft;
     case SDL_GAMEPAD_BUTTON_DPAD_RIGHT:
         return input::GamepadButton::DPadRight;
+    case SDL_GAMEPAD_BUTTON_TOUCHPAD:
+        return input::GamepadButton::Touchpad;
     default:
         return std::nullopt;
     }
@@ -104,7 +172,10 @@ std::optional<input::Event> gamepadEventFromSDL(const SDL_Event &event) {
         return input::Event::newGamepadAxis(input::GamepadAxisEvent {static_cast<uint32_t>(event.gaxis.which), *axis, value});
     }
     case SDL_EVENT_GAMEPAD_ADDED:
-        return input::Event::newGamepadDevice(input::GamepadDeviceEvent {static_cast<uint32_t>(event.gdevice.which), true});
+        return input::Event::newGamepadDevice(input::GamepadDeviceEvent {
+            static_cast<uint32_t>(event.gdevice.which),
+            true,
+            gamepadFamilyForSDLId(event.gdevice.which)});
     case SDL_EVENT_GAMEPAD_REMOVED:
         return input::Event::newGamepadDevice(input::GamepadDeviceEvent {static_cast<uint32_t>(event.gdevice.which), false});
     default:

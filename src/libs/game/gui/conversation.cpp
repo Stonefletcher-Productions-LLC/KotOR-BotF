@@ -1371,6 +1371,25 @@ bool Conversation::handleConversationInput(const input::Event &event) {
         return handleMouseButtonDown(event.button);
     case input::EventType::KeyDown:
         return handleKeyDown(event.key);
+    case input::EventType::Navigate:
+        switch (event.navigate.action) {
+        case input::NavigateAction::Accept:
+            if (acceptsSkip()) {
+                requestSkip();
+            } else {
+                pickSelectedReply();
+            }
+            return true;
+        case input::NavigateAction::Up:
+        case input::NavigateAction::Down:
+            if (!_entryEnded) {
+                return false;
+            }
+            moveReplySelection(event.navigate.action == input::NavigateAction::Down ? 1 : -1);
+            return true;
+        default:
+            return false;
+        }
     default:
         return false;
     }
@@ -1393,6 +1412,12 @@ bool Conversation::handleKeyDown(const input::KeyEvent &event) {
         return false;
     }
     switch (event.code) {
+    case input::KeyCode::Escape:
+        if (acceptsSkip()) {
+            requestSkip();
+            return true;
+        }
+        return false;
     case input::KeyCode::Return:
     case input::KeyCode::KeypadEnter:
         if (acceptsSkip()) {

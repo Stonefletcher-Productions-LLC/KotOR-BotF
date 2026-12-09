@@ -86,6 +86,8 @@ public:
     void update(float dt);
 
     void stopMovement();
+    /** Analog left-stick steering (x right-positive, y forward-positive, magnitude 0..1). */
+    void setPadMove(glm::vec2 move) { _padMove = move; }
     /** The drive comes to rest at once. */
     void resetDriveAcceleration();
 
@@ -121,6 +123,7 @@ private:
     bool _moveLeft {false};
     bool _moveBackward {false};
     bool _moveRight {false};
+    glm::vec2 _padMove {0.0f};
     bool _walk {false};
     /** Time left until the next drive update while the drive moves the leader. */
     float _driveUpdateDelay {0.0f};

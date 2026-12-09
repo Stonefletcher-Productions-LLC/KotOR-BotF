@@ -356,6 +356,27 @@ void PazaakWagerGUI::stepWager(bool more) {
 // The arrow keys step the wager, Up and Right raising it; Return wagers and
 // Escape asks whether to quit.
 bool PazaakWagerGUI::handle(const input::Event &event) {
+    if (event.type == input::EventType::Navigate) {
+        switch (event.navigate.action) {
+        case input::NavigateAction::Left:
+        case input::NavigateAction::Down:
+            stepWager(false);
+            return true;
+        case input::NavigateAction::Right:
+        case input::NavigateAction::Up:
+            stepWager(true);
+            return true;
+        case input::NavigateAction::Accept:
+            _heldStep.reset();
+            _services.game.guiSounds.play(_services.game.guiSounds.getOnClick());
+            if (auto session = _game.pazaakSession(); session && session->confirmWager()) {
+                _game.showPazaakSetup();
+            }
+            return true;
+        default:
+            return false;
+        }
+    }
     if (event.type == input::EventType::KeyDown) {
         switch (event.key.code) {
         case input::KeyCode::Left:
@@ -698,6 +719,20 @@ bool PazaakBoardGUI::leaveOrForfeit() {
 
 // Escape leaves or forfeits as the forfeit button does, clicking when it acts.
 bool PazaakBoardGUI::handle(const input::Event &event) {
+    if (event.type == input::EventType::Navigate) {
+        if (event.navigate.action == input::NavigateAction::Secondary &&
+            _controls.endTurn && !_controls.endTurn->isDisabled()) {
+            _services.game.guiSounds.play(_services.game.guiSounds.getOnClick());
+            _controls.endTurn->handlePadAccept();
+            return true;
+        }
+        if (event.navigate.action == input::NavigateAction::Tertiary &&
+            _controls.stand && !_controls.stand->isDisabled()) {
+            _services.game.guiSounds.play(_services.game.guiSounds.getOnClick());
+            _controls.stand->handlePadAccept();
+            return true;
+        }
+    }
     if (event.type == input::EventType::KeyDown &&
         event.key.code == input::KeyCode::Escape &&
         !event.key.repeat) {

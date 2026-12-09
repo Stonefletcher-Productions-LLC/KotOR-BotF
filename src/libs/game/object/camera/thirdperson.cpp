@@ -281,7 +281,8 @@ void ThirdPersonCamera::update(float dt) {
         easeStiffChase(dt);
     }
     const bool turnKey = _rotateCW || _rotateCCW;
-    if (turnKey) {
+    const bool padTurn = _padLook.x != 0.0f;
+    if (turnKey || padTurn) {
         releaseLookAt();
     }
     updateMouseTurn(dt);
@@ -294,6 +295,12 @@ void ThirdPersonCamera::update(float dt) {
             _rotationSpeed = kMaxRotationSpeed;
         }
         _facing += (_rotateCCW ? 1.0f : -1.0f) * _rotationSpeed * dt;
+        _facing = glm::mod(_facing, glm::two_pi<float>());
+    } else if (!turnKey && padTurn) {
+        const float sensitivity = _game.padInput().sensitivity();
+        // Smooth response curve: fine precision near center, full speed at rim.
+        const float shaped = std::copysign(std::pow(std::abs(_padLook.x), 1.35f), _padLook.x);
+        _facing += -shaped * kMaxRotationSpeed * sensitivity * dt;
         _facing = glm::mod(_facing, glm::two_pi<float>());
     }
     // Placed when the view moved this frame, or when nothing has placed it
@@ -365,9 +372,10 @@ static constexpr float kTiltLimitsRate = 180.0f;
 
 void ThirdPersonCamera::updateTiltLimits(bool leftButtonHeld, bool steersBack, float dt) {
     const bool mouseLook = isMouseLookMode();
+    const bool padTilt = std::abs(_padLook.y) > 0.05f;
     const float rise = mouseSpeedStrength(_mouseRise, dt);
     const float step = kTiltLimitsRate * dt;
-    if (mouseLook && !leftButtonHeld && (std::abs(rise) > kTiltLimitsMouseStrength || _lookUp > 0.0f)) {
+    if ((mouseLook && !leftButtonHeld && (std::abs(rise) > kTiltLimitsMouseStrength || _lookUp > 0.0f)) || padTilt) {
         _lookUp = _style.freeLookUp;
         _lookDown = _style.freeLookDown;
     } else {
@@ -389,15 +397,21 @@ void ThirdPersonCamera::updateTiltLimits(bool leftButtonHeld, bool steersBack, f
     }
 }
 
-// The view tilts only under mouse look, by the mouse's vertical travel,
-// whatever the frame rate: travel toward the bottom of the screen raises the
-// pitch.
+// The view tilts under mouse look or right-stick vertical input, whatever the
+// frame rate: travel toward the bottom of the screen raises the pitch.
 void ThirdPersonCamera::updateTilt(float dt) {
     const float travel = _mouseRise;
     _mouseRise = 0.0f;
     if (isMouseLookMode()) {
         const float sensitivity = mouseSensitivity(_game.options().game.mouse.sensitivity);
         const float pitchChange = -sensitivity * mouseTravelStrength(travel, dt) * kTiltPerTurn;
+        _tiltOffset += tiltSign() * pitchChange;
+    }
+    if (_padLook.y != 0.0f) {
+        constexpr float kPadTiltSpeed = 65.0f; // degrees per second at full stick deflection
+        const bool reverse = _game.padInput().invertY() != (_game.isTSL() && _game.options().game.gameplay.reverseInGameYAxis);
+        const float stickY = reverse ? -_padLook.y : _padLook.y;
+        const float pitchChange = -stickY * kPadTiltSpeed * _game.padInput().sensitivity() * dt;
         _tiltOffset += tiltSign() * pitchChange;
     }
     clampTilt();
@@ -407,11 +421,11 @@ float ThirdPersonCamera::integrateCombatTurn(float input, float dt) {
     return stepKeyboardTurn(_turnVelocity, _turnInput, input, dt);
 }
 
-// Held turn keys win. Otherwise a mouse look moved this frame turns by its
-// travel at once and leaves its speed as a velocity to coast off; with
-// neither, the turn brakes. Both follow the mouse whatever the frame rate.
+// Held turn keys win. Otherwise a mouse look or right stick turns the combat camera.
 void ThirdPersonCamera::updateCombatTurn(float dt) {
-    const float input = _rotateCCW ? 1.0f : (_rotateCW ? -1.0f : 0.0f);
+    const float keyInput = _rotateCCW ? 1.0f : (_rotateCW ? -1.0f : 0.0f);
+    const float padInput = keyInput == 0.0f ? -_padLook.x * _game.padInput().sensitivity() : 0.0f;
+    const float input = keyInput != 0.0f ? keyInput : padInput;
     float turned;
     const float sensitivity = isMouseLookMode() ? mouseSensitivity(_game.options().game.mouse.sensitivity) : 0.0f;
     const float mouse = mouseTravelStrength(_mouseTurn, dt) * sensitivity;
@@ -588,6 +602,7 @@ void ThirdPersonCamera::easeStiffChase(float dt) {
 void ThirdPersonCamera::stopMovement() {
     _rotateCCW = false;
     _rotateCW = false;
+    _padLook = glm::vec2(0.0f);
     if (_game.isTSL()) {
         _game.setMouseLookHeld(false);
     }

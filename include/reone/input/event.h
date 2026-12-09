@@ -312,7 +312,16 @@ enum class GamepadButton {
     DPadRight,
     LeftTrigger,
     RightTrigger,
+    Touchpad,
     Count
+};
+
+/** Physical controller family, used to show matching Xbox or PlayStation button labels. */
+enum class GamepadFamily {
+    Unknown,
+    Xbox,
+    PlayStation,
+    Nintendo
 };
 
 enum class GamepadAxis {
@@ -352,20 +361,28 @@ struct GamepadAxisEvent {
 struct GamepadDeviceEvent {
     uint32_t pad;
     bool connected;
+    GamepadFamily family {GamepadFamily::Unknown};
 
-    GamepadDeviceEvent(uint32_t pad, bool connected) :
+    GamepadDeviceEvent(uint32_t pad, bool connected, GamepadFamily family = GamepadFamily::Unknown) :
         pad(pad),
-        connected(connected) {
+        connected(connected),
+        family(family) {
     }
 };
 
-/** Menu navigation, from a gamepad's stick, D-pad and face buttons: focus moves, or the focused control is used. */
+/** Menu navigation, from a gamepad's stick, D-pad, shoulders, triggers and face buttons. */
 enum class NavigateAction {
     Up,
     Down,
     Left,
     Right,
-    Accept
+    Accept,
+    PrevTab,
+    NextTab,
+    PrevCharacter,
+    NextCharacter,
+    Secondary,
+    Tertiary
 };
 
 struct NavigateEvent {

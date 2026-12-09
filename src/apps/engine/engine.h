@@ -17,6 +17,10 @@
 
 #pragma once
 
+#include <map>
+
+#include <SDL3/SDL_gamepad.h>
+
 #include "reone/audio/di/module.h"
 #include "reone/game/dedicated.h"
 #include "reone/game/dedicatedgame.h"
@@ -100,6 +104,9 @@ private:
     std::unique_ptr<Console> _console;
 
     std::queue<input::Event> _events;
+    std::map<uint32_t, SDL_Gamepad *> _gamepads;
+    void rumbleActiveGamepad(float lowFreq, float highFreq, uint32_t durationMs);
+    void closeGamepads();
 
     uint64_t _ticks {0};
     int64_t _unfocusedFrameStart {0}; // micros: when the last throttled frame started

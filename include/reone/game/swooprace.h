@@ -74,6 +74,8 @@ public:
     void update(float dt);
 
     bool handle(const input::Event &event);
+    /** Analog stick steering (-1 left .. +1 right). */
+    void setPadSteer(float steer) { _padSteer = steer; }
 
     bool isActive() const { return _active; }
 
@@ -131,6 +133,7 @@ private:
 
     bool _steerLeft {false};
     bool _steerRight {false};
+    float _padSteer {0.0f};
     bool _fireKey {false};
     bool _fireButton {false};
     bool _brakeKey {false};

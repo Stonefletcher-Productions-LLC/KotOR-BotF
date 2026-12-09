@@ -235,6 +235,9 @@ void Engine::init() {
         *_services,
         *_console,
         _pointer);
+    _game->setPadRumbleSink([this](float lowFreq, float highFreq, uint32_t durationMs) {
+        rumbleActiveGamepad(lowFreq, highFreq, durationMs);
+    });
     _game->init();
 
     if (_options.controlPort > 0) {
@@ -355,7 +358,42 @@ void Engine::deinit() {
     _optionsView.reset();
     _window.reset();
 
+    closeGamepads();
     SDL_Quit();
+}
+
+void Engine::rumbleActiveGamepad(float lowFreq, float highFreq, uint32_t durationMs) {
+    if (_options.graphics.headless || _gamepads.empty()) {
+        return;
+    }
+    SDL_Gamepad *target = nullptr;
+    if (_game) {
+        if (auto active = _game->padInput().activePad()) {
+            if (auto it = _gamepads.find(*active); it != _gamepads.end()) {
+                target = it->second;
+            }
+        }
+    }
+    if (!target) {
+        target = _gamepads.begin()->second;
+    }
+    if (!target) {
+        return;
+    }
+    const auto toMotor = [](float v) -> Uint16 {
+        return static_cast<Uint16>(std::lround(std::clamp(v, 0.0f, 1.0f) * 65535.0f));
+    };
+    SDL_RumbleGamepad(target, toMotor(lowFreq), toMotor(highFreq), durationMs);
+}
+
+void Engine::closeGamepads() {
+    for (auto &[id, pad] : _gamepads) {
+        if (pad) {
+            SDL_RumbleGamepad(pad, 0, 0, 0);
+            SDL_CloseGamepad(pad);
+        }
+    }
+    _gamepads.clear();
 }
 
 int Engine::run() {
@@ -935,15 +973,33 @@ void Engine::processEvents(bool &quit) {
             quit = true;
             break;
         }
-        if (auto pad = graphics::gamepadEventFromSDL(sdlEvent)) {
-            // Hot-plug: open a pad that arrives, let go of one that leaves.
-            if (sdlEvent.type == SDL_EVENT_GAMEPAD_ADDED) {
-                SDL_OpenGamepad(sdlEvent.gdevice.which);
-            } else if (sdlEvent.type == SDL_EVENT_GAMEPAD_REMOVED) {
-                if (auto *gamepad = SDL_GetGamepadFromID(sdlEvent.gdevice.which)) {
-                    SDL_CloseGamepad(gamepad);
+        // Hot-plug: open a pad before translating its event so SDL reports its real type (Xbox/PlayStation).
+        if (sdlEvent.type == SDL_EVENT_GAMEPAD_ADDED) {
+            const uint32_t id = static_cast<uint32_t>(sdlEvent.gdevice.which);
+            if (_gamepads.find(id) == _gamepads.end()) {
+                if (SDL_Gamepad *opened = SDL_OpenGamepad(sdlEvent.gdevice.which)) {
+                    _gamepads[id] = opened;
+                    const char *name = SDL_GetGamepadName(opened);
+                    const auto family = graphics::gamepadFamilyForSDLId(sdlEvent.gdevice.which);
+                    info("Gamepad connected: " + std::string(name ? name : "Unknown") + " (" +
+                         game::gamepadFamilyName(family) + ")");
                 }
             }
+        } else if (sdlEvent.type == SDL_EVENT_GAMEPAD_REMOVED) {
+            const uint32_t id = static_cast<uint32_t>(sdlEvent.gdevice.which);
+            if (auto it = _gamepads.find(id); it != _gamepads.end()) {
+                if (it->second) {
+                    SDL_RumbleGamepad(it->second, 0, 0, 0);
+                    SDL_CloseGamepad(it->second);
+                }
+                _gamepads.erase(it);
+                info("Gamepad disconnected: #" + std::to_string(id));
+            } else if (auto *gamepad = SDL_GetGamepadFromID(sdlEvent.gdevice.which)) {
+                SDL_RumbleGamepad(gamepad, 0, 0, 0);
+                SDL_CloseGamepad(gamepad);
+            }
+        }
+        if (auto pad = graphics::gamepadEventFromSDL(sdlEvent)) {
             if (!_options.graphics.headless) {
                 unhandled.push(*pad);
             }
@@ -1053,6 +1109,7 @@ void Engine::onFocusChanged(bool gained) {
     // Off-screen position: a release must not click whatever lies under the last position.
     auto releases = _focus.loseFocus(-1, -1);
     _game->releaseHeldInput(releases);
+    _game->releasePadInput();
     setRelativeMouseMode(false);
     showCursor(true);
 }

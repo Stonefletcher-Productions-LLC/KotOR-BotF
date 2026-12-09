@@ -203,6 +203,8 @@ void FirstPersonCamera::detach() {
     _attached.reset();
     _turnLeft = _turnRight = false;
     _pitchUp = _pitchDown = false;
+    _padLook = glm::vec2(0.0f);
+    _padMove = glm::vec2(0.0f);
 }
 
 // Mouse travel is taken at the next update. A and D turn the creature; W and S
@@ -241,8 +243,11 @@ bool FirstPersonCamera::handleAttached(const input::Event &event) {
 void FirstPersonCamera::updateAttached(Creature &creature, float dt) {
     bool tsl = _game.isTSL();
     // Held keys turn the creature with the keyboard profile. Otherwise the
-    // mouse turns it by its travel.
-    const float input = _turnLeft ? 1.0f : (_turnRight ? -1.0f : 0.0f);
+    // right stick or mouse turns it.
+    const float keyInput = _turnLeft ? 1.0f : (_turnRight ? -1.0f : 0.0f);
+    const float padSensitivity = _game.padInput().sensitivity();
+    const float padTurn = keyInput == 0.0f ? -_padLook.x * padSensitivity : 0.0f;
+    const float input = keyInput != 0.0f ? keyInput : padTurn;
     float turned = stepKeyboardTurn(_turnVelocity, _turnInput, input, dt);
     // The mouse's strength is its speed, so a movement turns and tilts the
     // same whatever the frame rate.
@@ -267,10 +272,16 @@ void FirstPersonCamera::updateAttached(Creature &creature, float dt) {
     } else if (input == 0.0f) {
         _mouseTilt = -sensitivity * strengthY / kFreeLookTiltDivisorTSL;
     }
-    // A mouse tilt pitches directly and stops the keyboard tilt. Otherwise W
-    // and S pitch with the keyboard profile, up and down, in KotOR only.
+    // A mouse tilt pitches directly and stops the keyboard tilt. Otherwise
+    // right-stick vertical input or W/S pitch smoothly.
     if (_mouseTilt != 0.0f) {
         _lookPitch += _mouseTilt * dt * _style.freeLookTiltSpeed;
+        _tiltVelocity = _tiltInput = 0.0f;
+    } else if (_padLook.y != 0.0f) {
+        constexpr float kPadFreeLookPitchSpeed = 90.0f;
+        const bool reverse = _game.padInput().invertY() != (tsl && _game.options().game.gameplay.reverseInGameYAxis);
+        const float stickY = reverse ? _padLook.y : -_padLook.y;
+        _lookPitch += stickY * kPadFreeLookPitchSpeed * padSensitivity * dt;
         _tiltVelocity = _tiltInput = 0.0f;
     } else {
         const float keys = tsl ? 0.0f : (_pitchUp ? 1.0f : 0.0f) - (_pitchDown ? 1.0f : 0.0f);
@@ -341,6 +352,20 @@ void FirstPersonCamera::update(float dt) {
     default:
         break;
     }
+    if (_padLook != glm::vec2(0.0f)) {
+        const float padSens = _game.padInput().sensitivity();
+        constexpr float kFreeCamTurnRate = 2.0f;
+        _facing = glm::mod(_facing - _padLook.x * kFreeCamTurnRate * padSens * dt, glm::two_pi<float>());
+        const float stickY = _game.padInput().invertY() ? -_padLook.y : _padLook.y;
+        _pitch = glm::clamp(_pitch - stickY * kFreeCamTurnRate * padSens * dt, -glm::quarter_pi<float>(), glm::quarter_pi<float>());
+        positionChanged = true;
+    }
+    if (_moveDir == MovementDirection::None && _padMove != glm::vec2(0.0f)) {
+        _position.x += facingCos * _padMove.x - facingSin * _padMove.y;
+        _position.y += facingSin * _padMove.x + facingCos * _padMove.y;
+        _position.z += pitchSin * _padMove.y;
+        positionChanged = true;
+    }
     if (positionChanged) {
         updateSceneNode();
     }
@@ -348,6 +373,8 @@ void FirstPersonCamera::update(float dt) {
 
 void FirstPersonCamera::stopMovement() {
     _moveDir = MovementDirection::None;
+    _padLook = glm::vec2(0.0f);
+    _padMove = glm::vec2(0.0f);
 }
 
 void FirstPersonCamera::setPosition(const glm::vec3 &pos) {

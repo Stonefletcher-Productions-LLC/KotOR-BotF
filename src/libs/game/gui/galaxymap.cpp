@@ -484,6 +484,28 @@ bool GalaxyMap::handle(const input::Event &event) {
         _popup->handle(event);
         return true;
     }
+    if (event.type == input::EventType::Navigate) {
+        switch (event.navigate.action) {
+        case input::NavigateAction::Left:
+        case input::NavigateAction::Up:
+        case input::NavigateAction::PrevTab:
+            _services.game.guiSounds.play(_services.game.guiSounds.getOnEnter());
+            selectPreviousDestination();
+            return true;
+        case input::NavigateAction::Right:
+        case input::NavigateAction::Down:
+        case input::NavigateAction::NextTab:
+            _services.game.guiSounds.play(_services.game.guiSounds.getOnEnter());
+            selectNextDestination();
+            return true;
+        case input::NavigateAction::Accept:
+            _services.game.guiSounds.play(_services.game.guiSounds.getOnClick());
+            accept();
+            return true;
+        default:
+            return false;
+        }
+    }
     if (event.type == input::EventType::KeyDown) {
         switch (event.key.code) {
         case input::KeyCode::Escape:

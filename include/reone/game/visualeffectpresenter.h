@@ -71,6 +71,8 @@ public:
         /** The target object's model, or null when it is gone. */
         std::function<scene::ModelSceneNode *(uint32_t)> modelOf;
         std::optional<glm::vec3> cameraPosition;
+        /** Optional controller rumble callback (patternId, distance scale 0..1). */
+        std::function<void(int, float)> onRumble;
     };
 
     /** Called by the simulation: present this request from the next frame on. */

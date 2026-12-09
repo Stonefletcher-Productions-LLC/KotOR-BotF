@@ -641,6 +641,10 @@ bool GUI::handleNavigate(input::NavigateAction action) {
         control.handlePadAccept();
         return true;
     }
+    if (action != input::NavigateAction::Up && action != input::NavigateAction::Down &&
+        action != input::NavigateAction::Left && action != input::NavigateAction::Right) {
+        return false;
+    }
     // The focused control may use the direction itself (a list steps its rows).
     if (_selection && _selection->get().handlePadDirection(action)) {
         return true;

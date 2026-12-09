@@ -359,6 +359,9 @@ bool ListBox::handlePadDirection(input::NavigateAction direction) {
     } else if (next >= _itemOffset + visible) {
         setItemOffset(next - visible + 1);
     }
+    if (_selectionMode == SelectionMode::OnClick && _onItemClick) {
+        _onItemClick(_items[_selectedItemIndex].tag);
+    }
     return true;
 }
 
@@ -381,7 +384,7 @@ bool ListBox::handlePadAccept() {
     int x = 0;
     int y = 0;
     extent.getCenter(x, y);
-    return handleClick(x, y, 1);
+    return handleClick(x, y, _onItemDoubleClick ? 2 : 1);
 }
 
 void ListBox::update(float dt) {

@@ -19,17 +19,20 @@
 
 #include <sstream>
 
+#include <glm/geometric.hpp>
 #include <SDL3/SDL_gamepad.h>
 
 #include "reone/game/keymap.h"
 #include "reone/game/padinput.h"
 #include "reone/game/usersettings.h"
 #include "reone/graphics/gamepadevents.h"
+#include "reone/resource/2da.h"
 
 using namespace reone;
 using namespace reone::game;
 using input::GamepadAxis;
 using input::GamepadButton;
+using input::GamepadFamily;
 using input::KeyCode;
 using input::NavigateAction;
 
@@ -49,8 +52,8 @@ input::Event axis(GamepadAxis which, float value, uint32_t pad = kPad) {
     return input::Event::newGamepadAxis({pad, which, value});
 }
 
-input::Event plug(uint32_t pad, bool connected) {
-    return input::Event::newGamepadDevice({pad, connected});
+input::Event plug(uint32_t pad, bool connected, GamepadFamily family = GamepadFamily::Unknown) {
+    return input::Event::newGamepadDevice({pad, connected, family});
 }
 
 UserSettings settingsFrom(const std::string &text) {
@@ -281,55 +284,74 @@ TEST_F(PadInputTest, the_dpad_triggers_and_bumpers_use_their_slots) {
     expectAction(solo[0], KeyAction::PartyActive, true);
 }
 
-TEST_F(PadInputTest, the_left_stick_walks_and_the_right_stick_turns_the_camera) {
-    auto walking = [&](GamepadAxis which, float value, KeyAction action, bool pressed) {
-        auto outs = world(axis(which, value));
-        ASSERT_EQ(1u, outs.size()) << static_cast<int>(which) << " " << value;
-        expectAction(outs[0], action, pressed);
-    };
-    walking(GamepadAxis::LeftY, -0.9f, KeyAction::ActionUp, true);
-    walking(GamepadAxis::LeftY, 0.0f, KeyAction::ActionUp, false);
-    walking(GamepadAxis::LeftY, 0.9f, KeyAction::ActionDown, true);
-    walking(GamepadAxis::LeftY, 0.0f, KeyAction::ActionDown, false);
-    walking(GamepadAxis::LeftX, -1.0f, KeyAction::ActionLeft, true);
-    walking(GamepadAxis::LeftX, 0.0f, KeyAction::ActionLeft, false);
-    walking(GamepadAxis::LeftX, 1.0f, KeyAction::ActionRight, true);
-    walking(GamepadAxis::LeftX, 0.0f, KeyAction::ActionRight, false);
-    walking(GamepadAxis::RightX, -0.8f, KeyAction::CameraRotateLeft, true);
-    walking(GamepadAxis::RightX, 0.0f, KeyAction::CameraRotateLeft, false);
-    walking(GamepadAxis::RightX, 0.8f, KeyAction::CameraRotateRight, true);
-    walking(GamepadAxis::RightX, 0.0f, KeyAction::CameraRotateRight, false);
-    EXPECT_TRUE(world(axis(GamepadAxis::RightY, 1.0f)).empty()) << "the camera has no vertical turn";
+TEST_F(PadInputTest, the_left_stick_and_right_stick_drive_smooth_analog_vectors_in_world) {
+    // Full forward on left stick (negative Y in SDL).
+    EXPECT_TRUE(world(axis(GamepadAxis::LeftY, -1.0f)).empty());
+    EXPECT_NEAR(0.0f, pad.leftStick().x, 1e-4f);
+    EXPECT_NEAR(-1.0f, pad.leftStick().y, 1e-4f);
+
+    // Light tilt just outside deadzone (0.25) remaps smoothly from 0..1.
+    world(axis(GamepadAxis::LeftY, -0.55f));
+    EXPECT_NEAR(-0.4f, pad.leftStick().y, 0.01f);
+
+    // Diagonal 360-degree steering preserves direction and radial magnitude.
+    world(axis(GamepadAxis::LeftX, 0.7071f));
+    world(axis(GamepadAxis::LeftY, -0.7071f));
+    EXPECT_GT(pad.leftStick().x, 0.5f);
+    EXPECT_LT(pad.leftStick().y, -0.5f);
+    EXPECT_LE(glm::length(pad.leftStick()), 1.001f);
+
+    world(axis(GamepadAxis::LeftX, 0.0f));
+    world(axis(GamepadAxis::LeftY, 0.0f));
+    EXPECT_FLOAT_EQ(0.0f, pad.leftStick().x);
+    EXPECT_FLOAT_EQ(0.0f, pad.leftStick().y);
+
+    // Right stick drives both horizontal orbit (X) and vertical camera tilt (Y).
+    world(axis(GamepadAxis::RightX, 0.8f));
+    world(axis(GamepadAxis::RightY, -0.6f));
+    EXPECT_GT(pad.rightStick().x, 0.6f);
+    EXPECT_LT(pad.rightStick().y, -0.4f);
+
+    world(axis(GamepadAxis::RightX, 0.0f));
+    world(axis(GamepadAxis::RightY, 0.0f));
+    EXPECT_FLOAT_EQ(0.0f, pad.rightStick().x);
+    EXPECT_FLOAT_EQ(0.0f, pad.rightStick().y);
 }
 
-TEST_F(PadInputTest, a_stick_has_a_dead_zone_and_a_little_hysteresis) {
-    EXPECT_TRUE(world(axis(GamepadAxis::LeftY, -0.2f)).empty()) << "inside the dead zone";
-    EXPECT_TRUE(world(axis(GamepadAxis::LeftY, -0.45f)).empty()) << "out of the dead zone but not yet at half travel";
-    auto pressed = world(axis(GamepadAxis::LeftY, -0.55f));
+TEST_F(PadInputTest, a_stick_has_a_radial_dead_zone_and_menu_hysteresis) {
+    // Inside deadzone (default 0.25): analog output stays zero.
+    world(axis(GamepadAxis::LeftY, -0.2f));
+    EXPECT_FLOAT_EQ(0.0f, pad.leftStick().y);
+    world(axis(GamepadAxis::LeftY, -0.625f));
+    EXPECT_NEAR(-0.5f, pad.leftStick().y, 0.01f);
+
+    // In Menu mode, stick directions keep hysteresis: press at 0.5, release below dead zone.
+    EXPECT_TRUE(menu(axis(GamepadAxis::LeftY, -0.2f)).empty()) << "inside the dead zone";
+    EXPECT_TRUE(menu(axis(GamepadAxis::LeftY, -0.45f)).empty()) << "out of the dead zone but not yet at half travel";
+    auto pressed = menu(axis(GamepadAxis::LeftY, -0.55f));
     ASSERT_EQ(1u, pressed.size());
-    expectAction(pressed[0], KeyAction::ActionUp, true);
-    EXPECT_TRUE(world(axis(GamepadAxis::LeftY, -0.35f)).empty()) << "eased off but not below the dead zone: still walking";
-    EXPECT_TRUE(world(axis(GamepadAxis::LeftY, -0.9f)).empty()) << "pushing further is not another press";
-    auto released = world(axis(GamepadAxis::LeftY, -0.2f));
-    ASSERT_EQ(1u, released.size());
-    expectAction(released[0], KeyAction::ActionUp, false);
+    expectNavigate(pressed[0], NavigateAction::Up);
+    EXPECT_TRUE(menu(axis(GamepadAxis::LeftY, -0.35f)).empty()) << "still held above deadzone";
+    EXPECT_TRUE(menu(axis(GamepadAxis::LeftY, -0.9f)).empty()) << "pushing further is not another press";
+    EXPECT_TRUE(menu(axis(GamepadAxis::LeftY, -0.2f)).empty());
 
     pad.setDeadZone(0.6f);
     EXPECT_FLOAT_EQ(0.6f, pad.deadZone());
-    EXPECT_TRUE(world(axis(GamepadAxis::LeftY, -0.62f)).empty()) << "a larger dead zone raises the press point too";
-    EXPECT_EQ(1u, world(axis(GamepadAxis::LeftY, -0.7f)).size());
+    EXPECT_TRUE(menu(axis(GamepadAxis::LeftY, -0.62f)).empty()) << "a larger dead zone raises the press point too";
+    EXPECT_EQ(1u, menu(axis(GamepadAxis::LeftY, -0.7f)).size());
     pad.setDeadZone(5.0f);
     EXPECT_FLOAT_EQ(0.9f, pad.deadZone());
     pad.setDeadZone(-1.0f);
     EXPECT_FLOAT_EQ(0.0f, pad.deadZone());
 }
 
-TEST_F(PadInputTest, a_stick_swung_across_lets_go_of_one_direction_and_takes_the_other) {
-    world(axis(GamepadAxis::LeftX, -1.0f));
-    auto swing = world(axis(GamepadAxis::LeftX, 1.0f));
-    ASSERT_EQ(2u, swing.size());
-    expectAction(swing[0], KeyAction::ActionLeft, false);
-    expectAction(swing[1], KeyAction::ActionRight, true);
+TEST_F(PadInputTest, a_stick_swung_across_in_menu_navigates_the_opposite_way) {
+    auto left = menu(axis(GamepadAxis::LeftX, -1.0f));
+    ASSERT_EQ(1u, left.size());
+    expectNavigate(left[0], NavigateAction::Left);
+    auto right = menu(axis(GamepadAxis::LeftX, 1.0f));
+    ASSERT_EQ(1u, right.size());
+    expectNavigate(right[0], NavigateAction::Right);
 }
 
 TEST_F(PadInputTest, junk_axis_values_are_harmless) {
@@ -373,8 +395,37 @@ TEST_F(PadInputTest, in_a_menu_the_dpad_and_stick_move_focus_a_uses_and_b_backs_
     ASSERT_EQ(1u, stick.size());
     expectNavigate(stick[0], NavigateAction::Down);
     menu(axis(GamepadAxis::LeftY, 0.0f));
-    EXPECT_TRUE(menu(down(GamepadButton::X)).empty()) << "world buttons do nothing in a menu";
-    EXPECT_TRUE(menu(down(GamepadButton::Y)).empty());
+
+    // Shoulders switch tabs, triggers switch party members, X/Y fire secondary/tertiary menu actions.
+    auto prevTab = menu(down(GamepadButton::LeftShoulder));
+    ASSERT_EQ(1u, prevTab.size());
+    expectNavigate(prevTab[0], NavigateAction::PrevTab);
+    menu(up(GamepadButton::LeftShoulder));
+
+    auto nextTab = menu(down(GamepadButton::RightShoulder));
+    ASSERT_EQ(1u, nextTab.size());
+    expectNavigate(nextTab[0], NavigateAction::NextTab);
+    menu(up(GamepadButton::RightShoulder));
+
+    auto prevChar = menu(axis(GamepadAxis::LeftTrigger, 1.0f));
+    ASSERT_EQ(1u, prevChar.size());
+    expectNavigate(prevChar[0], NavigateAction::PrevCharacter);
+    menu(axis(GamepadAxis::LeftTrigger, 0.0f));
+
+    auto nextChar = menu(axis(GamepadAxis::RightTrigger, 1.0f));
+    ASSERT_EQ(1u, nextChar.size());
+    expectNavigate(nextChar[0], NavigateAction::NextCharacter);
+    menu(axis(GamepadAxis::RightTrigger, 0.0f));
+
+    auto secondary = menu(down(GamepadButton::X));
+    ASSERT_EQ(1u, secondary.size());
+    expectNavigate(secondary[0], NavigateAction::Secondary);
+    menu(up(GamepadButton::X));
+
+    auto tertiary = menu(down(GamepadButton::Y));
+    ASSERT_EQ(1u, tertiary.size());
+    expectNavigate(tertiary[0], NavigateAction::Tertiary);
+    menu(up(GamepadButton::Y));
 }
 
 TEST_F(PadInputTest, a_held_menu_direction_repeats_after_a_delay_until_it_is_let_go) {
@@ -399,32 +450,24 @@ TEST_F(PadInputTest, a_held_menu_direction_repeats_after_a_delay_until_it_is_let
 TEST_F(PadInputTest, changing_the_screen_lets_go_of_what_was_held) {
     world(down(GamepadButton::A));
     world(axis(GamepadAxis::LeftY, -1.0f));
+    EXPECT_LT(pad.leftStick().y, -0.9f);
     auto outs = menu(down(GamepadButton::DPadLeft));
-    // Both held world inputs are released, then the menu press follows.
-    ASSERT_EQ(3u, outs.size());
-    bool aReleased = false;
-    bool walkReleased = false;
-    for (size_t i = 0; i < 2; ++i) {
-        ASSERT_EQ(PadOutput::Kind::Action, outs[i].kind);
-        EXPECT_FALSE(outs[i].pressed);
-        aReleased |= outs[i].action == KeyAction::DefaultAction;
-        walkReleased |= outs[i].action == KeyAction::ActionUp;
-    }
-    EXPECT_TRUE(aReleased);
-    EXPECT_TRUE(walkReleased);
-    expectNavigate(outs[2], NavigateAction::Left);
+    // Held world button is released, analog stick resets to zero, then the menu press follows.
+    ASSERT_EQ(2u, outs.size());
+    expectAction(outs[0], KeyAction::DefaultAction, false);
+    expectNavigate(outs[1], NavigateAction::Left);
+    EXPECT_FLOAT_EQ(0.0f, pad.leftStick().y);
     EXPECT_TRUE(menu(up(GamepadButton::A)).empty()) << "A was let go of with the mode";
 }
 
 // A race or a turret
 
-TEST_F(PadInputTest, in_a_minigame_the_stick_and_dpad_steer_with_arrows_and_a_fires) {
-    auto left = minigame(axis(GamepadAxis::LeftX, -1.0f));
-    ASSERT_EQ(1u, left.size());
-    expectKey(left[0], KeyCode::Left, true);
-    auto centre = minigame(axis(GamepadAxis::LeftX, 0.0f));
-    ASSERT_EQ(1u, centre.size());
-    expectKey(centre[0], KeyCode::Left, false);
+TEST_F(PadInputTest, in_a_minigame_the_stick_is_analog_dpad_uses_arrows_rt_fires_and_lt_brakes) {
+    EXPECT_TRUE(minigame(axis(GamepadAxis::LeftX, -1.0f)).empty());
+    EXPECT_FLOAT_EQ(-1.0f, pad.leftStick().x);
+    EXPECT_TRUE(minigame(axis(GamepadAxis::LeftX, 0.0f)).empty());
+    EXPECT_FLOAT_EQ(0.0f, pad.leftStick().x);
+
     auto up = minigame(down(GamepadButton::DPadUp));
     ASSERT_EQ(1u, up.size());
     expectKey(up[0], KeyCode::Up, true);
@@ -435,9 +478,26 @@ TEST_F(PadInputTest, in_a_minigame_the_stick_and_dpad_steer_with_arrows_and_a_fi
     auto trigger = minigame(axis(GamepadAxis::RightTrigger, 1.0f));
     ASSERT_EQ(1u, trigger.size());
     expectKey(trigger[0], KeyCode::Space, true);
+    auto brake = minigame(axis(GamepadAxis::LeftTrigger, 1.0f));
+    ASSERT_EQ(1u, brake.size());
+    expectKey(brake[0], KeyCode::Down, true);
     auto leave = minigame(down(GamepadButton::Start));
     ASSERT_EQ(1u, leave.size());
     expectKey(leave[0], KeyCode::Escape, true);
+}
+
+TEST_F(PadInputTest, in_first_person_mode_right_stick_looks_and_b_or_r3_exits) {
+    pad.handle(axis(GamepadAxis::RightX, 0.75f), PadMode::FirstPerson);
+    pad.handle(axis(GamepadAxis::RightY, -0.5f), PadMode::FirstPerson);
+    EXPECT_GT(pad.rightStick().x, 0.5f);
+    EXPECT_LT(pad.rightStick().y, -0.2f);
+    auto r3 = pad.handle(down(GamepadButton::RightStick), PadMode::FirstPerson);
+    ASSERT_EQ(1u, r3.size());
+    expectKey(r3[0], KeyCode::Escape, true);
+    pad.handle(up(GamepadButton::RightStick), PadMode::FirstPerson);
+    auto back = pad.handle(down(GamepadButton::B), PadMode::FirstPerson);
+    ASSERT_EQ(1u, back.size());
+    expectKey(back[0], KeyCode::Escape, true);
 }
 
 TEST_F(PadInputTest, in_a_cutscene_only_back_and_start_do_anything) {
@@ -462,16 +522,18 @@ TEST_F(PadInputTest, the_first_pad_drives_the_player_and_the_others_wait) {
 }
 
 TEST_F(PadInputTest, unplugging_the_first_pad_lets_go_and_hands_over_to_the_next) {
-    pad.handle(plug(3, true), PadMode::World);
-    pad.handle(plug(9, true), PadMode::World);
+    pad.handle(plug(3, true, GamepadFamily::PlayStation), PadMode::World);
+    pad.handle(plug(9, true, GamepadFamily::Xbox), PadMode::World);
+    EXPECT_EQ(GamepadFamily::PlayStation, pad.activeFamily());
     world(down(GamepadButton::A, 3));
     world(axis(GamepadAxis::LeftY, -1.0f, 3));
+    EXPECT_LT(pad.leftStick().y, -0.9f);
     auto unplugged = pad.handle(plug(3, false), PadMode::World);
-    ASSERT_EQ(2u, unplugged.size()) << "the button and the stick direction held are released";
-    for (const auto &out : unplugged) {
-        EXPECT_FALSE(out.pressed);
-    }
+    ASSERT_EQ(1u, unplugged.size()) << "the held button is released";
+    EXPECT_FALSE(unplugged[0].pressed);
+    EXPECT_FLOAT_EQ(0.0f, pad.leftStick().y) << "and analog stick returns to rest";
     EXPECT_EQ(9u, *pad.activePad());
+    EXPECT_EQ(GamepadFamily::Xbox, pad.activeFamily());
     EXPECT_EQ(1u, world(down(GamepadButton::A, 9)).size());
     world(up(GamepadButton::A, 9));
 
@@ -560,4 +622,110 @@ TEST(GamepadEvents, a_synthetic_pad_and_a_synthetic_key_reach_the_same_action) {
     if (fromKey.dispatch) {
         EXPECT_EQ(*fromKey.dispatch, *fromPad.dispatch);
     }
+}
+
+// PlayStation & Xbox controller families, labels, touchpad & rumble
+
+TEST(GamepadFamilies, sdl_types_classify_playstation_and_xbox_and_labels_adapt) {
+    EXPECT_EQ(GamepadFamily::PlayStation, graphics::gamepadFamilyFromSDLType(SDL_GAMEPAD_TYPE_PS3));
+    EXPECT_EQ(GamepadFamily::PlayStation, graphics::gamepadFamilyFromSDLType(SDL_GAMEPAD_TYPE_PS4));
+    EXPECT_EQ(GamepadFamily::PlayStation, graphics::gamepadFamilyFromSDLType(SDL_GAMEPAD_TYPE_PS5));
+    EXPECT_EQ(GamepadFamily::Xbox, graphics::gamepadFamilyFromSDLType(SDL_GAMEPAD_TYPE_XBOX360));
+    EXPECT_EQ(GamepadFamily::Xbox, graphics::gamepadFamilyFromSDLType(SDL_GAMEPAD_TYPE_XBOXONE));
+    EXPECT_EQ(GamepadFamily::Nintendo, graphics::gamepadFamilyFromSDLType(SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO));
+
+    EXPECT_EQ("Cross", gamepadButtonLabel(GamepadButton::A, GamepadFamily::PlayStation));
+    EXPECT_EQ("Circle", gamepadButtonLabel(GamepadButton::B, GamepadFamily::PlayStation));
+    EXPECT_EQ("Square", gamepadButtonLabel(GamepadButton::X, GamepadFamily::PlayStation));
+    EXPECT_EQ("Triangle", gamepadButtonLabel(GamepadButton::Y, GamepadFamily::PlayStation));
+    EXPECT_EQ("L1", gamepadButtonLabel(GamepadButton::LeftShoulder, GamepadFamily::PlayStation));
+    EXPECT_EQ("R2", gamepadButtonLabel(GamepadButton::RightTrigger, GamepadFamily::PlayStation));
+    EXPECT_EQ("Options", gamepadButtonLabel(GamepadButton::Start, GamepadFamily::PlayStation));
+    EXPECT_EQ("Share", gamepadButtonLabel(GamepadButton::Back, GamepadFamily::PlayStation));
+    EXPECT_EQ("Touchpad", gamepadButtonLabel(GamepadButton::Touchpad, GamepadFamily::PlayStation));
+
+    EXPECT_EQ("A", gamepadButtonLabel(GamepadButton::A, GamepadFamily::Xbox));
+    EXPECT_EQ("B", gamepadButtonLabel(GamepadButton::B, GamepadFamily::Xbox));
+    EXPECT_EQ("X", gamepadButtonLabel(GamepadButton::X, GamepadFamily::Xbox));
+    EXPECT_EQ("Y", gamepadButtonLabel(GamepadButton::Y, GamepadFamily::Xbox));
+    EXPECT_EQ("LB", gamepadButtonLabel(GamepadButton::LeftShoulder, GamepadFamily::Xbox));
+    EXPECT_EQ("RT", gamepadButtonLabel(GamepadButton::RightTrigger, GamepadFamily::Xbox));
+    EXPECT_EQ("Menu", gamepadButtonLabel(GamepadButton::Start, GamepadFamily::Xbox));
+    EXPECT_EQ("View", gamepadButtonLabel(GamepadButton::Back, GamepadFamily::Xbox));
+
+    // PlayStation & Xbox aliases parse back to canonical buttons.
+    EXPECT_EQ(GamepadButton::A, parseGamepadButton("cross"));
+    EXPECT_EQ(GamepadButton::B, parseGamepadButton("circle"));
+    EXPECT_EQ(GamepadButton::X, parseGamepadButton("square"));
+    EXPECT_EQ(GamepadButton::Y, parseGamepadButton("triangle"));
+    EXPECT_EQ(GamepadButton::LeftShoulder, parseGamepadButton("L1"));
+    EXPECT_EQ(GamepadButton::RightTrigger, parseGamepadButton("R2"));
+    EXPECT_EQ(GamepadButton::Touchpad, parseGamepadButton("Touchpad"));
+}
+
+TEST_F(PadInputTest, playstation_touchpad_defaults_to_map_and_prompt_style_resolves_family) {
+    pad.handle(plug(1, true, GamepadFamily::PlayStation), PadMode::World);
+    EXPECT_EQ(GamepadFamily::PlayStation, pad.effectiveFamily(GamepadPromptStyle::Auto));
+    EXPECT_EQ(GamepadFamily::Xbox, pad.effectiveFamily(GamepadPromptStyle::Xbox));
+    EXPECT_EQ(GamepadFamily::PlayStation, pad.effectiveFamily(GamepadPromptStyle::PlayStation));
+
+    SDL_Event tp {};
+    tp.type = SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+    tp.gbutton.which = 1;
+    tp.gbutton.button = SDL_GAMEPAD_BUTTON_TOUCHPAD;
+    auto mapped = graphics::gamepadEventFromSDL(tp);
+    ASSERT_TRUE(mapped);
+    EXPECT_EQ(GamepadButton::Touchpad, mapped->padButton.button);
+
+    auto outs = pad.handle(*mapped, PadMode::World);
+    ASSERT_EQ(1u, outs.size());
+    expectAction(outs[0], KeyAction::Map, true);
+    pad.handle(up(GamepadButton::Touchpad, 1), PadMode::World);
+
+    // Explicit rebinding overrides the default touchpad action.
+    EXPECT_TRUE(bindings.bind(KeyAction::Inventory, GamepadButton::Touchpad));
+    auto rebound = pad.handle(down(GamepadButton::Touchpad, 1), PadMode::World);
+    ASSERT_EQ(1u, rebound.size());
+    expectAction(rebound[0], KeyAction::Inventory, true);
+}
+
+TEST(PadRumble, drives_motors_from_table_and_stops_on_expiry_or_disable) {
+    struct Call {
+        float low;
+        float high;
+        uint32_t ms;
+    };
+    std::vector<Call> calls;
+    PadRumble rumble;
+    rumble.setSink([&calls](float low, float high, uint32_t ms) {
+        calls.push_back({low, high, ms});
+    });
+
+    auto table = resource::TwoDA::Builder()
+                     .columns({"label", "type", "rmb_1_strength", "rmb_1_duration", "rmb_2_strength", "rmb_2_duration"})
+                     .row("0", {"none", "0", "0", "0", "0", "0"})
+                     .row("1", {"hit", "0", "0.8", "0.2", "0.6", "0.1"})
+                     .row("2", {"quake", "1", "0.5", "0.5", "0.4", "0.5"})
+                     .build();
+    rumble.loadTable(*table);
+
+    rumble.playPattern(1, 0.5f);
+    ASSERT_FALSE(calls.empty());
+    EXPECT_NEAR(0.4f, calls.back().low, 0.01f);
+    EXPECT_NEAR(0.3f, calls.back().high, 0.01f);
+    EXPECT_TRUE(rumble.isActive());
+
+    // Advance past total duration (0.3s): motors turn off.
+    rumble.update(0.35f);
+    EXPECT_FALSE(rumble.isActive());
+    EXPECT_FLOAT_EQ(0.0f, calls.back().low);
+    EXPECT_FLOAT_EQ(0.0f, calls.back().high);
+
+    // Looping pattern stays active until stopped or disabled.
+    rumble.playPattern(2, 1.0f);
+    rumble.update(1.0f);
+    EXPECT_TRUE(rumble.isActive());
+    rumble.setEnabled(false);
+    EXPECT_FALSE(rumble.isActive());
+    EXPECT_FLOAT_EQ(0.0f, calls.back().low);
 }
