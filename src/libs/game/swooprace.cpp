@@ -17,6 +17,8 @@
 
 #include "reone/game/swooprace.h"
 
+#include <algorithm>
+
 #include "reone/audio/di/services.h"
 #include "reone/audio/mixer.h"
 #include "reone/audio/source.h"

@@ -19,6 +19,7 @@
 
 #include <sstream>
 
+#include <glm/geometric.hpp>
 #include <SDL3/SDL_gamepad.h>
 
 #include "reone/game/keymap.h"

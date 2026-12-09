@@ -51,7 +51,6 @@ input::GamepadFamily gamepadFamilyFromSDLType(SDL_GamepadType type) {
     case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
     case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT:
     case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
-    case SDL_GAMEPAD_TYPE_GAMECUBE:
         return input::GamepadFamily::Nintendo;
     default:
         return input::GamepadFamily::Unknown;

@@ -18,6 +18,7 @@
 #include "reone/game/turret.h"
 
 #include <array>
+#include <algorithm>
 #include <cmath>
 #include <stack>
 
