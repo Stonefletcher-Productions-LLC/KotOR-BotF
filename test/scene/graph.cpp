@@ -20,6 +20,7 @@
 #include "reone/scene/node/grass.h"
 #include "reone/scene/node/light.h"
 #include "reone/scene/node/model.h"
+#include "reone/scene/node/sound.h"
 #include "reone/scene/node/walkmesh.h"
 #include "reone/system/threadutil.h"
 
@@ -486,4 +487,25 @@ TEST(SceneGraph, sweep_preserves_externally_held_grass_cluster_pool_and_frees_wh
     fixture.scene->sweepUnreferenced();
     EXPECT_TRUE(grassWeak.expired());
     EXPECT_EQ(0u, fixture.scene->nodeCount());
+}
+
+// v0.2.18 hang on load: SoundSceneNode::update called SceneNode::update, which
+// dispatched back to SoundSceneNode::updateWithPose -> update in an infinite
+// tail-call loop on the first presentation update of any area with sound roots.
+TEST(SceneGraph, sound_root_updates_without_recursing) {
+    GraphFixture fixture;
+    auto camera = fixture.scene->newCamera();
+    camera->setPerspectiveProjection(glm::radians(60.0f), 1.0f, 0.1f, 100.0f);
+    fixture.scene->setActiveCamera(camera.get());
+
+    auto sound = fixture.scene->newSound();
+    fixture.scene->addRoot(sound);
+
+    sound->update(1.0f / 30.0f);
+    sound->updateWithPose(1.0f / 30.0f, false);
+    sound->updateWithPose(1.0f / 30.0f, true);
+    fixture.scene->updatePresentation(1.0f / 30.0f);
+    fixture.scene->update(1.0f / 30.0f);
+
+    EXPECT_TRUE(sound->isAudibilityKnown());
 }

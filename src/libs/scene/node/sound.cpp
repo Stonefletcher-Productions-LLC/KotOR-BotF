@@ -29,7 +29,11 @@ namespace reone {
 namespace scene {
 
 void SoundSceneNode::update(float dt) {
-    SceneNode::update(dt);
+    updateWithPose(dt, true);
+}
+
+void SoundSceneNode::updateWithPose(float dt, bool applyPose) {
+    SceneNode::updateWithPose(dt, applyPose);
 }
 
 void SoundSceneNode::playSound(const std::string &resRef, float gain, bool positional, bool loop, std::optional<float> pitch) {
