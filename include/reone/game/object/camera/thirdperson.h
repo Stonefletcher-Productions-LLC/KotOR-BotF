@@ -50,6 +50,8 @@ public:
     bool handle(const input::Event &event) override;
     void update(float dt) override;
     void stopMovement() override;
+    /** Analog right-stick look input (x right-positive, y down-positive, magnitude 0..1). */
+    void setPadLook(glm::vec2 look) { _padLook = look; }
     /**
      * Whether the mouse turns the camera: while the right button or a Ctrl key
      * holds mouse look, or, with the Mouse Look option, while neither does.
@@ -122,6 +124,7 @@ private:
     glm::vec3 _targetPosition {0.0f};
     bool _rotateCCW {false};
     bool _rotateCW {false};
+    glm::vec2 _padLook {0.0f};
     float _rotationSpeed {0.0f};
     bool _combat {false};
     bool _dollyZoom {false};

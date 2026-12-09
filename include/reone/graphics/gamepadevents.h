@@ -20,12 +20,19 @@
 #include <optional>
 
 #include <SDL3/SDL_events.h>
+#include <SDL3/SDL_gamepad.h>
 
 #include "reone/input/event.h"
 
 namespace reone {
 
 namespace graphics {
+
+/** Classify an SDL gamepad type into Xbox, PlayStation, Nintendo or Unknown. */
+input::GamepadFamily gamepadFamilyFromSDLType(SDL_GamepadType type);
+
+/** Classify a connected SDL gamepad by its joystick ID (inspects real type and device name). */
+input::GamepadFamily gamepadFamilyForSDLId(SDL_JoystickID id);
 
 /**
  * A gamepad event of SDL as the engine's own: buttons (A is the bottom face button), axes

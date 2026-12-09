@@ -65,6 +65,12 @@ void Game::loadUserSettings() {
         warn(std::string("Keymap: keymap.2da did not load: ") + e.what());
     }
     _keymap.loadDefaults(rows);
+    try {
+        if (auto rumbleTable = _services.resource.twoDas.get("rumble")) {
+            _padRumble.loadTable(*rumbleTable);
+        }
+    } catch (const std::exception &) {
+    }
     // Upstream's reone.cfg keybinds (#372), read only: the adapter.
     if (!_options.game.configurationPath.empty()) {
         try {
@@ -152,6 +158,10 @@ void Game::applyUserSettings(bool save) {
     _padBindings.resetToDefaults();
     _padBindings.applySettings(s);
     _padInput.setDeadZone(s.getFloat("pad.deadzone", 0.25f));
+    _padInput.setSensitivity(s.getFloat("pad.sensitivity", 1.0f));
+    _padInput.setInvertY(s.getBool("pad.invertY", false));
+    _padRumble.setEnabled(s.getBool("pad.rumble", true));
+    _padPromptStyle = parseGamepadPromptStyle(s.get("pad.prompts").value_or("Auto"));
 
     if (save) {
         _userSettings.save();

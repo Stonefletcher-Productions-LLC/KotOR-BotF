@@ -1123,15 +1123,27 @@ public:
     Keymap &keymap() { return _keymap; }
     PadBindings &padBindings() { return _padBindings; }
     PadInput &padInput() { return _padInput; }
+    const PadInput &padInput() const { return _padInput; }
+    PadRumble &padRumble() { return _padRumble; }
+    const PadRumble &padRumble() const { return _padRumble; }
+    GamepadPromptStyle padPromptStyle() const { return _padPromptStyle; }
+    input::GamepadFamily effectiveGamepadFamily() const { return _padInput.effectiveFamily(_padPromptStyle); }
+    void setPadRumbleSink(PadRumble::Sink sink) { _padRumble.setSink(std::move(sink)); }
+    /** Release all held gamepad state and stop vibration (e.g. on focus loss). */
+    void releasePadInput();
     /** What the gamepad drives on the current screen. */
     PadMode padMode() const;
     /**
      * While set, a pad button pressed goes to this instead of the game (the controls screen waiting for
      * the button to bind); it answers true when it took the press.
      */
-    void setPadCapture(std::function<bool(input::GamepadButton)> capture) { _padCapture = std::move(capture); }
+    void setPadCapture(std::function<bool(input::GamepadButton)> capture) {
+        _padCapture = std::move(capture);
+        _padCaptureLeftTrigger = false;
+        _padCaptureRightTrigger = false;
+    }
     bool hasPadCapture() const { return static_cast<bool>(_padCapture); }
-    /** Time passes for the pad: held menu directions repeat. */
+    /** Time passes for the pad: held menu directions repeat, analog inputs apply and rumble updates. */
     void updatePad(float dt);
     /** Push the settings into the running options, then save them. */
     void applyUserSettings(bool save = true);
@@ -3425,9 +3437,14 @@ private:
     Keymap _keymap;
     PadBindings _padBindings;
     PadInput _padInput {_padBindings};
+    PadRumble _padRumble;
+    GamepadPromptStyle _padPromptStyle {GamepadPromptStyle::Auto};
     std::function<bool(input::GamepadButton)> _padCapture;
+    bool _padCaptureLeftTrigger {false};
+    bool _padCaptureRightTrigger {false};
     bool handlePad(const input::Event &event);
     void applyPadOutput(const PadOutput &output);
+    void syncAnalogPadInputs();
     /** From the keymap's translation on: the rest of handle. */
     bool handleTranslated(const input::Event &event);
     float _selectionRadius {kDefaultSelectionRadius};

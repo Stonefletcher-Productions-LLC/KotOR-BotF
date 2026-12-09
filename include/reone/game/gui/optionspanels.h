@@ -102,6 +102,7 @@ private:
     int currentVolume(const std::string &key) const;
     bool toggleDefault(const std::string &tag) const;
     void refreshKeyList();
+    void refreshControllerPanel();
 };
 
 /** A stack of options panels, opened from the main menu or in-game options. */

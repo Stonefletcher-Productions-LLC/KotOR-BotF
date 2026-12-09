@@ -429,6 +429,9 @@ public:
 
     // END IMinigameView
 
+    /** Analog stick turret aim (x right-positive, y down-positive, -1..1). */
+    void setPadAim(glm::vec2 aim) { _padAim = aim; }
+
     // Diagnostics
 
     /** Won once every fighter is destroyed, lost once the hawk is. */
@@ -522,6 +525,7 @@ private:
     // Local key state feeding the input seam.
     int _keyPitch {0};
     int _keyYaw {0};
+    glm::vec2 _padAim {0.0f};
     bool _fireKey {false};
     bool _fireButton {false};
 

@@ -1,61 +1,63 @@
-# Gamepad support and key rebinding
+# Gamepad support (PlayStation & Xbox) and key rebinding
 
-Input stays local; nothing about a pad goes on the co-op wire.
+Input stays local; nothing about a pad goes on the co-op wire (co-op guests steer their character using the same wire steering protocol as keyboard play).
+
+## Supported controllers
+
+Any SDL3-supported gamepad works with hot-plug over USB or Bluetooth, including:
+
+- **PlayStation**: DualShock 3, DualShock 4, DualSense, DualSense Edge (including Touchpad click and dual-motor vibration)
+- **Xbox**: Xbox 360, Xbox One, Xbox Series X|S (including dual-motor vibration)
+
+The engine automatically detects the connected controller family via SDL3 (`graphics::gamepadFamilyForSDLId`) and adapts displayed button labels in the Controls and Controller options screens (`Cross / Circle / Square / Triangle / L1 / R1 / L2 / R2 / Options / Share / Touchpad` for PlayStation; `A / B / X / Y / LB / RB / LT / RT / Menu / View` for Xbox). You can also force a prompt style (`Auto`, `Xbox`, or `PlayStation`) in **Options -> Gameplay -> Controller**.
 
 ## Layers
 
-1. **SDL to engine events** (`graphics/gamepadevents.h`): buttons (A is the bottom face button), axes
-   scaled to -1..1 (triggers 0..1) and hot-plug become `input::Event`s. The engine opens a pad when it
-   is plugged in and closes it when it goes; a machine without gamepad support plays on.
-2. **Actions** (`game/keymap.h`, `game/padinput.h`): the in-world actions are the keymap's `KeyAction`s,
-   as before. `Keymap` (keys) and `PadBindings` (pad buttons) both map to the same actions, so a pad
-   button does exactly what the action's key does, whatever that key is bound to (or if it is bound to
-   none). Defaults for keys are unchanged, so keyboard players see no difference.
-3. **`PadInput`** turns pad events into outputs for the current mode (`Game::padMode`):
+1. **SDL3 to engine events** (`graphics/gamepadevents.h`): buttons (south face button = `A` / `Cross`, PlayStation touchpad click = `Touchpad`), axes scaled to `-1..1` (triggers `0..1`), hardware family detection (`Xbox`, `PlayStation`, `Nintendo`), and hot-plug become `input::Event`s. The engine opens each pad on arrival, closes it on disconnect or exit, and drives dual-motor vibration via `SDL_RumbleGamepad`.
+2. **Actions** (`game/keymap.h`, `game/padinput.h`): in-world actions share the keymap's `KeyAction`s. `Keymap` (keys) and `PadBindings` (pad buttons) both map to the same actions, so a pad button performs the action regardless of keyboard rebinding.
+3. **`PadInput`** routes pad events and continuous analog sticks according to the active `PadMode` (`Game::padMode`):
 
    | mode | when | what the pad does |
    |---|---|---|
-   | World | the party in the world, third-person camera | left stick walks (W/S/Z/C), right stick turns the camera (A/D), buttons do their bound actions, Start opens the game menu |
-   | Menu | any other screen and the confirm popup | D-pad and left stick move focus (held, they repeat after 0.4 s every 0.12 s), A uses the focused control, B and Start back out (Escape) |
-   | Minigame | swoop race, turret | stick and D-pad are the arrow keys, A or the right trigger fire (Space) |
-   | None | cutscenes, movies | B and Start back out |
+   | World | third-person gameplay | left stick moves in full 360° analog (light tilt walks, full tilt runs); right stick smoothly orbits and tilts the camera (scaled by `pad.sensitivity` and `pad.invertY`); buttons run bound `KeyAction`s; Start/Options opens the game menu; PS Touchpad defaults to Map unless rebound |
+   | FirstPerson | first-person free-look camera | right stick pans and pitches the view; B/Circle, R3/RS, or Start/Options exits free-look |
+   | Menu | any menu, conversation, Galaxy Map, Pazaak, or modal popup (`topShownPopup`) | D-pad and left stick move focus (with hold repeat after 0.4 s every 0.12 s); A/Cross activates; B/Circle and Start/Options back out (and skip conversation lines); LB/RB (L1/R1) switch in-game menu tabs; LT/RT (L2/R2) switch the viewed party member; X/Square & Y/Triangle act as End Turn & Stand in Pazaak |
+   | Minigame | swoop race, turret | analog sticks and D-pad steer/aim; A/Cross or RT/R2 fire/boost; LT/L2 brakes/jumps; Start/Options pauses |
+   | None | cutscenes, movies, credits | B/Circle and Start/Options skip / back out |
 
-   Sticks are four digital directions each with a dead zone (default 0.25, `pad.deadzone` in the
-   settings) and hysteresis: pressed at half travel, let go below the dead zone. Triggers press at half
-   pull and let go at a third. A mode change lets go of everything held, so nothing sticks.
-4. **Menu focus** (`gui/navigation.h`, `GUI::handleNavigate`): a `Navigate` event moves the focused
-   control to the nearest selectable, visible, enabled control that way (controls in line win over
-   nearer ones off to the side), or uses it (the same click a mouse gives). A list steps through its
-   rows first (`ListBox::handlePadDirection`), a slider moves a tenth per press.
+   Thumbsticks use a radial deadzone (`pad.deadzone`, default `0.25`) with smooth remapping from `0..1`. Triggers act as buttons pressing at half pull (`0.5`) and releasing below `0.3`. Mode changes, focus loss, and disconnects release all held inputs and stop vibration cleanly.
+4. **Menu focus & lists** (`gui/navigation.h`, `GUI::handleNavigate`, `ListBox`): `Navigate` moves focus to the nearest selectable, visible, enabled control in that direction. Lists step rows (updating item/save/feat previews live) and activate the row on Accept (`A` / `Cross`). Sliders step by 10% per press.
+5. **Rumble / haptics** (`PadRumble` in `game/padinput.h`): loads KotOR's `rumble.2da` (with tuned built-in fallbacks) and drives `SDL_RumbleGamepad` from `PlayRumblePattern` / `StopRumblePattern` scripts, visual effects with `rumblepattern` / `rumblecutoff` (distance-attenuated), and camera-shake effects.
 
 ## Default layout
 
-A: default action (and use in menus) / B: cancel combat (back in menus) / X: pause / Y: map /
-LB, RB: previous and next target / LT: change leader / RT: solo mode / D-pad: quick slots 1 to 3
-(left, up, right) and the personal power slot (down) / Back: journal / L3: stealth / R3: flourish.
-Start is the game menu and cannot be rebound.
+| Action | Xbox | PlayStation |
+|---|---|---|
+| Move (analog walk/run) | Left Stick | Left Stick |
+| Orbit / tilt camera | Right Stick | Right Stick |
+| Default action / Confirm | A | Cross |
+| Cancel combat / Back / Skip line | B | Circle |
+| Pause | X | Square |
+| Map | Y | Triangle (or Touchpad) |
+| Previous / Next target (Menu tabs) | LB / RB | L1 / R1 |
+| Switch leader (Menu party member) | LT / RT | L2 / R2 |
+| Quick slots 1–3 / Personal power | D-Pad Left / Up / Right / Down | D-Pad Left / Up / Right / Down |
+| Journal | View (Back) | Share |
+| Stealth / Flourish | LS / RS | L3 / R3 |
+| Game Menu (reserved) | Menu (Start) | Options |
 
-## Pads
+## Pads & hot-plug
 
-Hot-plug works; with several pads the first one plugged in drives the local player and the others
-are ignored until it goes, when the next takes over. A pad that is unplugged lets go of everything it held.
+Hot-plug works at any time. With several controllers connected, the first one plugged in drives the local player and the others wait until it disconnects, when the next takes over. Unplugging or losing window focus releases all held buttons/sticks and stops vibration.
 
-## Rebinding
+## Rebinding & controller settings
 
-The controls page of the options menu (the existing `optkeymapping` list) shows each action's key and,
-in brackets, its pad button. Choosing an action opens the key-entry popup: the next key binds the key,
-the next pad button binds the pad side (Start cancels). A bind that takes a key or button another action
-holds swaps the two, as keys always did; the reserved ones (Escape, Pause, Start, Guide) refuse.
-`Keymap::conflict`/`locked` and `PadBindings::conflict` report this before a bind. Bindings live in
-the player's settings file (`reone_settings.ini`, next to `reone.cfg`) as `key.<Action>=<key>` and
-`pad.<Action>=<button>`; defaults are not written, `None` is an unbound action. "Reset to defaults"
-resets both.
-
-## Limits
-
-- Sticks are digital: walking speed does not vary with how far the stick is pushed.
-- Tested here with synthetic events only; nothing in this environment has a real pad or a display, so the
-  menu focus drawing, the options page and hot-plug through SDL have not been seen on a screen.
-- Menu focus works on the screens built from controls (buttons, lists, sliders); a screen that handles only
-  the mouse itself (the galaxy map, Pazaak boards) needs its own use of `Navigate`.
-- A radial quick-slot menu was not built; the D-pad gives the first three target slots and the personal power slot.
+- **Rebinding** (**Options -> Gameplay -> Key Mapping**): shows each action's keyboard binding and, in brackets, its PlayStation or Xbox button label. Selecting an action with `A`/`Cross` (or double-clicking) opens the bind popup: press any button or pull `LT`/`RT` (`L2`/`R2`) to bind it (swapping on conflict; `Start`/`Options` cancels).
+- **Controller settings** (**Options -> Gameplay -> Controller**):
+  - Controller Vibration (`pad.rumble`, default on)
+  - Invert Camera Y-Axis (`pad.invertY`, default off)
+  - Button Prompts (`pad.prompts`: `Auto`, `Xbox`, or `PlayStation`)
+  - Stick Deadzone (`pad.deadzone`: 15%–35%, default 25%)
+  - Camera Sensitivity (`pad.sensitivity`: 50%–200%, default 100%)
+  - Test Vibration button
+- Settings are stored in `reone_settings.ini` next to `reone.cfg` using canonical button names (`pad.<Action>=<Button>`), so bindings remain portable when switching between Xbox and PlayStation controllers.

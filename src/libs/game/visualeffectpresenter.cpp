@@ -220,7 +220,31 @@ void VisualEffectPresenter::start(const std::shared_ptr<Request> &request, const
         shake.duration = desc.shakeDuration > 0.0f ? desc.shakeDuration : kShakeDefaultDuration;
         _shakes.push_back(shake);
     }
-    // rumblepattern / rumblecutoff: no rumble device is driven.
+    if (desc.rumblePattern > 0 && ctx.onRumble) {
+        float scale = 1.0f;
+        if (desc.rumbleCutoff > 0.0f && ctx.cameraPosition) {
+            float dist = glm::distance(*ctx.cameraPosition, position);
+            scale = dist >= desc.rumbleCutoff ? 0.0f : 1.0f - (dist / desc.rumbleCutoff);
+        }
+        if (scale > 0.0f) {
+            ctx.onRumble(desc.rumblePattern, scale);
+        }
+    } else if (desc.shakeType > 0 && ctx.onRumble) {
+        // Fallback rumble for camera-shake effects without an explicit rumble pattern.
+        float scale = desc.shakeType >= 2 ? 0.8f : 0.45f;
+        if (ctx.cameraPosition) {
+            float dist = glm::distance(*ctx.cameraPosition, position);
+            constexpr float kShakeRumbleCutoff = 15.0f;
+            if (dist >= kShakeRumbleCutoff) {
+                scale = 0.0f;
+            } else {
+                scale *= 1.0f - (dist / kShakeRumbleCutoff);
+            }
+        }
+        if (scale > 0.0f) {
+            ctx.onRumble(desc.shakeType >= 2 ? 3 : 1, scale);
+        }
+    }
 
     if (duration && request->ended) {
         presented.endHandled = true;

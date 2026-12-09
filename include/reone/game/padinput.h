@@ -17,11 +17,14 @@
 
 #pragma once
 
+#include <functional>
 #include <map>
 #include <optional>
 #include <set>
 #include <string>
 #include <vector>
+
+#include <glm/vec2.hpp>
 
 #include "reone/input/event.h"
 
@@ -29,16 +32,40 @@
 
 namespace reone {
 
+namespace resource {
+class TwoDA;
+}
+
 namespace game {
 
 class UserSettings;
 
-// Buttons
+// Buttons & Prompts
 
-/** A stable, readable button name (stored in settings, shown on the controls page). */
+/** Which button prompt glyphs/labels the player wants shown. */
+enum class GamepadPromptStyle {
+    Auto,
+    Xbox,
+    PlayStation
+};
+
+/** A stable, canonical button name stored in settings (layout-neutral: A, LeftBumper, ...). */
 std::string gamepadButtonName(input::GamepadButton button);
-/** Parse a button name (case-insensitive; also a few common aliases); nullopt if it names none. */
+/** A user-facing button label matching the active controller family (e.g. Cross/L1 vs A/LB). */
+std::string gamepadButtonLabel(input::GamepadButton button, input::GamepadFamily family);
+/** Parse a button name (case-insensitive; accepts canonical, Xbox and PlayStation names). */
 std::optional<input::GamepadButton> parseGamepadButton(const std::string &name);
+/** Readable name of a controller family ("PlayStation", "Xbox", "Nintendo", "Controller"). */
+std::string gamepadFamilyName(input::GamepadFamily family);
+/** Stable name / parser for prompt style settings ("Auto", "Xbox", "PlayStation"). */
+std::string gamepadPromptStyleName(GamepadPromptStyle style);
+GamepadPromptStyle parseGamepadPromptStyle(const std::string &name);
+
+/**
+ * Radial deadzone filter for an analog thumbstick.
+ * Inside `deadZone` returns (0, 0); outside remaps magnitude smoothly from 0..1.
+ */
+glm::vec2 filterAnalogStick(float rawX, float rawY, float deadZone);
 
 /**
  * Which pad button performs which in-world action (the same KeyActions the keyboard has).
@@ -85,10 +112,11 @@ private:
 
 /** What the pad drives right now. */
 enum class PadMode {
-    None,     /**< a cutscene or a movie: only Back out and Start */
-    World,    /**< the party in the world: stick moves, the other stick turns the camera, buttons are actions */
-    Minigame, /**< a swoop race or a turret: arrows and fire */
-    Menu      /**< any screen: focus moves, A uses, B backs out */
+    None,        /**< a cutscene or a movie: only Back out and Start */
+    World,       /**< the party in the world: left stick walks/runs analog, right stick orbits/tilts camera, buttons are actions */
+    FirstPerson, /**< first-person free-look camera: right stick looks around, B/Start/R3 exits */
+    Minigame,    /**< a swoop race or a turret: analog sticks & D-pad steer/aim, A/RT fire, LT brake */
+    Menu         /**< any screen or modal popup: focus moves, A uses, B backs out, LB/RB tabs, LT/RT party member */
 };
 
 /** One thing the game should do because of the pad. */
@@ -131,9 +159,10 @@ struct PadOutput {
  * plugged in drives the local player and the others are ignored until it goes. Everything
  * here is local: nothing about a pad ever goes on the co-op wire.
  *
- * Sticks are read as four digital directions each, with a dead zone and a little hysteresis
- * (they press at half travel and let go below the dead zone), so a stick drives exactly what
- * a key does. Triggers are buttons that press at half pull.
+ * In World, FirstPerson and Minigame modes, thumbsticks expose radial-deadzone-filtered
+ * continuous analog vectors (`leftStick()`, `rightStick()`). In Menu mode the left stick also
+ * drives digital directional navigation with hysteresis and hold repeat. Triggers act as
+ * buttons that press at half pull and release below a third.
  */
 class PadInput {
 public:
@@ -144,6 +173,14 @@ public:
     /** Dead zone of the sticks, 0..0.9 (default 0.25). */
     void setDeadZone(float deadZone);
     float deadZone() const { return _deadZone; }
+
+    /** Camera stick sensitivity multiplier, 0.25..3.0 (default 1.0). */
+    void setSensitivity(float sensitivity);
+    float sensitivity() const { return _sensitivity; }
+
+    /** Whether vertical camera/look stick input is inverted (default false). */
+    void setInvertY(bool invert) { _invertY = invert; }
+    bool invertY() const { return _invertY; }
 
     /** Handle one gamepad event (anything else is ignored); the outputs, in order. */
     std::vector<PadOutput> handle(const input::Event &event, PadMode mode);
@@ -157,6 +194,16 @@ public:
     std::optional<uint32_t> activePad() const { return _active; }
     const std::vector<uint32_t> &pads() const { return _pads; }
 
+    /** Hardware family of the active pad (Xbox, PlayStation, Nintendo, Unknown). */
+    input::GamepadFamily activeFamily() const;
+    /** Effective prompt family given a user preference (Auto resolves to the active pad, defaulting to Xbox). */
+    input::GamepadFamily effectiveFamily(GamepadPromptStyle style) const;
+
+    /** Deadzone-filtered analog left stick (-1..1, right/down positive). */
+    glm::vec2 leftStick() const { return _leftStick; }
+    /** Deadzone-filtered analog right stick (-1..1, right/down positive). */
+    glm::vec2 rightStick() const { return _rightStick; }
+
     // Menu repeat, in seconds.
     static constexpr float kRepeatDelay = 0.4f;
     static constexpr float kRepeatInterval = 0.12f;
@@ -164,23 +211,90 @@ public:
 private:
     const PadBindings &_bindings;
     float _deadZone {0.25f};
+    float _sensitivity {1.0f};
+    bool _invertY {false};
     std::vector<uint32_t> _pads;
+    std::map<uint32_t, input::GamepadFamily> _padFamilies;
     std::optional<uint32_t> _active;
     std::optional<PadMode> _mode;
 
     std::map<input::GamepadAxis, float> _axes;
+    glm::vec2 _leftStick {0.0f};
+    glm::vec2 _rightStick {0.0f};
     std::set<input::GamepadButton> _held;      /**< buttons down, trigger pulls included */
     std::set<int> _stickDirections;            /**< pressed stick directions: axis * 2 + (negative ? 0 : 1) */
     std::map<int, PadOutput> _releases;        /**< by source (a button, a stick direction): what letting it go does */
     std::optional<input::NavigateAction> _repeating;
     float _repeatTimer {0.0f};
 
+    void updateAnalogSticks();
     void switchMode(PadMode mode, std::vector<PadOutput> &out);
     void press(input::GamepadButton button, PadMode mode, std::vector<PadOutput> &out);
     void release(input::GamepadButton button, PadMode mode, std::vector<PadOutput> &out);
     void stickDirection(int direction, bool pressed, PadMode mode, std::vector<PadOutput> &out);
     void axis(input::GamepadAxis axis, float value, PadMode mode, std::vector<PadOutput> &out);
     void startRepeat(input::NavigateAction action);
+};
+
+// Rumble / Haptics
+
+/**
+ * Manages controller vibration for PlayStation and Xbox gamepads, driven by
+ * KotOR's `rumble.2da` patterns (scripts & visual effects) and direct pulses.
+ */
+class PadRumble {
+public:
+    using Sink = std::function<void(float lowFreq, float highFreq, uint32_t durationMs)>;
+
+    struct Pattern {
+        float lowFreq {0.0f};
+        float highFreq {0.0f};
+        float duration {0.25f}; /**< seconds */
+        bool looping {false};
+    };
+
+    void setSink(Sink sink) { _sink = std::move(sink); }
+    void setEnabled(bool enabled);
+    bool isEnabled() const { return _enabled; }
+
+    /** Load pattern definitions from rumble.2da when available. */
+    void loadTable(const resource::TwoDA &table);
+
+    /** Start a numbered KotOR rumble pattern (1-based; scale 0..1 attenuates by distance). */
+    void playPattern(int patternId, float scale = 1.0f);
+    /** Stop a specific active pattern, or all patterns when patternId <= 0. */
+    void stopPattern(int patternId);
+    /** Play a one-shot vibration pulse (e.g. test button or camera shake). */
+    void pulse(float lowFreq, float highFreq, float durationSec);
+    /** Stop all active rumble immediately. */
+    void stopAll();
+
+    /** Advance active rumble timers and push updated motor values to the sink. */
+    void update(float dt);
+
+    bool isActive() const { return !_active.empty(); }
+    float currentLow() const { return _lastLow; }
+    float currentHigh() const { return _lastHigh; }
+
+private:
+    struct ActiveEffect {
+        int patternId {0};
+        float lowFreq {0.0f};
+        float highFreq {0.0f};
+        float remaining {0.0f};
+        bool looping {false};
+    };
+
+    Pattern resolvePattern(int patternId) const;
+    void applyMotors();
+
+    Sink _sink;
+    bool _enabled {true};
+    std::map<int, Pattern> _table;
+    std::vector<ActiveEffect> _active;
+    float _lastLow {0.0f};
+    float _lastHigh {0.0f};
+    float _refreshTimer {0.0f};
 };
 
 } // namespace game
