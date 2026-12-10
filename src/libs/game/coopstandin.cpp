@@ -723,7 +723,18 @@ bool CoopSession::hostPlaceBesideLeader(Creature &creature, const Creature &lead
                  who, spot->x, spot->y);
             return true;
         }
-        creature.setPosition(leader.position());
+        // Fall back to the first offset snapped onto the walkmesh so the guest
+        // does not spawn off-walkmesh or directly on top of the leader.
+        for (const auto &offset : coopStandInOffsets(leader.getFacing(), index)) {
+            const glm::vec3 snapped = area.snapToWalkmesh(leader.position() + glm::vec3(offset, 0.0f));
+            if (area.isPositionWalkable(snapped)) {
+                creature.setPosition(snapped);
+                area.landObject(creature);
+                return true;
+            }
+        }
+        creature.setPosition(area.snapToWalkmesh(leader.position()));
+        area.landObject(creature);
         return false;
     }
     creature.setPosition(positions[pick]);

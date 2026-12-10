@@ -23,6 +23,7 @@
 #include "reone/graphics/walkmesh.h"
 #include "reone/scene/collision.h"
 #include "reone/scene/graph.h"
+#include "reone/scene/graphs.h"
 #include "reone/scene/node/walkmesh.h"
 #include "reone/system/stream/memoryinput.h"
 
@@ -363,4 +364,76 @@ TEST(SceneWalk, a_step_walks_up_a_tall_walkable_slope) {
     // a step up ground steeper than 60 degrees is still stopped
     const auto cliff = room(0.5f);
     EXPECT_TRUE(testWalk(cliff, {0.0f, 1.95f, 0.0f}, {0.0f, 2.2f, 0.0f}, collision));
+}
+
+// Regression (v0.2.19 playtest): Game::retireRuntimeSession() calls
+// SceneGraphs::renew(kSceneMain) when loading a save or starting a new game.
+// Renewing must preserve the surface tables configured at startup; otherwise
+// every room, elevation, walk and line-of-sight query fails globally ("no room",
+// entities collapsing to z=0, all movement blocked).
+TEST(SceneWalk, renew_preserves_surface_tables_for_room_elevation_walk_and_los_queries) {
+    GraphicsOptions options;
+    NiceMock<MockRenderPipelineFactory> pipelineFactory;
+    TestGraphicsModule graphicsModule;
+    graphicsModule.init();
+    TestAudioModule audioModule;
+    audioModule.init();
+    TestResourceModule resourceModule;
+    resourceModule.init();
+
+    SceneGraphs graphs(
+        pipelineFactory,
+        options,
+        graphicsModule.services(),
+        audioModule.services(),
+        resourceModule.services());
+    graphs.reserve("main");
+
+    auto &initial = graphs.get("main");
+    initial.setWalkableSurfaces({1});
+    initial.setWalkcheckSurfaces({1, 7});
+    initial.setLineOfSightSurfaces({7});
+    initial.setCameraSurfaces({7});
+
+    graphs.renew("main");
+    auto &renewed = graphs.get("main");
+
+    // Walkable floor at z = 1.5 plus an upright non-walkable / LOS wall at y = 2.0.
+    std::vector<WokFace> faces;
+    addQuad(faces, 0.0f, 1.5f, 4.0f, 1.5f, 1);
+    addQuad(faces, 2.0f, 1.5f, 2.0f, 3.5f, 7);
+    auto walkmesh = loadRoomWalkmesh(faces);
+
+    auto node = std::make_shared<WalkmeshSceneNode>(
+        walkmesh,
+        renewed,
+        graphicsModule.services(),
+        audioModule.services(),
+        resourceModule.services());
+    WalkmeshUser user;
+    node->setUser(user);
+    renewed.addRoot(node);
+    renewed.setRoomWalkmeshes({node});
+
+    // Room lookup and locating face find the floor at z = 1.5 even when queried from z = 0.
+    auto foundRoom = renewed.findRoomWalkmesh({0.0f, 1.0f, 0.0f});
+    ASSERT_EQ(node, foundRoom);
+    auto face = renewed.findRoomFace(*foundRoom, {0.0f, 1.0f, 0.0f}, RoomFaceProbe::Locating);
+    ASSERT_TRUE(face.has_value());
+    EXPECT_EQ(1u, face->material);
+    EXPECT_NEAR(1.5f, face->height, 1e-4f);
+
+    // Elevation raycast from near the floor height lands on z = 1.5.
+    Collision elevation;
+    ASSERT_TRUE(renewed.testElevation({0.0f, 1.0f, 1.5f}, elevation));
+    EXPECT_NEAR(1.5f, elevation.intersection.z, 1e-4f);
+
+    // Non-walkable walkcheck surface (7) blocks walking and line of sight.
+    Collision walkHit;
+    ASSERT_TRUE(renewed.testWalk({0.0f, 1.0f, 2.0f}, {0.0f, 3.0f, 2.0f}, nullptr, walkHit));
+    EXPECT_EQ(7, walkHit.material);
+
+    Collision losHit;
+    ASSERT_TRUE(renewed.testLineOfSight({0.0f, 1.0f, 2.0f}, {0.0f, 3.0f, 2.0f}, losHit));
+    EXPECT_EQ(7, losHit.material);
 }

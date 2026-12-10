@@ -49,12 +49,14 @@ void SceneGraphs::reset(std::string name) {
 }
 
 void SceneGraphs::renew(std::string name) {
-    // The old scene lives until its pipeline is handed over.
+    // The old scene lives until its pipeline and surface tables are handed over.
     auto old = _scenes.find(name);
     std::shared_ptr<SceneGraph> previous = old != _scenes.end() ? old->second : nullptr;
     reset(name);
     if (previous) {
-        _scenes.at(name)->takeRenderPipeline(*previous);
+        auto &scene = *_scenes.at(name);
+        scene.takeRenderPipeline(*previous);
+        scene.takeSurfaces(*previous);
     }
 }
 

@@ -2214,6 +2214,16 @@ bool Area::landObject(Object &object) {
     return hasRoomAt(position);
 }
 
+glm::vec3 Area::snapToWalkmesh(const glm::vec3 &position) const {
+    if (isPositionWalkable(position)) {
+        return glm::vec3(position.x, position.y, groundHeight(position, GroundFace::Locating));
+    }
+    if (auto snapped = _services.scene.graphs.get(_sceneName).findNearestWalkablePoint(position)) {
+        return *snapped;
+    }
+    return position;
+}
+
 void Area::groundCreature(Creature &creature) {
     auto &sceneGraph = _services.scene.graphs.get(_sceneName);
     const glm::vec3 position {creature.position()};
@@ -2261,9 +2271,9 @@ void Area::groundCreature(Creature &creature) {
                 if (members[slot].creature.get() != &creature) {
                     continue;
                 }
-                const glm::vec3 point {party.followPoint(static_cast<int>(slot))};
+                const glm::vec3 point {snapToWalkmesh(party.followPoint(static_cast<int>(slot)))};
                 if (auto spot = computeSafeLocation(point, kFollowerRecoveryRadius, creature, true)) {
-                    grounded = glm::vec3(spot->x, spot->y, groundHeight(position, GroundFace::Locating));
+                    grounded = glm::vec3(spot->x, spot->y, groundHeight(*spot, GroundFace::Locating));
                 } else {
                     grounded = point;
                 }
@@ -3243,14 +3253,36 @@ void Area::loadPartyMember(const std::shared_ptr<Creature> &member, int index, b
 
     if (!preserveSavedPlacement && index > 0) {
         auto leader = _game.party().getLeader();
-        glm::vec3 position(leader->position());
+        const glm::vec3 leaderPos = leader->position();
+        const glm::quat rotation(yawQuat(leader->getFacing()));
+        glm::vec3 desired(leaderPos);
 
         if (index < kPartyFollowSlots) {
-            glm::quat rotation(yawQuat(leader->getFacing()));
-            position += rotation * _game.party().formationOffset(index);
+            desired += rotation * _game.party().formationOffset(index);
+        } else {
+            // Fan out additional party members / puppets ~1.75 units around the leader.
+            const float angle = static_cast<float>(index) * 1.256637f; // ~72 deg steps
+            const float dist = 1.75f + 0.25f * static_cast<float>((index - kPartyFollowSlots) / 5);
+            desired += rotation * glm::vec3(std::sin(angle) * dist, -std::cos(angle) * dist, 0.0f);
         }
 
-        member->setPosition(computeSafeLocation(position, kPartyPlacementRadius, *member, false).value_or(position));
+        std::optional<glm::vec3> chosen = computeSafeLocation(desired, kPartyPlacementRadius, *member, false);
+        if (!chosen) {
+            // Try a fan-out ring ~1.5-2.0 units around the leader on walkable ground.
+            static const glm::vec2 kFanOffsets[] {
+                {1.5f, -1.0f}, {-1.5f, -1.0f}, {1.75f, 0.0f}, {-1.75f, 0.0f},
+                {0.0f, -1.75f}, {1.5f, 1.0f}, {-1.5f, 1.0f}, {0.0f, 1.75f}};
+            const int count = static_cast<int>(std::size(kFanOffsets));
+            for (int k = 0; k < count; ++k) {
+                const glm::vec2 &off = kFanOffsets[(index + k) % count];
+                const glm::vec3 candidate = leaderPos + rotation * glm::vec3(off.x, off.y, 0.0f);
+                if (auto spot = computeSafeLocation(candidate, kPartyPlacementRadius, *member, false)) {
+                    chosen = *spot;
+                    break;
+                }
+            }
+        }
+        member->setPosition(chosen.value_or(snapToWalkmesh(desired)));
         member->setFacing(leader->getFacing());
     }
 
@@ -3340,7 +3372,8 @@ void Area::loadParty(const glm::vec3 &position, float facing, bool preserveSaved
     }
 
     if (!preserveSavedPlacement) {
-        leader->setPosition(computeSafeLocation(position, kEntryPlacementRadius, *leader, true).value_or(position));
+        const glm::vec3 snapped = snapToWalkmesh(position);
+        leader->setPosition(computeSafeLocation(snapped, kEntryPlacementRadius, *leader, true).value_or(snapped));
         leader->setFacing(facing);
     }
     loadPartyMember(leader, 0, preserveSavedPlacement);
@@ -3841,6 +3874,18 @@ bool Area::findCreatureCollision(
         if (other.isDead() || ignoresCreatureCollision(creature, other) || creature.passesThrough(other)) {
             continue;
         }
+        // Soften friendly overlap collision: when two friendly party/co-op
+        // creatures are already overlapping, allow them to walk apart instead
+        // of blocking each other at time 0.
+        if (areFriendlyPartyCreatures(creature, other)) {
+            const float currentDist2 = glm::distance2(from, glm::vec2(center));
+            if (currentDist2 < radius * radius) {
+                const float destDist2 = glm::distance2(to, glm::vec2(center));
+                if (destDist2 >= currentDist2) {
+                    continue;
+                }
+            }
+        }
 
         float time;
         glm::vec2 normal;
@@ -3863,6 +3908,10 @@ bool Area::ignoresCreatureCollision(const Creature &a, const Creature &b) const 
     if (!_game.options().game.friendlyCollisionOff) {
         return false;
     }
+    return areFriendlyPartyCreatures(a, b);
+}
+
+bool Area::areFriendlyPartyCreatures(const Creature &a, const Creature &b) const {
     auto friendly = [this](const Creature &creature) {
         return creature.isCoopPartyCharacter() || _game.party().isMember(creature);
     };

@@ -559,6 +559,11 @@ public:
      */
     bool landObject(Object &object);
     /**
+     * Projects a position onto the nearest walkable walkmesh face if it is not
+     * already on walkable ground, returning the grounded position.
+     */
+    glm::vec3 snapToWalkmesh(const glm::vec3 &position) const;
+    /**
      * Keeps a creature on the ground, as each of its updates does after its
      * actions: at the height of the face by which the room under it is found,
      * or at height 0 over no room. In TSL the room it was last found in is
@@ -680,6 +685,8 @@ public:
      * local avoidance and side-step probes skip the pair.
      */
     bool ignoresCreatureCollision(const Creature &a, const Creature &b) const;
+    /** Whether both creatures belong to the friendly party / co-op roster. */
+    bool areFriendlyPartyCreatures(const Creature &a, const Creature &b) const;
     /** Puts an object in the room found under it (see ISceneGraph::findRoomWalkmesh), or in none. */
     void determineObjectRoom(Object &object);
     /**
