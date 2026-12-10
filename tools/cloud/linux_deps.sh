@@ -8,8 +8,8 @@
 JOBS="${JOBS:-$(nproc)}"
 SDL3_VERSION="${SDL3_VERSION:-3.4.8}"
 SDL3_PREFIX="${SDL3_PREFIX:-/opt/sdl3}"
-GNS_VERSION="${GNS_VERSION:-1.6.0}"
-GNS_PREFIX="${GNS_PREFIX:-/opt/gns}"
+GNS_VERSION="${GNS_VERSION:-1.6.1}"
+GNS_PREFIX="${GNS_PREFIX:-/opt/gns-botf-turn-v1}"
 SUDO=""; [ "$(id -u)" -eq 0 ] || SUDO="sudo"
 
 if [ -z "${SKIP_DEPS:-}" ]; then
@@ -41,6 +41,7 @@ if [ -z "${SKIP_DEPS:-}" ]; then
     if [ ! -f "$GNS_PREFIX/lib/cmake/GameNetworkingSockets/GameNetworkingSocketsConfig.cmake" ]; then
         src="$(mktemp -d)"
         git clone -q --depth 1 --branch "v$GNS_VERSION" https://github.com/ValveSoftware/GameNetworkingSockets.git "$src/gns"
+        git -C "$src/gns" apply "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/network/vcpkg-overlay/gamenetworkingsockets/renew-turn-permissions.patch"
         cmake -S "$src/gns" -B "$src/build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX="$GNS_PREFIX" -DBUILD_SHARED_LIB=ON -DBUILD_STATIC_LIB=OFF \
             -DBUILD_EXAMPLES=OFF -DBUILD_TESTS=OFF -DBUILD_TOOLS=OFF \

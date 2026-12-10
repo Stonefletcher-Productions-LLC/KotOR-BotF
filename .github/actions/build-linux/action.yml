@@ -23,13 +23,14 @@ runs:
         id: network-libs
         with:
           path: /opt/gns
-          key: linux-ubuntu-25.10-network-libs-gns-1.6.1-miniupnpc-2.3.4-v1
+          key: linux-ubuntu-25.10-network-libs-gns-1.6.1-miniupnpc-2.3.4-${{ hashFiles('tools/network/vcpkg-overlay/gamenetworkingsockets/*.patch') }}
 
       - name: Build the co-op socket transport
         if: steps.network-libs.outputs.cache-hit != 'true'
         shell: bash
         run: |-
           git clone --depth 1 --branch v1.6.1 https://github.com/ValveSoftware/GameNetworkingSockets.git "$RUNNER_TEMP/gns-source"
+          git -C "$RUNNER_TEMP/gns-source" apply "$GITHUB_WORKSPACE/tools/network/vcpkg-overlay/gamenetworkingsockets/renew-turn-permissions.patch"
           cmake -S "$RUNNER_TEMP/gns-source" -B "$RUNNER_TEMP/gns-build" -G Ninja \
             -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/opt/gns \
             -DBUILD_SHARED_LIB=ON -DBUILD_STATIC_LIB=OFF \

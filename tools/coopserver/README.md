@@ -32,6 +32,12 @@ and supply its ID and token to the server through `COOP_CF_TURN_KEY_ID` and
 options unset. The server requests temporary credentials for each admitted player.
 Set `coop-server` on both games to the public signalling hostname.
 
+Build the native networking dependency with the project TURN permission renewal
+patch. Windows vcpkg builds use `--overlay-ports=tools/network/vcpkg-overlay`
+when installing GameNetworkingSockets. The Windows and Linux CI builds apply it.
+An unpatched 1.6.1 client can connect initially, then lose gameplay packets
+after five minutes when the managed relay expires the unrenewed peer permission.
+
 Test a packaged pair on different networks with relay-only enabled for at least
 15 minutes before shipping a public endpoint. Check that guests can move after
 five minutes, reconnect, and join using direct and Tailscale invites if the

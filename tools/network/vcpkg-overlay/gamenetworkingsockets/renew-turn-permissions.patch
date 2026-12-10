@@ -1,0 +1,30 @@
+--- a/src/steamnetworkingsockets/clientlib/steamnetworkingsockets_ice_client.h
++++ b/src/steamnetworkingsockets/clientlib/steamnetworkingsockets_ice_client.h
+@@ -116,6 +116,7 @@
+         // When less than the session's m_nTURNPermissionRevision[v4/v6] for our family, a
+         // new CreatePermission sweep is needed.
+         int m_nTURNPermissionRevision = 0;
++        SteamNetworkingMicroseconds m_usecRenewPermissions = 0;
+
+         /// Send a packet through this interface to the destination remote address.
+         /// If relay address is non-zero, send via Send Indication to the TURN server
+--- a/src/steamnetworkingsockets/clientlib/steamnetworkingsockets_ice_client.cpp
++++ b/src/steamnetworkingsockets/clientlib/steamnetworkingsockets_ice_client.cpp
+@@ -2165,7 +2165,8 @@
+         const std_vector<CIPAddress> &vecPermitted = bIsIPv4 ? m_vecTURNPermittedIPv4 : m_vecTURNPermittedIPv6;
+         int nSessionRevision = bIsIPv4 ? m_nTURNPermissionRevisionIPv4 : m_nTURNPermissionRevisionIPv6;
+
+-        if ( pIntf->m_nTURNPermissionRevision >= nSessionRevision || vecPermitted.empty() )
++        // TURN peer permissions expire after 300 seconds independently of the allocation.
++        if ( vecPermitted.empty() || ( pIntf->m_nTURNPermissionRevision >= nSessionRevision && usecNow < pIntf->m_usecRenewPermissions ) )
+             continue;
+
+         // Build one XOR-PEER-ADDRESS attribute per permitted IP.
+@@ -2273,6 +2274,7 @@
+     // If more IPs arrived while the request was in flight, the revision will still be
+     // behind the session's current revision, and we'll send another CreatePermission.
+     pIntf->m_nTURNPermissionRevision = info.m_pRequest->m_nTURNPermissionRevision;
++    pIntf->m_usecRenewPermissions = info.m_usecNow + 240 * k_nMillion;
+ }
+
+ void CSteamNetworkingICESession::STUNRequestCallback_ServerReflexiveCandidate( const RecvSTUNPktInfo_t &info )

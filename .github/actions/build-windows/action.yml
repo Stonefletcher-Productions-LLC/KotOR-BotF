@@ -14,16 +14,13 @@ runs:
       id: vcpkg-installed
       with:
         path: ${{ env.VCPKG_ROOT }}/installed
-        key: ${{ runner.os }}-vcpkg-installed-v6-gns-ice-upnp
-        restore-keys: |
-          ${{ runner.os }}-vcpkg-installed-v6-gns-ice-upnp
-          ${{ runner.os }}-vcpkg-installed-v5-gns-ice
+        key: ${{ runner.os }}-vcpkg-installed-turn-${{ hashFiles('tools/network/vcpkg-overlay/**') }}
 
     - name: Install dependencies
       shell: bash
       if: steps.vcpkg-installed.outputs.cache-hit != 'true'
       run: |-
-        vcpkg install --triplet x64-windows \
+        vcpkg install --overlay-ports="$GITHUB_WORKSPACE/tools/network/vcpkg-overlay" --triplet x64-windows \
           boost-algorithm boost-endian boost-format boost-functional boost-program-options boost-json boost-stacktrace \
           glm sdl2 sdl3 glew openal-soft libmad ffmpeg wxwidgets gtest miniupnpc "gamenetworkingsockets[ice]"
 
