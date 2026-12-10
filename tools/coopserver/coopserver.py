@@ -207,7 +207,8 @@ class Server:
                     + "/credentials/generate-ice-servers")
         request = urllib.request.Request(endpoint, method="POST",
             data=json.dumps({"ttl": self.args.turn_ttl, "customIdentifier": "botf"}).encode(),
-            headers={"Authorization": "Bearer " + self.args.cf_key_token, "Content-Type": "application/json"})
+            headers={"Authorization": "Bearer " + self.args.cf_key_token, "Content-Type": "application/json",
+                     "User-Agent": "BondsOfTheForce-CoopServer/1.0"})
         with urllib.request.urlopen(request, timeout=5) as response:
             servers = json.loads(response.read(32768))["iceServers"]
         # The native ICE client takes UDP host:port pairs, without URI schemes.
