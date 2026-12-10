@@ -272,6 +272,25 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
         c.writer.close()
         self.assertEqual(await h.recv(), {"op": "peer_left", "peer": joined["peer"]})
 
+    async def test_managed_credentials_and_provider_failure(self):
+        self.args.cf_key_id = "f" * 32
+        self.args.cf_key_token = "test-token"
+        response = {"iceServers": [{"urls": ["stun:stun.example:3478"]},
+                    {"urls": ["turn:relay.example:3478?transport=udp", "turns:relay.example:5349?transport=tcp"],
+                     "username": "temporary", "credential": "temporary-password"}]}
+        with unittest.mock.patch("urllib.request.urlopen") as fetch:
+            fetch.return_value.__enter__.return_value.read.return_value = json.dumps(response).encode()
+            host, hosted = await self.host()
+            self.assertEqual(hosted["ice"], {"stun": ["stun.example:3478"], "turn": [
+                {"url": "relay.example:3478", "user": "temporary", "pass": "temporary-password"}]})
+            guest = await self.connect()
+            fetch.side_effect = OSError("unavailable")
+            await guest.send({"op": "join", "v": 1, "id": "kc-00000000000000bb", "code": hosted["code"]})
+            self.assertEqual((await guest.recv())["error"], "relay_unavailable")
+            self.assertEqual(len(next(iter(self.server.hosts)).peers), 0)
+            host.writer.close()
+            guest.writer.close()
+
     async def test_bad_code_and_errors(self):
         c = await self.connect()
         await c.send({"op": "join", "v": 1, "id": "kc-00000000000000bb", "code": "ZZZZ-ZZZZ"})

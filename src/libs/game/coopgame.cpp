@@ -441,8 +441,8 @@ bool Game::startCoopHost(std::string &error, const std::string &mode) {
     if (!mode.empty()) {
         launch.mode = coopPlayerHostMode(mode); // "story" from an older caller hosts Host Co-op
     }
-    if (launch.service.empty() && launch.port == 0) {
-        launch.port = 27015; // no join-code service configured: direct ip:port only
+    if (launch.port == 0) {
+        launch.port = 27015; // Keep direct and Tailscale invites available alongside join codes.
     }
     return beginCoopSession(launch, error);
 }
@@ -1873,7 +1873,7 @@ std::shared_ptr<CoopSession> startCoopSession(Game &game, const CoopLaunch &laun
         game._coopJoinTarget.reset();
     }
     game.setCoopSession(session);
-    if (launch.role == CoopRole::Host && launch.service.empty()) {
+    if (launch.role == CoopRole::Host) {
         game._coopHostPort = launch.port;
     }
     return session;

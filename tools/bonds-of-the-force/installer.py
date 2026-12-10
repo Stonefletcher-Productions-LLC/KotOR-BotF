@@ -337,8 +337,15 @@ def extract_engine(destination, staged_game):
         rename_with_retry(destination / root, engine)
     if not (engine / "engine.exe").is_file():
         raise ValueError("Engine ZIP is missing engine.exe.")
+    settings = f"game={staged_game}\nk2merge=0\nhud=k1\n"
+    defaults = engine / "coop-defaults.cfg"
+    if defaults.is_file():
+        top = re.split(r"(?m)^[ \t]*\[", defaults.read_text(encoding="utf-8-sig"), maxsplit=1)[0]
+        server = re.search(r"(?im)^coop-server=([a-z0-9.-]+(?::[0-9]{1,5})?)[ \t]*$", top)
+        if server:
+            settings += f"coop-server={server[1]}\n"
     (engine / "reone.cfg").write_text(
-        f"game={staged_game}\nk2merge=0\nhud=k1\n",
+        settings,
         encoding="mbcs" if os.name == "nt" else "utf-8",
     )
     (engine / ".botf-engine-sha256").write_text(engine_package_digest(), encoding="ascii")
@@ -540,6 +547,8 @@ def preserve_runtime_data(old, engine):
         # v0.2.11 wrote one inside the last section, so that is the fallback.
         pattern = r"(?im)^[ \t]*hud[ \t]*=[ \t]*(k1|k2)[ \t]*$"
         top = re.split(r"(?m)^[ \t]*\[", previous, maxsplit=1)[0]
+        if re.search(r"(?im)^[ \t]*coop-server[ \t]*=", top):
+            current = re.sub(r"(?im)^coop-server=.*\n?", "", current)
         huds = re.findall(pattern, top) or re.findall(pattern, previous)
         previous = re.sub(r"(?im)^[ \t]*(?:game|k2merge|hud)[ \t]*=.*\n?", "", previous)
         if previous and not previous.endswith("\n"):

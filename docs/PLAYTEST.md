@@ -42,7 +42,7 @@ See [the co-op guide](COOP.md) for how items, saves and reconnects work.
    and chooses **Host Co-op**, then lets file verification finish. The Co-op
    menu is the lobby: the host can invite and accept a guest before starting a
    new campaign or loading a copied save.
-2. The host chooses **Invite players → Copy direct invite**. The guest pastes
+2. The host chooses **Invite players → Copy LAN invite**. The guest pastes
    the invite into **Join by invite** in the game, or into the installer
    window's join box and selects **Join**. A reachable address and UDP port
    also work. The default port is 27015.
@@ -57,7 +57,9 @@ Internet invites are available on the current development build. Invite
 routing passed installed-game loopback tests. Gameplay between separate
 households still needs verification.
 
-1. The host chooses **Invite players → Internet invite** and sends the copied
+On builds with a join-code service, choose **Internet invite (code)** first. To try the direct route instead:
+
+1. The host chooses **Invite players → Direct internet invite** and sends the copied
    invite. The guest pastes it into **Join by invite**.
 2. If the direct connection times out, open **Connection help** in the co-op
    menu, or follow [Play over Tailscale](#play-over-tailscale) below. The host

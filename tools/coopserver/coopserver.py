@@ -58,6 +58,7 @@ import secrets
 import signal
 import sys
 import time
+import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import joincode  # noqa: E402
@@ -183,6 +184,7 @@ class Server:
         self.per_ip = {}
         self.join_buckets = {}
         self.host_buckets = {}
+        self.credential_slots = asyncio.Semaphore(8)
         self.next_peer = 1
         self.counters = {"hosted": 0, "joined": 0, "bad_codes": 0, "rate_limited": 0, "signals": 0}
 
@@ -199,6 +201,37 @@ class Server:
                     turn.append({"url": url, "user": user, "pass": password})
         stun = [u.strip() for u in (self.args.stun_urls or "").split(",") if u.strip()]
         return {"stun": stun, "turn": turn}
+
+    def cloudflare_ice(self):
+        endpoint = ("https://rtc.live.cloudflare.com/v1/turn/keys/" + self.args.cf_key_id
+                    + "/credentials/generate-ice-servers")
+        request = urllib.request.Request(endpoint, method="POST",
+            data=json.dumps({"ttl": self.args.turn_ttl, "customIdentifier": "botf"}).encode(),
+            headers={"Authorization": "Bearer " + self.args.cf_key_token, "Content-Type": "application/json"})
+        with urllib.request.urlopen(request, timeout=5) as response:
+            servers = json.loads(response.read(32768))["iceServers"]
+        # The native ICE client takes UDP host:port pairs, without URI schemes.
+        stun, turn = [], []
+        for server in servers:
+            for url in server["urls"]:
+                if url.startswith("stun:"):
+                    stun.append(url[5:])
+                elif url.startswith("turn:") and url.endswith("?transport=udp"):
+                    turn.append({"url": url[5:].split("?", 1)[0], "user": server["username"],
+                                 "pass": server["credential"]})
+        if not turn:
+            raise ValueError("missing UDP TURN endpoint")
+        return {"stun": stun, "turn": turn}
+
+    async def client_ice(self, conn):
+        if not self.args.cf_key_id:
+            return self.ice()
+        try:
+            async with self.credential_slots:
+                return await asyncio.to_thread(self.cloudflare_ice)
+        except (OSError, ValueError, KeyError, TypeError):
+            conn.error("relay_unavailable", "Invite service unavailable; try a direct or Tailscale invite.")
+            return None
 
     # --- rate limits -----------------------------------------------------
 
@@ -276,7 +309,7 @@ class Server:
 
     # --- messages --------------------------------------------------------
 
-    def handle(self, conn, message):
+    async def handle(self, conn, message):
         op = message.get("op")
         if not isinstance(op, str):
             conn.error("bad_request", "op")
@@ -288,9 +321,9 @@ class Server:
             return False
         if conn.role is None:
             if op == "host":
-                return self.on_host(conn, message)
+                return await self.on_host(conn, message)
             if op == "join":
-                return self.on_join(conn, message)
+                return await self.on_join(conn, message)
             conn.error("bad_request", "host or join first")
             return False
         if op == "signal":
@@ -325,7 +358,7 @@ class Server:
             return False
         return True
 
-    def on_host(self, conn, message):
+    async def on_host(self, conn, message):
         if not self._version(conn, message):
             return False
         max_peers = message.get("max", 2)
@@ -339,7 +372,13 @@ class Server:
         if len(self.hosts) >= self.limits.max_sessions:
             conn.error("server_full", "the service is at its session limit")
             return False
-        session = Session(conn, message["id"], max_peers, self.ice())
+        ice = await self.client_ice(conn)
+        if ice is None:
+            return False
+        if len(self.hosts) >= self.limits.max_sessions:
+            conn.error("server_full", "the service is at its session limit")
+            return False
+        session = Session(conn, message["id"], max_peers, ice)
         conn.role = "host"
         conn.session = session
         conn.identity = message["id"]
@@ -350,7 +389,7 @@ class Server:
         conn.send(self.hosted_message(session))
         return True
 
-    def on_join(self, conn, message):
+    async def on_join(self, conn, message):
         if not self._version(conn, message):
             return False
         if not self.allow_join(conn.key):
@@ -369,6 +408,12 @@ class Server:
         if message["id"] == session.identity:
             conn.error("bad_request", "id")
             return False
+        ice = await self.client_ice(conn)
+        if ice is None:
+            return False
+        if self.sessions.get(code) is not session or session.locked or len(session.peers) >= session.max_peers:
+            conn.error("unavailable", "the host is no longer accepting this invite")
+            return False
         conn.role = "join"
         conn.session = session
         conn.identity = message["id"]
@@ -378,7 +423,7 @@ class Server:
         self.counters["joined"] += 1
         log.info("peer %d resolved code %s", conn.peer, redact(code))
         session.host.send({"op": "peer", "peer": conn.peer, "id": conn.identity})
-        conn.send({"op": "joined", "peer": conn.peer, "host": session.identity, "ice": self.ice()})
+        conn.send({"op": "joined", "peer": conn.peer, "host": session.identity, "ice": ice})
         return True
 
     def on_signal(self, conn, message):
@@ -452,7 +497,7 @@ class Server:
                                "turn": self.relay.stats if self.relay else None})
                     continue
                 first = False
-                if not self.handle(conn, message):
+                if not await self.handle(conn, message):
                     break
                 try:
                     # A peer that never reads would otherwise hold its slot here forever.
@@ -518,6 +563,13 @@ def parse_args(argv=None):
     ap.add_argument("--realm", default=env("COOP_REALM", "kotor-coop"), help="TURN realm (coturn realm)")
     ap.add_argument("--verbose", action="store_true")
     args = ap.parse_args(argv)
+    args.cf_key_id = env("COOP_CF_TURN_KEY_ID", "")
+    args.cf_key_token = env("COOP_CF_TURN_KEY_TOKEN", "")
+    if args.cf_key_id or args.cf_key_token:
+        if not re.fullmatch("[a-fA-F0-9]{32}", args.cf_key_id) or not args.cf_key_token:
+            ap.error("configure both Cloudflare TURN key fields")
+        if args.builtin_turn or args.turn_url or not 1 <= args.turn_ttl <= 172800:
+            ap.error("Cloudflare TURN needs a TTL of 1-172800 seconds and no local TURN provider")
     if not 1 <= args.ipv6_prefix <= 128:
         ap.error("--ipv6-prefix must be 1-128")
     if args.builtin_turn and not args.turn_secret:

@@ -22,6 +22,21 @@ This starts the service and the built-in relay in one process, listening on 127.
 
 `run_local.cmd` is also provided.
 
+## Managed relay with Cloudflare
+
+Run the signalling service on a public host, and let Cloudflare carry relayed gameplay.
+Create a [Cloudflare TURN key](https://developers.cloudflare.com/realtime/turn/generate-credentials/)
+and supply its ID and token to the server through `COOP_CF_TURN_KEY_ID` and
+`COOP_CF_TURN_KEY_TOKEN`. Set `COOP_LISTEN=0.0.0.0:27200` and run
+`python coopserver.py`. Only TCP 27200 is needed on this host. Leave the local TURN
+options unset. The server requests temporary credentials for each admitted player.
+Set `coop-server` on both games to the public signalling hostname.
+
+Test a packaged pair on different networks with relay-only enabled for at least
+15 minutes before shipping a public endpoint. Check that guests can move after
+five minutes, reconnect, and join using direct and Tailscale invites if the
+signalling service is unavailable.
+
 ## Run it for real (Docker)
 
 You need a small Linux server with a public IPv4 address and Docker.

@@ -325,9 +325,9 @@ void CoopMenu::refresh() {
         };
         static constexpr const char *guide[] = {
             "The host starts or loads the campaign and keeps the save. Choose Host Co-op, then Invite players. "
-            "For friends on the same home network, choose Copy direct invite. Send it to them to paste into Join by invite. "
+            "For friends on the same home network, choose Copy LAN invite. Send it to them to paste into Join by invite. "
             "When asked, accept your friend's request on the host. Guests can watch until a companion is available.",
-            "Choose Internet invite for friends in another home. It uses your public IPv6 address and asks a compatible router to open a temporary UDP port. "
+            "With a join-code service configured, choose Internet invite (code) to play without router setup. Direct internet invite uses your public IPv6 address and asks a compatible router to open a temporary UDP port. "
             "If both are available, your friend's game tries both automatically. If they still cannot connect, use Tailscale. "
             "If the invite reports that no router answered, your router does not open ports on request. "
             "Open Port forwarding in this help to set the port up yourself, or use Tailscale.",
@@ -366,19 +366,25 @@ void CoopMenu::refresh() {
     }
     if (_panel == Panel::Invites) {
         if (view == View::Hosting) {
-            layout("peer-invites", {
-                {"Copy direct invite", [this]() { copyPeerInvite(false); }},
-                {"Internet invite", [this]() {
-                    _message.clear();
-                    _game.requestInternetInvite();
-                    _copyInternetInvitePending = true;
-                }},
-                {"Tailscale invite", [this]() { copyPeerInvite(true); }},
-                {"Connection help", [this]() { openHelp(); }}
-            }, "Back");
-            std::string text = "Direct invite: use it on the same network or when your address is reachable.\n\n"
-                               "Internet invite: try IPv6 and automatic router setup for friends in another home.\n\n"
-                               "Tailscale invite: use it after both PCs are connected in Tailscale.";
+            std::vector<std::pair<std::string, std::function<void()>>> buttons;
+            if (service) {
+                buttons.push_back({"Internet invite (code)", [this]() { copyCode(); }});
+            }
+            buttons.push_back({"Direct internet invite", [this]() {
+                _message.clear();
+                _game.requestInternetInvite();
+                _copyInternetInvitePending = true;
+            }});
+            buttons.push_back({"Tailscale invite", [this]() { copyPeerInvite(true); }});
+            buttons.push_back({"Copy LAN invite", [this]() { copyPeerInvite(false); }});
+            buttons.push_back({"Connection help", [this]() { openHelp(); }});
+            layout(service ? "managed-invites" : "peer-invites", std::move(buttons), "Back");
+            std::string text;
+            if (service) {
+                text = "Internet invite: send a join code. The game tries a direct connection and can use a relay.\n\n";
+            }
+            text += "Direct internet invite: use IPv6 or router port forwarding.\n\n"
+                    "Tailscale invite: connect both PCs in Tailscale first.";
             const auto status = _game.internetInviteStatus();
             if (!status.empty()) {
                 text = status + "\n\n" + text;
@@ -403,7 +409,7 @@ void CoopMenu::refresh() {
             buttons.push_back({choice.label, [this, mode = choice.mode]() { host(mode); }});
         }
         if (_place == Place::MainMenu) {
-            buttons.push_back({service ? "Join by code" : "Join by invite", [this]() { openEntry(); }});
+            buttons.push_back({"Join by invite", [this]() { openEntry(); }});
             buttons.push_back({"Connection help", [this]() { openHelp(); }});
             layout("idle-main-modes", std::move(buttons), "Back");
             text += "Co-op: 2 players, 4 characters. Each player controls a main character and a companion.\n\n";
@@ -437,20 +443,17 @@ void CoopMenu::refresh() {
                                }});
         }
         if (online) {
-            buttons.push_back({"Copy code", [this]() { copyCode(); }});
             buttons.push_back({"New code", [this]() {
                                    if (auto *coop = _game.coop()) {
                                        coop->reissueCode();
                                    }
                                }});
         }
-        if (!online) {
-            buttons.push_back({"Invite players", [this]() {
-                _message.clear();
-                _panel = Panel::Invites;
-                refresh();
-            }});
-        }
+        buttons.push_back({"Invite players", [this]() {
+            _message.clear();
+            _panel = Panel::Invites;
+            refresh();
+        }});
         if (!online || _place == Place::InGame) {
             buttons.push_back({"Connection help", [this]() { openHelp(); }});
         }
@@ -516,7 +519,7 @@ void CoopMenu::refresh() {
             }
         }
         // Five buttons fit: the ones a host can do without for a moment go first.
-        for (const char *optional : {"Connection help", "New code", "Invite players", "Copy code"}) {
+        for (const char *optional : {"Connection help", "New code", "Invite players"}) {
             if (buttons.size() <= 5) {
                 break;
             }
@@ -706,7 +709,10 @@ void CoopMenu::copyCode() {
         return;
     }
     auto online = coop->onlineStatus();
+    _copyInternetInvitePending = false;
     if (online.code.empty()) {
+        _message = hostText() + "\n\nYou can also use a direct or Tailscale invite.";
+        refresh();
         return;
     }
     bool copied = setClipboardText(net::displayJoinCode(online.code));

@@ -59,6 +59,8 @@ Developed against the KOTOR Community Portal mod build. File verification checks
 | **Mods** | The same community mods and options. See [mod compatibility](#mod-compatibility) |
 | **System** | Windows. Each player hosts or joins from their own PC |
 
+Development builds support managed Internet invite codes, direct Internet invites, and Tailscale. Operators can configure the [join-code service](tools/coopserver/README.md) to use Cloudflare TURN.
+
 **Windows playtest download.** The current Windows playtest installer is [v0.2.18](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases/latest), a pre-alpha with one window to set up, launch or join, a host lobby in the Co-op menu, a shared party inventory in Host Co-op, quick reconnect for guests, and the guest-visibility, pathing and performance work found since v0.2.17. Guests now see the host's grenades, one-shot animations, quest journal, message log and hurt feedback, read their combat numbers, and no longer watch a creature slide over ground a step cannot stand on, while the host's saving, area music and module transitions stay off the frame. Later releases add internet joins without Tailscale, DNS `host:port` joins and the in-game port forwarding guide. The [release notes](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases/latest) list what each installer includes and how to install or update. Every player needs the same installer version: update every host and guest before connecting. The [release checklist](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/71) tracks the paired-mode installer and its validation.
 
 ## Who plays whom?
