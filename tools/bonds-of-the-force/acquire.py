@@ -26,7 +26,7 @@ import zlib
 
 CATALOG = Path(__file__).with_name("archive-catalog.json")
 ARCHIVE_SUFFIXES = {".zip", ".rar", ".7z"}
-USER_AGENT = "BondsOfTheForceInstaller/0.2.19 (+https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF)"
+USER_AGENT = "BondsOfTheForceInstaller/0.2.20 (+https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF)"
 DAMAGED = "This download is damaged or incomplete, download it again."
 cancel_requested = ContextVar("cancel_requested", default=lambda: False)
 
