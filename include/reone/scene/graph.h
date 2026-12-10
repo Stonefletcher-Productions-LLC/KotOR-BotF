@@ -248,6 +248,11 @@ public:
      */
     virtual std::shared_ptr<WalkmeshSceneNode> findRoomWalkmesh(const glm::vec3 &position) const = 0;
     /**
+     * Projects a point onto the nearest walkable face across all room walkmeshes,
+     * slightly inset toward the face centroid so vertical room lookups succeed.
+     */
+    virtual std::optional<glm::vec3> findNearestWalkablePoint(const glm::vec3 &position) const { return std::nullopt; }
+    /**
      * The face of a room walkmesh a point stands on, going down the vertical
      * through it (see RoomFaceProbe); a vertical that meets none is tried once
      * more, shifted 0.001 along the diagonal of x and y. Empty when it meets
@@ -441,6 +446,12 @@ public:
      */
     void takeRenderPipeline(SceneGraph &other);
 
+    /**
+     * Copies \p other's surface tables (walkable, walk-check, line-of-sight and
+     * camera) and rebuilds the derived blocking surface set.
+     */
+    void takeSurfaces(const SceneGraph &other);
+
     void renderShadows(IRenderPass &pass);
     void renderOpaque(IRenderPass &pass);
     void renderTransparent(IRenderPass &pass);
@@ -566,6 +577,7 @@ public:
     bool testCameraLine(const glm::vec3 &origin, const glm::vec3 &dest, Collision &outCollision) const override;
     void setCameraSurfaces(std::set<uint32_t> surfaces) override { _cameraSurfaces = std::move(surfaces); }
     std::shared_ptr<WalkmeshSceneNode> findRoomWalkmesh(const glm::vec3 &position) const override;
+    std::optional<glm::vec3> findNearestWalkablePoint(const glm::vec3 &position) const override;
     std::optional<RoomFace> findRoomFace(const WalkmeshSceneNode &room, const glm::vec3 &position, RoomFaceProbe probe) const override;
     bool testRoomWalk(const glm::vec3 &origin, const glm::vec3 &dest, float radius, float height,
                       std::optional<int> maxRooms, std::vector<float> &outCrossings, Collision &outCollision) const override;

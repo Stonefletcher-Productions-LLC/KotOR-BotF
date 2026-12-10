@@ -3918,7 +3918,8 @@ void Game::retireRuntimeSession() {
         }
     }
     // Party and runtime objects have all been retired, so kSceneMain can be
-    // renewed (preserving its render pipeline) to release its node arena.
+    // renewed (preserving its render pipeline and surface tables) to release
+    // its node arena.
     _services.scene.graphs.renew(kSceneMain);
     pruneUnusedResourceCaches();
     retireSavedObjectGraph();

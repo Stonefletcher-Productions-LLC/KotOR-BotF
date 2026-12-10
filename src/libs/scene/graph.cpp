@@ -964,6 +964,13 @@ void SceneGraph::takeRenderPipeline(SceneGraph &other) {
     _renderPipelineKey = std::move(other._renderPipelineKey);
 }
 
+void SceneGraph::takeSurfaces(const SceneGraph &other) {
+    setWalkableSurfaces(other._walkableSurfaces);
+    setWalkcheckSurfaces(other._walkcheckSurfaces);
+    setLineOfSightSurfaces(other._lineOfSightSurfaces);
+    setCameraSurfaces(other._cameraSurfaces);
+}
+
 Texture &SceneGraph::render(const glm::ivec2 &dim) {
     ensureRenderPipeline(dim);
     auto &pipeline = *_renderPipeline;
@@ -1924,6 +1931,86 @@ std::shared_ptr<WalkmeshSceneNode> SceneGraph::findRoomWalkmesh(const glm::vec3 
         }
     }
     return picked->room;
+}
+
+static glm::vec3 closestPointOnTriangle(const glm::vec3 &p, const glm::vec3 &a, const glm::vec3 &b, const glm::vec3 &c) {
+    const glm::vec3 ab = b - a;
+    const glm::vec3 ac = c - a;
+    const glm::vec3 ap = p - a;
+    const float d1 = glm::dot(ab, ap);
+    const float d2 = glm::dot(ac, ap);
+    if (d1 <= 0.0f && d2 <= 0.0f) {
+        return a;
+    }
+    const glm::vec3 bp = p - b;
+    const float d3 = glm::dot(ab, bp);
+    const float d4 = glm::dot(ac, bp);
+    if (d3 >= 0.0f && d4 <= d3) {
+        return b;
+    }
+    const float vc = d1 * d4 - d3 * d2;
+    if (vc <= 0.0f && d1 >= 0.0f && d3 <= 0.0f) {
+        const float v = d1 / (d1 - d3);
+        return a + v * ab;
+    }
+    const glm::vec3 cp = p - c;
+    const float d5 = glm::dot(ab, cp);
+    const float d6 = glm::dot(ac, cp);
+    if (d6 >= 0.0f && d5 <= d6) {
+        return c;
+    }
+    const float vb = d5 * d2 - d1 * d6;
+    if (vb <= 0.0f && d2 >= 0.0f && d6 <= 0.0f) {
+        const float w = d2 / (d2 - d6);
+        return a + w * ac;
+    }
+    const float va = d3 * d6 - d5 * d4;
+    if (va <= 0.0f && (d4 - d3) >= 0.0f && (d5 - d6) >= 0.0f) {
+        const float w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
+        return b + w * (c - b);
+    }
+    const float denom = 1.0f / (va + vb + vc);
+    const float v = vb * denom;
+    const float w = vc * denom;
+    return a + ab * v + ac * w;
+}
+
+std::optional<glm::vec3> SceneGraph::findNearestWalkablePoint(const glm::vec3 &position) const {
+    static constexpr float kCentroidInset = 0.05f;
+    std::optional<glm::vec3> bestWorld;
+    float bestDist2 = std::numeric_limits<float>::max();
+
+    for (const auto &room : _roomWalkmeshes) {
+        if (!room) {
+            continue;
+        }
+        const Walkmesh &walkmesh = room->walkmesh();
+        const glm::mat4 &toLocal = room->absoluteTransformInverse();
+        const glm::mat4 &toWorld = room->absoluteTransform();
+        const glm::vec3 local {toLocal * glm::vec4(position, 1.0f)};
+        const uint32_t faceCount = static_cast<uint32_t>(walkmesh.materials.size());
+        for (uint32_t i = 0; i < faceCount; ++i) {
+            if (!Walkmesh::hasSurfaceMaterial(_walkableSurfaces, walkmesh.materials[i])) {
+                continue;
+            }
+            const Walkmesh::Face face = walkmesh.getFace(i);
+            glm::vec3 closest = closestPointOnTriangle(local, face.vertices[0], face.vertices[1], face.vertices[2]);
+            const glm::vec3 centroid = (face.vertices[0] + face.vertices[1] + face.vertices[2]) / 3.0f;
+            const glm::vec3 toCentroid = centroid - closest;
+            const float len = glm::length(toCentroid);
+            if (len > 1e-4f) {
+                closest += toCentroid * (std::min(kCentroidInset, len * 0.5f) / len);
+            }
+            const glm::vec3 world {toWorld * glm::vec4(closest, 1.0f)};
+            const glm::vec2 diff2D {world.x - position.x, world.y - position.y};
+            const float dist2 = glm::dot(diff2D, diff2D);
+            if (dist2 < bestDist2) {
+                bestDist2 = dist2;
+                bestWorld = world;
+            }
+        }
+    }
+    return bestWorld;
 }
 
 std::optional<RoomFace> SceneGraph::findRoomFace(const WalkmeshSceneNode &room, const glm::vec3 &position, RoomFaceProbe probe) const {

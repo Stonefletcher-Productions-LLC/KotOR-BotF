@@ -53,8 +53,9 @@ public:
     virtual void reset(std::string name) = 0;
     /**
      * Replaces one scene as reset does, the new scene keeping the old one's
-     * render pipeline, so a scene built again at the same size does not make
-     * its render targets again.
+     * render pipeline and surface tables (walkable, walk-check, line-of-sight
+     * and camera), so a renewed gameplay or view scene keeps collision queries
+     * working and does not rebuild its render targets at the same size.
      */
     virtual void renew(std::string name) = 0;
 
