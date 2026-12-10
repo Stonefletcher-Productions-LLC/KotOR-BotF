@@ -53,11 +53,9 @@ See [the co-op guide](COOP.md) for how items, saves and reconnects work.
 
 ## Try an internet invite
 
-Internet invites are available on the current development build. Invite
-routing passed installed-game loopback tests. Gameplay between separate
-households still needs verification.
+In v0.2.21, the host chooses **Internet invite (code)** and sends the code to the guest. The guest pastes it into **Join by invite**. Both PCs use the public service at `stonefletcher.com:27200` and can reach each other through Cloudflare TURN without port forwarding.
 
-On builds with a join-code service, choose **Internet invite (code)** first. To try the direct route instead:
+To use a direct invite instead:
 
 1. The host chooses **Invite players → Direct internet invite** and sends the copied
    invite. The guest pastes it into **Join by invite**.

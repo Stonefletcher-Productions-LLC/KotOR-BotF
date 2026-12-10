@@ -9,7 +9,7 @@ Pick a mode, see what has been playtested, and find the next scenario that needs
 
 ## Where things stand
 
-Paired co-op passed a scoped Taris hideout playtest on two Windows PCs. The two-PC playtests of earlier builds drove the guest fixes in v0.2.11 and v0.2.12 (&#35;163 to &#35;175). The v0.2.18 Windows pre-alpha installer is public&#58; guests now see the host's grenades, one-shot animations, quest journal and message log, and their own hurt feedback; a creature no longer slides over ground a step cannot stand on; and saving, area music and module transitions stay off the frame. Bonds of the Force is two-player only; Host Three-Player is retired (&#35;245). A clean install, an upgrade from an earlier build and two-PC play on the v0.2.18 build have not been recorded yet. Full campaign and mod validation, cross-household internet play, and final release acceptance remain open.
+Bonds of the Force supports two players. The v0.2.21 Windows playtest adds managed Internet invite codes, with direct and Tailscale invites available. Full campaign and mod validation remain open.
 
 | Mode | How to start | Who controls whom |
 | --- | --- | --- |
@@ -60,7 +60,7 @@ Campaign progression, mods, networking, and release readiness affect the whole c
 | Complete campaign | **Untested** | Two Windows PCs cleared the courtyard and completed the earned Hawk scene. Two local peers completed the Leviathan rescue before a party defeat near the bridge. The v0.2.0 Release runtime passed the normal Malak-door approach and reached credits from a separate late-duel save. The uninterrupted Star Forge route and full campaign acceptance remain open. [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) · [#30](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/30) · [#41](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/41) · [#67](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/67) |
 | Two-computer LAN play | **Verified** | The exact combined build passed physical Ethernet join, movement, story transitions and save/reload on two PCs. Three-PC validation remains open. [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) · [#38](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/38) |
 | Cross-household internet play | **Needs validation** | Merged PRs &#35;45, &#35;47 and &#35;50 add direct peer invites, Tailscale fallback, temporary UPnP mapping and a dual-route invite. Local tests verified invite and transport behavior. A campaign session across separate households and a successful real-router mapping remain pending. [#38](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/38) · [#46](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/46) · [#49](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/49) |
-| Reproducible release | **Needs validation** | The v0.2.18 Windows pre-alpha installer bundles the Release runtime built from 582fe80a8, whose Windows build, tests and packaged launch smoke passed (Actions run 48019546699). A fresh download of the published ZIP matched its SHA-256 sidecar and the hash in the release notes. The earlier v0.2.0 installer verified all 21,398 recorded game resources. A clean install, an upgrade from an earlier build, and two-PC gameplay on the v0.2.18 build remain open. [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) · [#39](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/39) · [#71](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/71) |
+| Reproducible release | **Needs validation** | The public join-code service registered a host, resolved its code and forwarded signalling. A forced Cloudflare relay carried packets for 910 seconds, and an independent Windows-to-Linux test exchanged packets in both directions. Two-household campaign gameplay and a fresh clean-install replay remain open. [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) · [#39](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/39) · [#71](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/71) |
 
 ### Open work for this roadmap
 
@@ -78,6 +78,12 @@ Campaign progression, mods, networking, and release readiness affect the whole c
 3. [Report a playtest result](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/new?template=playtest-bug.yml) with the co-op mode, build, game and mod setup, number of physical PCs, area or checkpoint, what you tried, and what each player saw. Add it to the linked issue if the scenario already has one.
 
 ## Playtest evidence
+
+### Windows v0.2.21 managed invite playtest
+
+**Needs validation** · The public join-code service registered a host, resolved its code and forwarded signalling. A forced Cloudflare relay carried packets for 910 seconds, and an independent Windows-to-Linux test exchanged packets in both directions. Two-household campaign gameplay and a fresh clean-install replay remain open.
+
+[#71](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/71)
 
 ### Public Windows v0.2.18 pre-alpha installer
 
