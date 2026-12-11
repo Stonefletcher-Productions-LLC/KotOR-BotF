@@ -37,6 +37,27 @@ def tearDownModule():
     _record_folder.cleanup()
 
 
+class TextureUpgradeTests(unittest.TestCase):
+    def test_custom_texture_keeps_source_and_existing_setup(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            home = root / "setup"
+            installed = home / "installed"
+            installed.mkdir(parents=True)
+            marker = installed / "external-game.txt"
+            game = root / "external"
+            override = game / "Override"
+            override.mkdir(parents=True)
+            marker.write_text(str(game))
+            texture = override / next(iter(installer.LEGACY_TEXTURES))
+            texture.write_bytes(b"custom replacement")
+            with self.assertRaisesRegex(installer.VerificationFailed, "Custom texture"):
+                installer.upgrade_legacy_textures(home, game, home / "log", lambda _: None)
+            self.assertEqual(texture.read_bytes(), b"custom replacement")
+            self.assertEqual(installer.setup_game(installed), game)
+            self.assertEqual(list(home.glob(".b-*")), [])
+
+
 class CoopCacheCarryTests(unittest.TestCase):
     """Players were asked to wait for the co-op file check again after
     every update: its digest cache lived in the replaced runtime folder."""
