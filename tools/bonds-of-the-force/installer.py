@@ -249,6 +249,22 @@ def _tree_size(path, *, skip_top=()):
     return total
 
 
+# The twelve original TPCs absent from the verified clean replay.
+LEGACY_TEXTURES = {
+    "lts_kataarn.tpc": "63e382d96914e85e1108adbb924d9e21bde81e510f3a0808255af34bf289ace8",
+    "lts_swpg.tpc": "4cba353c5c241358e5811b0fe77765054454e9f8affa642d03a56b646c503b18",
+    "n_mandalorian02.tpc": "d4e0ca8a0bbf50e4e62159d326411f42ef9746bec53ccdc2ce86daa3b674cf77",
+    "n_twilekf01.tpc": "c40addda5476027860210997b98fcf224b5177a85bbeb5d2e07fbbc5ba1a0b24",
+    "n_twilekfa01.tpc": "ea77bbf84aec5e639daed43cef9d2294c20ab065135bd4aa337d8c381656f8c5",
+    "p_carthba01.tpc": "1626d4048f1b19e0a8128e207c90cb88b9eead14d7dd3ef41dd2dca2b5c48093",
+    "pfbal01.tpc": "3f8805175cd5f36d28f8bd32dbee6a232f868310cf56318a90d4d94e2d4f572e",
+    "pfbam01.tpc": "ecb9ea35688f47081ba53f294c222ce422ff294b5142812a794a8bb62f35a242",
+    "pfbas01.tpc": "f652ac13d7bf6423df24d748f72cd3198811a3ece549c2a8b36457594d39bf0c",
+    "pmbala01.tpc": "efa8f815061dd951fe63d1142f5c2bede2bc28fafe78f9a419623071ff3f1f65",
+    "pmbama01.tpc": "609567c7188625192ff255f01a9ebd0ff669b583f61782e142692d06a7482858",
+    "pmbasa01.tpc": "ecd9845f4d970d1457021bbc03a322559d6515e10a6287275b04549b3b443559"
+}
+
 GAME_SKIPPED = {"saves", "logs"}
 # The running setup task's progress callback, for steps deep in the work.
 progress_reporter = ContextVar("progress_reporter", default=None)
@@ -257,11 +273,16 @@ progress_reporter = ContextVar("progress_reporter", default=None)
 def stage_game(source, destination, progress=None):
     """Copy the clean game, reporting bytes copied. Stops at the first file that
     cannot be copied and names it."""
-    progress = progress or progress_reporter.get()
     replay.validate_clean_game(source)
+    copy_game(source, destination, GAME_SKIPPED, progress)
+
+
+def copy_game(source, destination, skipped, progress):
+    progress = progress or progress_reporter.get()
+    replay.reject_link(source)
     if destination.is_relative_to(source) or source.is_relative_to(destination):
         raise ValueError("Choose a setup folder separate from the original game.")
-    total = _tree_size(source, skip_top=GAME_SKIPPED) if progress else 0
+    total = _tree_size(source, skip_top=skipped) if progress else 0
     copied = 0
     reported = 0.0
     def report(force=False):
@@ -277,7 +298,7 @@ def stage_game(source, destination, progress=None):
             info = path.lstat()
             if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
                 raise ValueError(f"Game folder contains a linked item: {path}")
-        return GAME_SKIPPED.intersection(names) if Path(current) == source else set()
+        return skipped.intersection(names) if Path(current) == source else set()
     def copy_file(src, dest):
         nonlocal copied
         try:
@@ -1782,6 +1803,38 @@ def check_setup_space(home, folder, catalog, missing, game=None):
     return f"Setup drive has {free / 1024**3:.1f} GiB free. Estimated use: {locations}."
 
 
+def has_legacy_textures(game):
+    return any((game / "Override" / name).is_file() for name in LEGACY_TEXTURES)
+
+
+def upgrade_legacy_textures(home, game, log, progress):
+    """Publish a verified private copy. An external KotOR folder may belong to Steam."""
+    installed = home / "installed"
+    stage = Path(tempfile.mkdtemp(prefix=".b-", dir=home))
+    staged_game = stage / "game"
+    try:
+        progress("Copying the existing game for the HD texture update")
+        copy_game(game, staged_game, set(), progress)
+        for name, expected in LEGACY_TEXTURES.items():
+            texture = staged_game / "Override" / name
+            if texture.is_file():
+                with texture.open("rb") as stream:
+                    if hashlib.file_digest(stream, "sha256").hexdigest() != expected:
+                        raise VerificationFailed(f"Custom texture differs from the recorded original: {name}")
+                texture.unlink()
+        progress("Verifying the updated game against the clean-install reference")
+        run_worker(log, "verify", staged_game, *verify_arguments(home), progress=progress)
+        engine = extract_engine(stage / "runtime", installed / "game")
+        preserve_runtime_data(runtime_from_marker(installed), engine)
+        (stage / "verified-engine.txt").write_text(str(engine.relative_to(stage)), encoding="utf-8")
+        return publish_stage(home, stage, "full", progress, log=log)
+    except PublishPending:
+        raise
+    except Exception:
+        remove_work_files(stage)
+        raise
+
+
 def publish_stage(home, stage, mode, progress, *, resumed=False, log=None):
     """Move a stage that passed verification into place and return the completion message.
 
@@ -2217,7 +2270,8 @@ class Installer:
             failed = self.failed_verification == home or (installed / "verification-failed.txt").is_file()
             self.verification_failed = failed
             self.ready_engine = None if failed else ready_engine(installed, setup_game(installed))
-            upgrade = self.ready_engine is not None and not installed_engine_is_current(self.ready_engine)
+            upgrade = self.ready_engine is not None and (
+                not installed_engine_is_current(self.ready_engine) or has_legacy_textures(setup_game(installed)))
             if upgrade:
                 self.ready_engine = None
             self.files.delete(0, tk.END)
@@ -2236,7 +2290,7 @@ class Installer:
                 status = ("A setup that passed verification is ready but could not be moved into place. "
                           "Close the game and any Explorer windows in the setup folder, then select Set up co-op.")
             elif upgrade:
-                status = "A BoTF engine update is ready. Close co-op before updating."
+                status = "A BoTF setup update is ready. Close co-op before updating."
             elif self.ready_engine:
                 status = ""
             elif installed.is_dir():
@@ -2607,6 +2661,8 @@ class Installer:
             check_setup_folder(home)
             with tempfile.NamedTemporaryFile(prefix="verify-", suffix=".log", dir=home, delete=False) as log_file:
                 log = Path(log_file.name)
+            if has_legacy_textures(game):
+                return upgrade_legacy_textures(home, game, log, progress)
             progress("Checking existing game resources against the recorded baseline")
             try:
                 run_worker(log, "verify", game, *verify_arguments(home, thorough=thorough), progress=progress)
@@ -2637,6 +2693,7 @@ class Installer:
                     append_log(install_log, f"Installed the bundled engine ({engine_package_digest()}) in {engine}")
                 else:
                     (engine / ".botf-engine-sha256").write_text(engine_package_digest(), encoding="ascii")
+                    write_release_name(engine)
                     append_log(install_log, f"The engine in {engine} already matches the bundled engine")
             except BaseException as error:
                 append_log(install_log, f"Update stopped: {type(error).__name__}: {error}")

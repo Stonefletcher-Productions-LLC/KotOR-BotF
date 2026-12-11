@@ -7,7 +7,7 @@
   "acceptedRevision": null,
   "acceptedManifest": null,
   "evidenceUpdatedAt": "2026-12-07T19:21:31.900Z",
-  "summary": "Paired co-op passed a scoped Taris hideout playtest on two Windows PCs. The two-PC playtests of earlier builds drove the guest fixes in v0.2.11 and v0.2.12 (#163 to #175). The v0.2.18 Windows pre-alpha installer is public: guests now see the host's grenades, one-shot animations, quest journal and message log, and their own hurt feedback; a creature no longer slides over ground a step cannot stand on; and saving, area music and module transitions stay off the frame. Bonds of the Force is two-player only; Host Three-Player is retired (#245). A clean install, an upgrade from an earlier build and two-PC play on the v0.2.18 build have not been recorded yet. Full campaign and mod validation, cross-household internet play, and final release acceptance remain open.",
+  "summary": "The v0.2.21 Windows playtest reconciles clean installations and older HD texture sets. Both players need the same release. Full campaign and cross-household playtesting remain open.",
   "gates": [
     {
       "id": "tutorial",
@@ -85,10 +85,16 @@
         39,
         71
       ],
-      "detail": "The v0.2.18 Windows pre-alpha installer bundles the Release runtime built from 582fe80a8, whose Windows build, tests and packaged launch smoke passed (Actions run 48019546699). A fresh download of the published ZIP matched its SHA-256 sidecar and the hash in the release notes. The earlier v0.2.0 installer verified all 21,398 recorded game resources. A clean install, an upgrade from an earlier build, and two-PC gameplay on the v0.2.18 build remain open."
+      "detail": "The v0.2.21 reference covers 21,386 resources. It matches the recorded legacy stack after removal of twelve superseded textures. The installer stages an updated copy, checks its resource fingerprint, and carries campaign saves forward. The Windows engine comes from v0.2.20 (60e97b1e5)."
     }
   ],
   "receipts": [
+    {
+      "title": "Windows v0.2.21 texture compatibility update",
+      "issue": 71,
+      "state": "test-pending",
+      "detail": "The v0.2.21 reference covers 21,386 resources. It matches the recorded legacy stack after removal of twelve superseded textures. The installer stages an updated copy, checks its resource fingerprint, and carries campaign saves forward. The Windows engine comes from v0.2.20 (60e97b1e5)."
+    },
     {
       "title": "Public Windows v0.2.18 pre-alpha installer",
       "issue": 71,
