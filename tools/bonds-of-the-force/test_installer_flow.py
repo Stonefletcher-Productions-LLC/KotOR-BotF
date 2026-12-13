@@ -526,7 +526,7 @@ class KitTests(Fixture):
         (self.kit / "permissions.json").write_text(
             '{"archives": [{"filename": "a.zip", "status": "cleared"}, {"filename": "b.zip", "status": "restricted"},'
             ' {"filename": "gone.zip", "status": "cleared"}]}', encoding="utf-8")
-        for name in ("launcher.ps1", "common.ps1", "detect.ps1", "orbital-dock.jpg"):
+        for name in installer.LAUNCHER_FILES:
             write(self.kit / "launcher" / name, b"launcher fixture")
         self.catalog = [{"filename": "a.zip"}, {"filename": "b.zip"}]
 
@@ -733,14 +733,29 @@ class ProgressViewTests(unittest.TestCase):
 
 
 class ShortcutAndSupportTests(Fixture):
+    @unittest.skipUnless(os.name == "nt", "Windows desktop launcher")
+    def test_compiled_launcher_policy_and_game_arguments(self):
+        source = Path(installer.__file__).resolve().parent
+        compiler = Path(os.environ["SystemRoot"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+        with tempfile.TemporaryDirectory() as folder:
+            binary = Path(folder) / "LauncherTests.exe"
+            subprocess.run([str(compiler), "/nologo", "/main:LauncherTests", "/out:" + str(binary),
+                            str(source / "Launcher.cs"), str(source / "LauncherTests.cs")], check=True)
+            subprocess.run([str(binary), folder], check=True, timeout=30)
+
     @unittest.skipUnless(os.name == "nt", "Windows launcher dispatch")
     def test_installed_frontend_survives_removing_the_kit(self):
         engine = self.make_setup()
         source = self.kit / "launcher"
         for name in installer.LAUNCHER_FILES:
             write(source / name, b"fixture")
-        (source / "launcher.ps1").write_text(
-            'param($RuntimeRoot)\n[IO.File]::WriteAllText((Join-Path $RuntimeRoot "selected.txt"), $RuntimeRoot)')
+        compiler = Path(os.environ["SystemRoot"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+        # Record the arguments the shortcut passes without opening any windows.
+        stub = self.home / "stub.cs"
+        stub.write_text('class Stub { static void Main(string[] a) { if (a[1] == "Home") '
+                        'System.IO.File.WriteAllText("selected.txt", a[0]); } }')
+        subprocess.run([str(compiler), "/nologo", "/target:winexe", "/out:" + str(source / "BotFLauncher.exe"),
+                        str(stub)], check=True)
         launcher = installer.write_launcher(self.home)
         shutil.rmtree(source)
         subprocess.run(["cmd.exe", "/d", "/c", str(launcher)], cwd=self.home, check=True,
@@ -768,38 +783,29 @@ class ShortcutAndSupportTests(Fixture):
             self.assertIsNone(installer.create_shortcuts(self.home, engine))
             self.assertNotIn(installer.SHORTCUT_NAME, installer.finish_setup(self.home, engine, self.installed / "game"))
 
-    def test_a_firewall_rule_is_asked_for_when_a_network_type_lacks_one(self):
-        # Playtests 2026-12-06/07: Windows' first-host prompt allowed only
-        # Public networks, so a guest over Tailscale (Private) was refused.
-        engine = self.make_setup()
-        states = [({"Public"}, []), ({"Domain", "Private", "Public"}, [])]
-        with mock.patch.object(installer, "firewall_enabled", return_value=True),                 mock.patch.object(installer, "firewall_state", side_effect=states) as state,                 mock.patch.object(installer, "add_firewall_rule", return_value=True) as add:
-            note = installer.ensure_firewall_rule(engine)
-        add.assert_called_once_with(engine / "engine.exe")
-        self.assertEqual(state.call_count, 2)
-        self.assertIn("lets co-op guests reach this PC", note)
+    def test_cancel_host_keeps_installer_open(self):
+        app = mock.Mock(busy=False, handoff=None, ready_engine=self.make_setup(),
+                        kit_problems=[], buttons=[mock.Mock()])
+        with mock.patch.object(sys, "frozen", True, create=True), \
+                mock.patch.object(subprocess, "Popen") as start:
+            start.return_value.poll.return_value = 2
+            installer.Installer.launch(app)
+            self.assertEqual(start.call_args.args[0], [
+                str(self.kit / "launcher" / "BotFLauncher.exe"), str(app.ready_engine), "Host"])
+            app.root.after.call_args.args[1]()
+        self.assertIsNone(app.handoff)
+        app.close.assert_not_called()
+        app.buttons[0].configure.assert_called_with(state="normal")
+        app.status.set.assert_called_with("Hosting cancelled.")
 
-    def test_no_prompt_when_every_network_type_is_allowed(self):
+    def test_setup_only_requests_shortcut_creation(self):
         engine = self.make_setup()
-        with mock.patch.object(installer, "firewall_enabled", return_value=True),                 mock.patch.object(installer, "firewall_state", return_value=({"Domain", "Private", "Public"}, [])),                 mock.patch.object(installer, "add_firewall_rule") as add:
-            self.assertEqual(installer.ensure_firewall_rule(engine), "")
-        add.assert_not_called()
-
-    def test_a_declined_prompt_or_a_block_rule_is_reported_and_setup_goes_on(self):
-        engine = self.make_setup()
-        with mock.patch.object(installer, "firewall_enabled", return_value=True),                 mock.patch.object(installer, "firewall_state", return_value=(set(), ["engine.exe"])),                 mock.patch.object(installer, "add_firewall_rule", return_value=False):
-            note = installer.ensure_firewall_rule(engine)
-        self.assertIn("Verify existing setup", note)
-        self.assertIn("'engine.exe'", note)
-        with mock.patch.object(installer, "firewall_enabled", return_value=True),                 mock.patch.object(installer, "firewall_state", return_value=None),                 mock.patch.object(installer, "add_firewall_rule") as add:
-            self.assertEqual(installer.ensure_firewall_rule(engine), "")
-        add.assert_not_called()
-
-    def test_the_firewall_is_left_alone_when_run_from_source(self):
-        with mock.patch.dict(os.environ, {"BOTF_FIREWALL": ""}),                 mock.patch.object(installer, "_run_hidden") as run:
-            if not getattr(sys, "frozen", False):
-                self.assertEqual(installer.ensure_firewall_rule(self.make_setup()), "")
-        run.assert_not_called()
+        with mock.patch.object(installer, "shortcuts_enabled", return_value=True), \
+                mock.patch.object(installer, "_run_hidden") as run:
+            installer.finish_setup(self.home, engine, self.installed / "game")
+        run.assert_called_once()
+        self.assertEqual(run.call_args.args[0][1:], ["-NoProfile", "-NonInteractive", "-Command",
+                                                     installer.SHORTCUT_SCRIPT])
 
     def test_shortcuts_are_left_alone_when_run_from_source(self):
         with mock.patch.dict(os.environ, {"BOTF_SHORTCUTS": ""}), \

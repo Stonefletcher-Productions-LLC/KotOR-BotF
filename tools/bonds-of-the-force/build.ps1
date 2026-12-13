@@ -6,6 +6,8 @@
     [Parameter(Mandatory)][string]$ApprovedArchives,
     [Parameter(Mandatory)][string]$OutputDirectory,
     [string]$Python = 'python.exe',
+    [scriptblock]$SignFile,
+    [switch]$RequireSigned,
     [ValidatePattern('^[a-zA-Z0-9][a-zA-Z0-9.-]+\.zip$')]
     [string]$ZipName = 'Bonds-of-the-Force-Installer-Preview.zip'
 )
@@ -22,6 +24,20 @@ $engineArchive = [IO.Compression.ZipFile]::OpenRead($engine)
 try {
     $engineEntries = @($engineArchive.Entries | Where-Object FullName -Match '^[^/]+/engine\.exe$')
     if ($engineEntries.Count -ne 1) { throw 'Expected exactly one engine.exe in the engine package root.' }
+    if ($RequireSigned -or $SignFile) {
+        foreach ($name in 'engine.exe','texgen.exe') {
+            $entry = @($engineArchive.Entries | Where-Object FullName -Match ('^[^/]+/' + [regex]::Escape($name) + '$'))
+            if ($entry.Count -ne 1) { throw "Missing or ambiguous $name" }
+            $check = Join-Path $output ("check-" + [guid]::NewGuid() + ".exe")
+            [IO.Directory]::CreateDirectory($output) | Out-Null
+            try {
+                [IO.Compression.ZipFileExtensions]::ExtractToFile($entry[0], $check)
+                if ((Get-AuthenticodeSignature -LiteralPath $check).Status -ne 'Valid') {
+                    throw "Provide a signed and tested engine ZIP. Invalid signature on $name."
+                }
+            } finally { if (Test-Path -LiteralPath $check) { Remove-Item -LiteralPath $check } }
+        }
+    }
     $engineStream = $engineEntries[0].Open()
     try { $actualEngineHash = (Get-FileHash -InputStream $engineStream -Algorithm SHA256).Hash }
     finally { $engineStream.Dispose() }
@@ -62,6 +78,20 @@ if ($LASTEXITCODE) { throw 'PyInstaller failed.' }
 $utf8 = [Text.UTF8Encoding]::new($false)
 $launcherSource = Join-Path $source '..\package\files\scripts'
 $launcherDestination = New-Item -ItemType Directory -Path (Join-Path $package 'launcher')
+$launcherExe = Join-Path $launcherDestination.FullName 'BotFLauncher.exe'
+$compiler = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+& $compiler /nologo /target:winexe /platform:x64 /optimize+ "/win32icon:$source\installer.ico" "/out:$launcherExe" "$source\Launcher.cs"
+if ($LASTEXITCODE) { throw 'Launcher compilation failed.' }
+if ($RequireSigned -or $SignFile) {
+    foreach ($exe in $launcherExe, (Join-Path $package "$program.exe")) {
+        if ($SignFile) { & $SignFile $exe }
+        if ((Get-AuthenticodeSignature -LiteralPath $exe).Status -ne 'Valid') {
+            throw "Missing or invalid signature on $exe"
+        }
+    }
+} else {
+    Write-Warning 'Unsigned preview build. Do not describe this package as signed.'
+}
 foreach ($name in 'launcher.ps1','common.ps1','detect.ps1','orbital-dock.jpg') {
     Copy-Item -LiteralPath (Join-Path $launcherSource $name) -Destination $launcherDestination.FullName
 }

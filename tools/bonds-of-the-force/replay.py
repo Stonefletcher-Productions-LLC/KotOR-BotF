@@ -44,8 +44,8 @@ class ReplayError(Exception):
 
 PATCHER_MISSING = (
     "HoloPatcher.exe from Unique Sith Governor (USG1.2.7z) is missing or changed. "
-    "Antivirus often quarantines it: restore it from quarantine or add an exclusion "
-    "for the setup folder, then run setup again."
+    "Check your antivirus quarantine history and report the detection name and file hash. "
+    "Keep protection enabled and verify the download before retrying."
 )
 PATCHER_TIMEOUT = 900
 
@@ -297,8 +297,7 @@ class Replay:
                     raise ReplayError(
                         f"HoloPatcher did not finish step '{step}' ({source.name}) within "
                         f"{PATCHER_TIMEOUT // 60} minutes and was stopped. Antivirus scanning "
-                        "can slow it down: add an exclusion for the setup folder, then run "
-                        "setup again."
+                        "can slow it down. Check protection history and the setup log before retrying."
                     )
                 try:
                     stdout, stderr = result.communicate(timeout=min(10, remaining))
