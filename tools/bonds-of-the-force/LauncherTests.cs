@@ -23,7 +23,9 @@ class LauncherTests
         var request = Launcher.FirewallRequest(exe, 29001, "private");
         Check(request.FileName == Path.Combine(Environment.SystemDirectory, "netsh.exe"), "System utility");
         Check(request.Verb == "runas" && request.UseShellExecute, "Visible administrator consent");
-        Check(request.Arguments.EndsWith("dir=in action=allow program=\"" + exe +
+        // Hosted runners can supply an 8.3 TEMP path. Windows expands it when
+        // the request resolves the executable to its absolute path.
+        Check(request.Arguments.EndsWith("dir=in action=allow program=\"" + Path.GetFullPath(exe) +
             "\" protocol=UDP localport=29001 profile=private"), "Scoped rule");
         Reject(() => Launcher.FirewallRequest(exe, 0, "private"));
         Reject(() => Launcher.FirewallRequest(exe, 65536, "private"));

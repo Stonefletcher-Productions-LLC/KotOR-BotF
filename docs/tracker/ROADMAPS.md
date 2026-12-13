@@ -19,7 +19,7 @@ Host Three-Player was retired in favour of two-player co-op; saves made in it lo
 
 **Status guide** · **Verified** means the scenario described passed. **Needs validation** means more coverage is needed. **Untested** means the full milestone still lacks a qualifying run.
 
-**Issue snapshot (UTC)** 2026-12-08T22&#58;25&#58;25.777Z · **Evidence reviewed (UTC)** 2026-12-07T19&#58;21&#58;31.900Z
+**Issue snapshot (UTC)** 2026-12-08T22&#58;25&#58;25.777Z · **Evidence reviewed (UTC)** 2026-12-13T21&#58;14&#58;50.274Z
 
 ## Two players, four characters
 
@@ -81,7 +81,7 @@ Campaign progression, mods, networking, and release readiness affect the whole c
 
 ### Windows v0.2.22 host firewall update
 
-**Needs validation** · 197 installer tests passed. The installer, launcher and ZIP returned no local Defender detections. The package is unsigned. ZIP SHA-256 50fc67f4b9f2eb8d82048e9e4faca066f8e707ed5095281b27d7b509ac8ecd8d.
+**Needs validation** · 197 installer tests passed. The installer, launcher and ZIP returned no local Defender detections. All 204 clean installation steps completed and 21,386 resources matched. Upgrading from v0.2.21 and repairing a missing runtime file preserved a test save. On one PC a clean host and upgraded guest joined, moved, exchanged chat and rejoined via direct invite. The package is unsigned. ZIP SHA-256 50fc67f4b9f2eb8d82048e9e4faca066f8e707ed5095281b27d7b509ac8ecd8d.
 
 [#71](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/71)
 

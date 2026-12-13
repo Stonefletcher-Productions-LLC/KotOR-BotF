@@ -6,7 +6,7 @@
   "baselineAccepted": false,
   "acceptedRevision": null,
   "acceptedManifest": null,
-  "evidenceUpdatedAt": "2026-12-07T19:21:31.900Z",
+  "evidenceUpdatedAt": "2026-12-13T21:14:50.274Z",
   "summary": "Windows v0.2.22 adds a compiled launcher and optional host firewall configuration. Full campaign and cross-household playtesting remain open.",
   "gates": [
     {
@@ -93,7 +93,7 @@
       "title": "Windows v0.2.22 host firewall update",
       "issue": 71,
       "state": "test-pending",
-      "detail": "197 installer tests passed. The installer, launcher and ZIP returned no local Defender detections. The package is unsigned. ZIP SHA-256 50fc67f4b9f2eb8d82048e9e4faca066f8e707ed5095281b27d7b509ac8ecd8d."
+      "detail": "197 installer tests passed. The installer, launcher and ZIP returned no local Defender detections. All 204 clean installation steps completed and 21,386 resources matched. Upgrading from v0.2.21 and repairing a missing runtime file preserved a test save. On one PC a clean host and upgraded guest joined, moved, exchanged chat and rejoined via direct invite. The package is unsigned. ZIP SHA-256 50fc67f4b9f2eb8d82048e9e4faca066f8e707ed5095281b27d7b509ac8ecd8d."
     },
     {
       "title": "Windows v0.2.21 texture compatibility update",
