@@ -93,7 +93,7 @@
       "title": "Windows v0.2.22 host firewall update",
       "issue": 71,
       "state": "test-pending",
-      "detail": "197 installer tests passed. The installer, launcher and ZIP returned no local Defender detections. The package is unsigned. ZIP SHA-256 a420daf41a30e6a54ad42f5bd6010f0632b65b9b78cef1ffdcfa218f5559d592."
+      "detail": "197 installer tests passed. The installer, launcher and ZIP returned no local Defender detections. The package is unsigned. ZIP SHA-256 50fc67f4b9f2eb8d82048e9e4faca066f8e707ed5095281b27d7b509ac8ecd8d."
     },
     {
       "title": "Windows v0.2.21 texture compatibility update",
