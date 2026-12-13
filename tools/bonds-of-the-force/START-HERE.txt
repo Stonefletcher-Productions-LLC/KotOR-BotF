@@ -19,14 +19,9 @@ Extract the whole ZIP to a folder first (right-click it, Extract All), then
 run the installer from that folder. Do not run it from inside the ZIP: it
 needs the files beside it. Keep the installer files together.
 
-Windows may show "Windows protected your PC" the first time you open the
-installer or the game, because this preview is not code-signed. Select More
-info, then Run anyway. On Windows 11, Smart App Control can block unsigned
-apps outright, with no Run anyway option. The only way past it is to turn
-Smart App Control off in Windows Security > App & browser control. That is
-your choice: on some Windows versions it cannot be turned back on without
-reinstalling Windows. To confirm your download is intact, compare the ZIP
-with the SHA-256 value published alongside it.
+Compare the ZIP's SHA-256 with the checksum published on GitHub. If Windows
+or an antivirus product blocks a file, stop and keep protection enabled.
+Report the release, filename, detection name and scan link or hash.
 
 By default, setup goes in "<game drive>\Bonds of the Force", for example
 D:\Bonds of the Force when KotOR is installed on D:. An earlier setup in
@@ -35,8 +30,19 @@ being used. Choose another folder in Settings and support.
 
 Antivirus software sometimes quarantines HoloPatcher.exe, the mod patcher
 inside Unique Sith Governor (USG1.2.7z). If setup reports it missing or
-changed, restore it from quarantine or add an exclusion for the setup folder,
-then run setup again.
+changed, check protection history and verify the original download.
+
+Hosting and Windows Firewall
+Launch Game opens the host dialog. The default is Leave unchanged. If you
+need a rule, choose your network profile and confirm Allow and host. Windows
+asks for administrator approval to allow inbound UDP only for engine.exe
+on the displayed port (default 27015). Use the same port in your router
+settings and invite. Joining and solo play need no installer firewall rule.
+The optional rule persists. Review it in Windows Defender Firewall with
+Advanced Security under Inbound Rules, named "Bonds of the Force host UDP"
+followed by port and profile. Older "Bonds of the Force co-op (UDP)" rules
+can still allow broader access. Review the program path before retiring
+any old rule. The launcher never removes or overrides existing rules.
 
 Already set up?
 Open the installer and select Launch Game to host, or enter a host IP or invite and select Join. To check an existing installation,

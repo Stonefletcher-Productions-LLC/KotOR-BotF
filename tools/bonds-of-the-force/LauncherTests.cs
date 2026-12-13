@@ -1,0 +1,53 @@
+using System;
+using System.IO;
+using System.Text;
+using System.Linq;
+
+class LauncherTests
+{
+    static void Check(bool ok, string message)
+    {
+        if (!ok) throw new Exception(message);
+    }
+
+    static void Reject(Action action)
+    {
+        try { action(); } catch (ArgumentException) { return; }
+        throw new Exception("Unexpectedly accepted invalid input");
+    }
+
+    public static void Main(string[] args)
+    {
+        string root = args[0];
+        string exe = Path.Combine(root, "game folder", "engine.exe");
+        var request = Launcher.FirewallRequest(exe, 29001, "private");
+        Check(request.FileName == Path.Combine(Environment.SystemDirectory, "netsh.exe"), "System utility");
+        Check(request.Verb == "runas" && request.UseShellExecute, "Visible administrator consent");
+        Check(request.Arguments.EndsWith("dir=in action=allow program=\"" + exe +
+            "\" protocol=UDP localport=29001 profile=private"), "Scoped rule");
+        Reject(() => Launcher.FirewallRequest(exe, 0, "private"));
+        Reject(() => Launcher.FirewallRequest(exe, 65536, "private"));
+        Reject(() => Launcher.FirewallRequest(exe, 27015, "any"));
+        var rule = new { Enabled = true, Direction = 1, Action = 1, Protocol = 17, Profiles = 2,
+            LocalPorts = "29001", ApplicationName = exe, RemoteAddresses = "*", LocalAddresses = "*",
+            RemotePorts = "*", InterfaceTypes = "All", ServiceName = "" };
+        Check(Launcher.Matches(rule, exe, 29001, 2), "Existing rule");
+        Check(!Launcher.Matches(rule, exe, 27015, 2), "Unrelated port");
+        Check(!Launcher.Matches(rule, exe, 29001, 4), "Different network");
+        Check(!Launcher.Matches(rule, exe + "x", 29001, 2), "Different executable");
+        Check(Launcher.Arguments("host", 29001, null, "log").Contains("--host 29001 "), "Host port");
+        Check(Launcher.Arguments("join", 0, "[::1]:29001", "log").StartsWith("--join [::1]:29001 "), "Join");
+        Check(!Launcher.Arguments("solo", 0, null, "log").Contains("--host"), "Solo");
+        Reject(() => Launcher.Arguments("join", 0, "abc --host", "log"));
+        string config = Path.Combine(root, "reone.cfg");
+        File.WriteAllText(Path.Combine(root, "chitin.key"), "");
+        File.WriteAllLines(config, new[] {"game=" + root, "coop-name=Alex", "width=1920", "height=1080",
+            "[Game Options]", "width=1"}, Encoding.Default);
+        Launcher.PrepareConfig(root);
+        var first = File.ReadAllLines(config, Encoding.Default);
+        Check(first.Contains("coop-name=Alex") && first.Contains("borderless=1") &&
+            first.Last() == "width=1", "Preserve custom settings");
+        Launcher.PrepareConfig(root);
+        Check(first.SequenceEqual(File.ReadAllLines(config, Encoding.Default)), "Idempotent settings");
+    }
+}

@@ -7,7 +7,7 @@
   "acceptedRevision": null,
   "acceptedManifest": null,
   "evidenceUpdatedAt": "2026-12-07T19:21:31.900Z",
-  "summary": "The v0.2.21 Windows playtest reconciles clean installations and older HD texture sets. Both players need the same release. Full campaign and cross-household playtesting remain open.",
+  "summary": "Windows v0.2.22 is in testing. Hosting now offers an optional firewall rule for one UDP port and network profile. Full campaign and cross-household playtesting remain open.",
   "gates": [
     {
       "id": "tutorial",
@@ -85,10 +85,16 @@
         39,
         71
       ],
-      "detail": "The v0.2.21 reference covers 21,386 resources. It matches the recorded legacy stack after removal of twelve superseded textures. The installer stages an updated copy, checks its resource fingerprint, and carries campaign saves forward. The Windows engine comes from v0.2.20 (60e97b1e5)."
+      "detail": "The compiled launcher starts host, guest and solo games. Setup and verification leave the firewall alone. Signing, clean installation, upgrade and a two-PC hosting test remain open."
     }
   ],
   "receipts": [
+    {
+      "title": "Windows v0.2.22 host firewall preview",
+      "issue": 71,
+      "state": "test-pending",
+      "detail": "The compiled launcher starts host, guest and solo games. Setup and verification leave the firewall alone. Signing, clean installation, upgrade and a two-PC hosting test remain open."
+    },
     {
       "title": "Windows v0.2.21 texture compatibility update",
       "issue": 71,

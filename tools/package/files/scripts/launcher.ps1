@@ -374,7 +374,7 @@ $joinButton.Add_Click({
 $codeBox.Add_KeyDown({ if ($_.KeyCode -eq "Enter" -and $joinButton.Enabled) { $_.SuppressKeyPress = $true; $joinButton.PerformClick() } })
 $soloButton.Add_Click({ Start-Game "solo" @() })
 $reportButton.Add_Click({
-    Start-Process -FilePath "powershell" -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$(Join-Path $Root 'scripts/report.ps1')`"") -WorkingDirectory $Root
+    Start-Process -FilePath (Join-Path $PSHOME "powershell.exe") -ArgumentList @("-NoProfile", "-ExecutionPolicy", "RemoteSigned", "-File", "`"$(Join-Path $Root 'scripts/report.ps1')`"") -WorkingDirectory $Root
 })
 
 $texgenTimer = New-Object System.Windows.Forms.Timer

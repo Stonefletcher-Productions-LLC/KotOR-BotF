@@ -59,6 +59,8 @@ Developed against the KOTOR Community Portal mod build. File verification checks
 | **Mods** | The same community mods and options. See [mod compatibility](#mod-compatibility) |
 | **System** | Windows. Each player hosts or joins from their own PC |
 
+**v0.2.22 preview.** Setup and verification no longer request firewall changes. The compiled Windows launcher lets hosts choose a UDP port and optionally allow it for one network profile. The default leaves Windows Firewall unchanged. Existing rules, including broad rules from older versions, remain in place. See the [hosting instructions](tools/bonds-of-the-force/START-HERE.txt) before upgrading.
+
 **Windows playtest download.** The [v0.2.21 Windows installer](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases/tag/installer-v0.2.21) brings clean and upgraded games onto the same HD texture set. Update both PCs before connecting. If your setup has the older textures, choose **Update setup** and allow about 27 GB of free space for a verified game copy. Your campaign saves carry forward. For internet play, use the in-game [port forwarding guide](docs/PORT_FORWARDING.md) or [Tailscale instructions](docs/PLAYTEST.md#play-over-tailscale).
 
 ## Who plays whom?

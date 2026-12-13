@@ -33,6 +33,18 @@ with the release filename. The build writes its matching `.sha256` file.
 
     .\build.ps1 -EngineZip C:\path\to\engine.zip -EngineCommit $commit -EngineExeSha256 $engineHash -EngineZipSha256 $zipHash -ApprovedArchives C:\path\to\archives -OutputDirectory C:\path\to\build -Python C:\path\to\python.exe
 
+The Windows build uses the .NET Framework 4.x compiler for BotFLauncher.exe.
+Host, join and solo launch directly. Advanced settings still use Windows
+PowerShell with RemoteSigned. Build the engine package with the matching
+tools/package/files scripts. A preview without signing credentials is unsigned.
+
+For signed builds, sign engine.exe and texgen.exe in the engine build first,
+then test and hash that archive. Pass -RequireSigned and -SignFile to build.ps1.
+The script block receives one absolute path per call (launcher and installer).
+Use the approved signing provider with timestamping and throw on failure.
+The build verifies all four Authenticode signatures before creating the ZIP.
+Never put signing secrets in arguments or source control.
+
 Publish the Windows installer ZIP with a SHA-256 checksum on GitHub Releases.
 Build it from the tagged installer source and the engine named in START-HERE.txt.
 Before publishing, run the full replay on a clean English Steam copy, pass the

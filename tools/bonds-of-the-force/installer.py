@@ -1007,7 +1007,7 @@ def cleared_archives(catalog):
                   if entry.get("status") == "cleared" and entry.get("filename") in inputs)
 
 
-LAUNCHER_FILES = ("launcher.ps1", "common.ps1", "detect.ps1", "orbital-dock.jpg")
+LAUNCHER_FILES = ("BotFLauncher.exe", "launcher.ps1", "common.ps1", "detect.ps1", "orbital-dock.jpg")
 
 
 def kit_problems(catalog):
@@ -1207,8 +1207,8 @@ start "Bonds of the Force" cmd /c "echo No verified Bonds of the Force engine wa
 exit /b 1
 :launch
 cd /d "%BOTF_INSTALLED%%BOTF_ENGINE%"
-if exist "%~dp0launcher-ui\launcher.ps1" (
-    powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "%~dp0launcher-ui\launcher.ps1" -RuntimeRoot "%CD%"
+if exist "%~dp0launcher-ui\BotFLauncher.exe" (
+    "%~dp0launcher-ui\BotFLauncher.exe" "%CD%" Home
     exit /b
 )
 call "%BOTF_INSTALLED%%BOTF_ENGINE%\Play KotOR Co-op.cmd"
@@ -1301,7 +1301,7 @@ def create_shortcuts(home, engine):
                            BOTF_RUNTIME_LAUNCHER=RUNTIME_LAUNCHER,
                            BOTF_ICON=f"{icon},0" if icon.is_file() else "")
         powershell = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
-        result = _run_hidden([str(powershell), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+        result = _run_hidden([str(powershell), "-NoProfile", "-NonInteractive",
                               "-Command", SHORTCUT_SCRIPT], env=environment)
         if result.returncode != 0:
             return None
@@ -1311,140 +1311,6 @@ def create_shortcuts(home, engine):
                 if line.startswith(("repointed ", "removed "))]
     except Exception:
         return None
-
-
-FIREWALL_RULE_NAME = "Bonds of the Force co-op (UDP)"
-FIREWALL_PROFILES = ("Domain", "Private", "Public")
-
-# Reads, without administrator rights, which networks Windows Firewall lets
-# UDP in to engine.exe on, and which inbound rules block it. Prints
-# "allowed <profile>" and "blocked <rule name>" lines.
-FIREWALL_CHECK_SCRIPT = r"""
-$ErrorActionPreference = 'Stop'
-$rules = @(Get-NetFirewallApplicationFilter -Program $env:BOTF_ENGINE_EXE -ErrorAction SilentlyContinue |
-    Get-NetFirewallRule -ErrorAction SilentlyContinue |
-    Where-Object { $_.Enabled -eq 'True' -and $_.Direction -eq 'Inbound' })
-foreach ($rule in $rules) {
-    $protocol = [string](($rule | Get-NetFirewallPortFilter).Protocol)
-    if ($protocol -ne 'UDP' -and $protocol -ne 'Any') { continue }
-    if ([string]$rule.Action -eq 'Block') { "blocked " + $rule.DisplayName; continue }
-    $profile = [string]$rule.Profile
-    if ($profile -eq 'Any') { $profile = 'Domain, Private, Public' }
-    foreach ($name in ($profile -split ',\s*')) { if ($name) { "allowed " + $name } }
-}
-"""
-
-
-def firewall_enabled():
-    """The packaged installer manages the firewall rule; a run from source only with BOTF_FIREWALL=1."""
-    return os.name == "nt" and (getattr(sys, "frozen", False) or os.environ.get("BOTF_FIREWALL") == "1")
-
-
-def _powershell():
-    return Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
-
-
-def firewall_state(exe):
-    """(allowed profiles, blocking rule names) for inbound UDP to exe, or None
-    when Windows would not say. Never raises."""
-    try:
-        result = _run_hidden([str(_powershell()), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-                              "-Command", FIREWALL_CHECK_SCRIPT], env=dict(os.environ, BOTF_ENGINE_EXE=str(exe)))
-        if result.returncode != 0:
-            return None
-        allowed, blocked = set(), []
-        for line in (result.stdout or b"").decode("utf-8", errors="replace").splitlines():
-            kind, _, value = line.strip().partition(" ")
-            if kind == "allowed" and value in FIREWALL_PROFILES:
-                allowed.add(value)
-            elif kind == "blocked" and value:
-                blocked.append(value)
-        return allowed, blocked
-    except Exception:
-        return None
-
-
-def _encoded_powershell(script):
-    import base64
-    return base64.b64encode(script.encode("utf-16-le")).decode("ascii")
-
-
-def add_firewall_rule(exe):
-    """Ask Windows (one administrator prompt) for an inbound UDP rule for exe
-    on every network type, replacing this installer's earlier rule. True once
-    the elevated step succeeded; False when it was declined or failed. Never
-    raises."""
-    try:
-        quoted_exe = str(exe).replace("'", "''")
-        quoted_name = FIREWALL_RULE_NAME.replace("'", "''")
-        elevated = (
-            "$ErrorActionPreference = 'Stop'\n"
-            f"Remove-NetFirewallRule -DisplayName '{quoted_name}' -ErrorAction SilentlyContinue\n"
-            f"New-NetFirewallRule -DisplayName '{quoted_name}' -Direction Inbound -Action Allow "
-            f"-Program '{quoted_exe}' -Protocol UDP -Profile Any | Out-Null\n"
-        )
-        # The prompt's own process runs the step; its exit code comes back
-        # through -PassThru. A declined prompt makes Start-Process throw.
-        outer = (
-            "$ErrorActionPreference = 'Stop'\n"
-            "$p = Start-Process -FilePath $env:BOTF_POWERSHELL -Verb RunAs -Wait -PassThru -WindowStyle Hidden "
-            "-ArgumentList '-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-EncodedCommand',"
-            f"'{_encoded_powershell(elevated)}'\n"
-            "exit $p.ExitCode\n"
-        )
-        result = _run_hidden([str(_powershell()), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-                              "-Command", outer], timeout=300,
-                             env=dict(os.environ, BOTF_POWERSHELL=str(_powershell())))
-        return result.returncode == 0
-    except Exception:
-        return False
-
-
-def ensure_firewall_rule(engine, log=None):
-    """Make sure co-op guests can reach a host on any network type: Windows
-    Firewall must let UDP in to engine.exe on Domain, Private and Public
-    networks. Windows' own prompt at the first host covers only the network
-    type picked then (often Public), and Tailscale counts as Private, so
-    guests over Tailscale or the internet were refused (playtests 2026-12-06
-    and 2026-12-07; the rule was added by hand). The engine's path stays the
-    same across updates (extract_engine), so one rule lasts. Returns a note
-    for the completion message, or ""; never raises."""
-    if engine is None or not firewall_enabled():
-        return ""
-    exe = engine / "engine.exe"
-    state = firewall_state(exe)
-    if state is None:
-        append_log(log, "Could not read Windows Firewall's rules for the engine; left them as they are")
-        return ""
-    allowed, blocked = state
-    missing = [name for name in FIREWALL_PROFILES if name not in allowed]
-    note = ""
-    if missing:
-        append_log(log, f"Windows Firewall does not let co-op (UDP) in to {exe} on {', '.join(missing)} networks; "
-                        "asking Windows for permission to add a rule")
-        if add_firewall_rule(exe):
-            after = firewall_state(exe)
-            still = [name for name in FIREWALL_PROFILES if after is None or name not in after[0]]
-            if still:
-                append_log(log, f"The firewall rule was added, but {', '.join(still)} networks still show no rule for the engine")
-            else:
-                append_log(log, f'Added the Windows Firewall rule "{FIREWALL_RULE_NAME}": co-op (UDP) in to {exe} on every network type')
-                note = "Windows Firewall now lets co-op guests reach this PC on any network."
-        else:
-            append_log(log, "Windows Firewall was not changed: the permission prompt was declined or failed")
-            note = ("Windows Firewall was not updated, so guests may not reach you when you host. "
-                    "To try again, select Verify existing setup in Settings and support and allow the prompt.")
-    else:
-        append_log(log, f"Windows Firewall lets co-op (UDP) in to {exe} on every network type")
-    if blocked:
-        # Left alone: a block rule is the player's own choice (or a "Cancel"
-        # at Windows' prompt). It wins over any allow rule, so say so.
-        append_log(log, f"Windows Firewall rules that block the engine: {'; '.join(blocked)}")
-        note = (note + " " if note else "") + (
-            "A Windows Firewall rule blocks the game, so guests cannot reach you when you host. "
-            "Open Windows Defender Firewall > Advanced settings > Inbound Rules and delete or disable "
-            f"the blocking rule{'s' if len(blocked) > 1 else ''} named {', '.join(repr(name) for name in blocked)}.")
-    return note
 
 
 COOP_PREWARM_SECONDS = 30 * 60
@@ -1530,9 +1396,6 @@ def finish_setup(home, engine, game, log=None):
         return ""
     append_log(log, f"Current engine: {engine}")
     remember_home(home)
-    firewall_note = ensure_firewall_rule(engine, log)
-    if firewall_note:
-        notes.append(firewall_note)
     try:
         launcher = write_launcher(home)
         append_log(log, f"Wrote the setup folder's launcher {launcher}")
@@ -2854,16 +2717,21 @@ class Installer:
         scripts = HERE / "launcher"
         if not getattr(sys, "frozen", False) and not scripts.is_dir():
             scripts = HERE.parent / "package" / "files" / "scripts"
-        command = ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-                   "-File", str(scripts / "launcher.ps1"), "-RuntimeRoot", str(self.ready_engine),
-                   "-LaunchAction", action]
+        command = [str(scripts / "BotFLauncher.exe"), str(self.ready_engine), action]
+        if not getattr(sys, "frozen", False) and not Path(command[0]).is_file():
+            # Source checkouts can use the unpackaged developer frontend.
+            command = [str(Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"),
+                       "-NoProfile", "-NonInteractive", "-File", str(scripts / "launcher.ps1"),
+                       "-RuntimeRoot", str(self.ready_engine), "-LaunchAction", action]
+            if action == "Join":
+                command.append("-Address")
         if action == "Join":
             address = self.address.get().strip()
             if not re.fullmatch(r"(?:[A-Za-z0-9][A-Za-z0-9,.:\[\]-]*|\[[0-9a-fA-F:]+\](?::[0-9]+)?)", address):
                 self.status.set("Enter a host IP, invite or join code.")
                 self.address.focus_set()
                 return
-            command.extend(["-Address", address])
+            command.append(address)
         try:
             # Existing verified setups can already use the current engine and
             # bypass finish_setup. Update their stable shortcut on first play.
@@ -2897,7 +2765,9 @@ class Installer:
             for button in self.buttons:
                 button.configure(state="normal")
             self.refresh()
-            if code:
+            if code == 2:
+                self.status.set("Hosting cancelled.")
+            elif code:
                 self.status.set("Could not start the game. Check game settings and try again.")
         self.root.after(150, finished)
 
