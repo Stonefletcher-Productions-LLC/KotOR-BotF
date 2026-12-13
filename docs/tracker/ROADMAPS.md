@@ -9,7 +9,7 @@ Pick a mode, see what has been playtested, and find the next scenario that needs
 
 ## Where things stand
 
-Windows v0.2.22 is in testing. Hosting now offers an optional firewall rule for one UDP port and network profile. Full campaign and cross-household playtesting remain open.
+Windows v0.2.22 adds a compiled launcher and optional host firewall configuration. Full campaign and cross-household playtesting remain open.
 
 | Mode | How to start | Who controls whom |
 | --- | --- | --- |
@@ -60,7 +60,7 @@ Campaign progression, mods, networking, and release readiness affect the whole c
 | Complete campaign | **Untested** | Two Windows PCs cleared the courtyard and completed the earned Hawk scene. Two local peers completed the Leviathan rescue before a party defeat near the bridge. The v0.2.0 Release runtime passed the normal Malak-door approach and reached credits from a separate late-duel save. The uninterrupted Star Forge route and full campaign acceptance remain open. [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) · [#30](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/30) · [#41](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/41) · [#67](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/67) |
 | Two-computer LAN play | **Verified** | The exact combined build passed physical Ethernet join, movement, story transitions and save/reload on two PCs. Three-PC validation remains open. [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) · [#38](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/38) |
 | Cross-household internet play | **Needs validation** | Merged PRs &#35;45, &#35;47 and &#35;50 add direct peer invites, Tailscale fallback, temporary UPnP mapping and a dual-route invite. Local tests verified invite and transport behavior. A campaign session across separate households and a successful real-router mapping remain pending. [#38](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/38) · [#46](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/46) · [#49](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/49) |
-| Reproducible release | **Needs validation** | The compiled launcher starts host, guest and solo games. Setup and verification leave the firewall alone. Signing, clean installation, upgrade and a two-PC hosting test remain open. [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) · [#39](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/39) · [#71](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/71) |
+| Reproducible release | **Needs validation** | The unsigned Windows playtest uses the same engine executable and resource set as v0.2.21. The installer and launcher passed local Defender scans. Live firewall approval and a two-PC session remain unverified. [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) · [#39](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/39) · [#71](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/71) |
 
 ### Open work for this roadmap
 
@@ -79,9 +79,9 @@ Campaign progression, mods, networking, and release readiness affect the whole c
 
 ## Playtest evidence
 
-### Windows v0.2.22 host firewall preview
+### Windows v0.2.22 host firewall update
 
-**Needs validation** · The compiled launcher starts host, guest and solo games. Setup and verification leave the firewall alone. Signing, clean installation, upgrade and a two-PC hosting test remain open.
+**Needs validation** · 197 installer tests passed. The installer, launcher and ZIP returned no local Defender detections. The package is unsigned. ZIP SHA-256 a420daf41a30e6a54ad42f5bd6010f0632b65b9b78cef1ffdcfa218f5559d592.
 
 [#71](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/71)
 

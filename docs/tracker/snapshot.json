@@ -7,7 +7,7 @@
   "acceptedRevision": null,
   "acceptedManifest": null,
   "evidenceUpdatedAt": "2026-12-07T19:21:31.900Z",
-  "summary": "Windows v0.2.22 is in testing. Hosting now offers an optional firewall rule for one UDP port and network profile. Full campaign and cross-household playtesting remain open.",
+  "summary": "Windows v0.2.22 adds a compiled launcher and optional host firewall configuration. Full campaign and cross-household playtesting remain open.",
   "gates": [
     {
       "id": "tutorial",
@@ -85,15 +85,15 @@
         39,
         71
       ],
-      "detail": "The compiled launcher starts host, guest and solo games. Setup and verification leave the firewall alone. Signing, clean installation, upgrade and a two-PC hosting test remain open."
+      "detail": "The unsigned Windows playtest uses the same engine executable and resource set as v0.2.21. The installer and launcher passed local Defender scans. Live firewall approval and a two-PC session remain unverified."
     }
   ],
   "receipts": [
     {
-      "title": "Windows v0.2.22 host firewall preview",
+      "title": "Windows v0.2.22 host firewall update",
       "issue": 71,
       "state": "test-pending",
-      "detail": "The compiled launcher starts host, guest and solo games. Setup and verification leave the firewall alone. Signing, clean installation, upgrade and a two-PC hosting test remain open."
+      "detail": "197 installer tests passed. The installer, launcher and ZIP returned no local Defender detections. The package is unsigned. ZIP SHA-256 a420daf41a30e6a54ad42f5bd6010f0632b65b9b78cef1ffdcfa218f5559d592."
     },
     {
       "title": "Windows v0.2.21 texture compatibility update",
