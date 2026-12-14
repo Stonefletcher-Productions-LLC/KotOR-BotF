@@ -1,3 +1,4 @@
+import { realpathSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -186,4 +187,13 @@ async function build() {
   console.log(`Tracker written to ${path.join(output, 'index.html')} (${snapshot.issues.length} issues; ${snapshot.source}; ${snapshot.generatedAt})`);
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await build();
+const isMain = Boolean(process.argv[1]) && (() => {
+  try {
+    const a = realpathSync(process.argv[1]);
+    const b = realpathSync(fileURLToPath(import.meta.url));
+    return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
+  } catch {
+    return false;
+  }
+})();
+if (isMain) await build();
