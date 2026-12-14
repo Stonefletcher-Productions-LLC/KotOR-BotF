@@ -56,6 +56,104 @@ class TextureUpgradeTests(unittest.TestCase):
             self.assertEqual(texture.read_bytes(), b"custom replacement")
             self.assertEqual(installer.setup_game(installed), game)
             self.assertEqual(list(home.glob(".b-*")), [])
+            self.assertEqual(list(home.glob(".legacy-tex-*")), [])
+
+    def test_in_place_upgrade_moves_only_legacy_textures_and_keeps_external_game(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            home = root / "setup"
+            installed = home / "installed"
+            installed.mkdir(parents=True)
+            game = root / "external"
+            override = game / "Override"
+            override.mkdir(parents=True)
+            (installed / "external-game.txt").write_text(str(game), encoding="utf-8")
+            name = next(iter(installer.LEGACY_TEXTURES))
+            payload = b"legacy texture payload"
+            expected = hashlib.sha256(payload).hexdigest()
+            texture = override / name
+            texture.write_bytes(payload)
+            keep = override / "keep_me.tga"
+            keep.write_bytes(b"keep")
+            verified_paths = []
+            def fake_worker(_log, cmd, target, *_args, progress=None):
+                verified_paths.append((cmd, Path(target)))
+                self.assertFalse(texture.exists())
+                self.assertTrue(keep.is_file())
+            with mock.patch.dict(installer.LEGACY_TEXTURES, {name: expected}, clear=True), \
+                    mock.patch.object(installer, "run_worker", side_effect=fake_worker), \
+                    mock.patch.object(installer, "copy_game", side_effect=AssertionError("copied whole game")):
+                backup = installer.upgrade_legacy_textures(home, game, home / "log", lambda _: None)
+            self.assertEqual(verified_paths, [("verify", game)])
+            self.assertFalse(texture.exists())
+            self.assertEqual(keep.read_bytes(), b"keep")
+            self.assertEqual(backup, home / installer.LEGACY_TEXTURES_BACKUP)
+            self.assertEqual((backup / name).read_bytes(), payload)
+            self.assertEqual(installer.setup_game(installed), game)
+            self.assertFalse((installed / "game").exists())
+            self.assertEqual(list(home.glob(".legacy-tex-*")), [])
+
+    def test_failed_verification_restores_moved_textures_and_marks_failure(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            home = root / "setup"
+            installed = home / "installed"
+            installed.mkdir(parents=True)
+            game = root / "external"
+            override = game / "Override"
+            override.mkdir(parents=True)
+            items = list(installer.LEGACY_TEXTURES)[:2]
+            patched = {}
+            for index, name in enumerate(items):
+                data = f"legacy-{index}".encode()
+                (override / name).write_bytes(data)
+                patched[name] = hashlib.sha256(data).hexdigest()
+            failure = installer.WorkerFailed(installer.VERIFY_MISMATCH)
+            with mock.patch.dict(installer.LEGACY_TEXTURES, patched, clear=True), \
+                    mock.patch.object(installer, "run_worker", side_effect=failure):
+                with self.assertRaises(installer.VerificationFailed) as caught:
+                    installer.upgrade_legacy_textures(home, game, home / "verify.log", lambda _: None)
+            self.assertIn(installer.REPAIR_HINT, str(caught.exception))
+            self.assertTrue((installed / "verification-failed.txt").is_file())
+            for index, name in enumerate(items):
+                self.assertEqual((override / name).read_bytes(), f"legacy-{index}".encode())
+            self.assertEqual(list(home.glob(".legacy-tex-*")), [])
+            self.assertFalse((home / installer.LEGACY_TEXTURES_BACKUP).exists())
+
+    def test_cancelled_verification_restores_moved_textures_without_marking_failure(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            home = root / "setup"
+            installed = home / "installed"
+            installed.mkdir(parents=True)
+            game = root / "external"
+            override = game / "Override"
+            override.mkdir(parents=True)
+            name = next(iter(installer.LEGACY_TEXTURES))
+            payload = b"cancel-me"
+            (override / name).write_bytes(payload)
+            with mock.patch.dict(installer.LEGACY_TEXTURES, {name: hashlib.sha256(payload).hexdigest()}, clear=True), \
+                    mock.patch.object(installer, "run_worker", side_effect=installer.acquire.SetupCancelled()):
+                with self.assertRaises(installer.acquire.SetupCancelled):
+                    installer.upgrade_legacy_textures(home, game, home / "verify.log", lambda _: None)
+            self.assertEqual((override / name).read_bytes(), payload)
+            self.assertFalse((installed / "verification-failed.txt").exists())
+            self.assertEqual(list(home.glob(".legacy-tex-*")), [])
+
+    def test_cross_volume_move_falls_back_to_copy_and_unlink(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = root / "src" / "tex.tpc"
+            destination = root / "dst" / "tex.tpc"
+            source.parent.mkdir()
+            source.write_bytes(b"cross-drive")
+            os.chmod(source, 0o444)
+            exdev = OSError(18, "Invalid cross-device link")
+            exdev.winerror = 17
+            with mock.patch.object(installer, "rename_with_retry", side_effect=exdev):
+                installer._move_file(source, destination)
+            self.assertFalse(source.exists())
+            self.assertEqual(destination.read_bytes(), b"cross-drive")
 
 
 class CoopCacheCarryTests(unittest.TestCase):
@@ -409,6 +507,20 @@ class VerifyTests(Fixture):
         app.continue_setup()
         app.install.assert_called_once_with(launch_after=True)
         app.verify_existing.assert_not_called()
+
+    def test_subsequent_update_cleans_up_previous_legacy_texture_backup(self):
+        self.make_setup()
+        old_backup = write(self.home / installer.LEGACY_TEXTURES_BACKUP / "lts_kataarn.tpc", b"old").parent
+        app = self.app()
+        with mock.patch.object(installer, "running_engines", return_value=[]):
+            app.verify_existing()
+        task, _ = app.tasks[0]
+        with mock.patch.object(installer, "run_worker"), \
+                mock.patch.object(installer, "prewarm_coop", return_value=True), \
+                mock.patch.object(installer, "create_shortcuts", return_value=[]):
+            result = task(lambda _: None)
+        self.assertIn("passed verification", result)
+        self.assertFalse(old_backup.exists())
 
 
 class RunTaskTests(unittest.TestCase):
@@ -798,6 +910,22 @@ class ShortcutAndSupportTests(Fixture):
         app.buttons[0].configure.assert_called_with(state="normal")
         app.status.set.assert_called_with("Hosting cancelled.")
 
+    def test_launch_refreshes_launcher_and_release_file_when_packaged_release_changes(self):
+        engine = self.make_setup()
+        for name in installer.LAUNCHER_FILES:
+            write(self.kit / "launcher" / name, b"v23")
+        (engine / installer.RELEASE_FILE).write_text("release v0.2.22\n", encoding="ascii")
+        app = mock.Mock(busy=False, handoff=None, ready_engine=engine,
+                        kit_problems=[], buttons=[mock.Mock()],
+                        paths=lambda: (self.home, self.home / "archives"))
+        with mock.patch.object(sys, "frozen", True, create=True), \
+                mock.patch.object(installer, "release_name", return_value="v0.2.23"), \
+                mock.patch.object(subprocess, "Popen") as start:
+            start.return_value.poll.return_value = 0
+            installer.Installer.launch(app)
+        self.assertEqual((engine / installer.RELEASE_FILE).read_text(encoding="ascii"), "release v0.2.23\n")
+        self.assertEqual((self.home / "launcher-ui" / "BotFLauncher.exe").read_bytes(), b"v23")
+
     def test_setup_only_requests_shortcut_creation(self):
         engine = self.make_setup()
         with mock.patch.object(installer, "shortcuts_enabled", return_value=True), \
@@ -949,10 +1077,6 @@ class ReadinessTests(Fixture):
         config.write_text(f"game={self.installed / 'game'}\nk2merge=0\nhud=k2\n",
                           encoding="mbcs" if os.name == "nt" else "utf-8")
         self.assertEqual(installer.ready_engine(self.installed, self.installed / "game"), engine)
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class CoopPrewarmTests(unittest.TestCase):
@@ -1153,3 +1277,7 @@ class VerifyCacheTests(unittest.TestCase):
         mismatch = subprocess.run(verify, capture_output=True, text=True)
         self.assertEqual(mismatch.returncode, 1)
         self.assertEqual(cache.read_bytes(), before)
+
+
+if __name__ == "__main__":
+    unittest.main()

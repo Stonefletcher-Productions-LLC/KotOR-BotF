@@ -6,12 +6,13 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Windows.Forms;
 using System.Reflection;
 
-[assembly: AssemblyVersion("0.2.22.0")]
+[assembly: AssemblyVersion("0.2.23.0")]
 [assembly: AssemblyTitle("Bonds of the Force Launcher")]
 [assembly: AssemblyCompany("Stonefletcher Productions LLC")]
 
@@ -23,14 +24,50 @@ internal static class Launcher
     static string Engine { get { return Path.Combine(root, "engine.exe"); } }
     static string Title = "KotOR: Bonds of the Force";
 
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct DEVMODE
+    {
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmDeviceName;
+        public short dmSpecVersion, dmDriverVersion, dmSize, dmDriverExtra;
+        public int dmFields, dmPositionX, dmPositionY, dmDisplayOrientation, dmDisplayFixedOutput;
+        public short dmColor, dmDuplex, dmYResolution, dmTTOption, dmCollate;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmFormName;
+        public short dmLogPixels;
+        public int dmBitsPerPel, dmPelsWidth, dmPelsHeight, dmDisplayFlags, dmDisplayFrequency;
+        public int dmICMMethod, dmICMIntent, dmMediaType, dmDitherType, dmReserved1, dmReserved2, dmPanningWidth, dmPanningHeight;
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern bool EnumDisplaySettings(string device, int mode, ref DEVMODE dm);
+
+    internal static Size DisplayResolution()
+    {
+        var dm = new DEVMODE { dmSize = (short)Marshal.SizeOf(typeof(DEVMODE)) };
+        if (EnumDisplaySettings(null, -1, ref dm) && dm.dmPelsWidth > 0 && dm.dmPelsHeight > 0)
+            return new Size(dm.dmPelsWidth, dm.dmPelsHeight);
+        return Screen.PrimaryScreen.Bounds.Size;
+    }
+
+    internal static string FormatReleaseTitle(string raw)
+    {
+        string text = (raw ?? "").Trim();
+        text = Regex.Replace(text, @"^(?:release|build)\s+", "", RegexOptions.IgnoreCase);
+        return text.Length == 0 ? Title : Title + " - " + text;
+    }
+
     static Form Window(string title, int width, int height)
     {
-        return new Form {
+        var form = new Form {
             Text = title, StartPosition = FormStartPosition.CenterScreen,
             Font = new Font("Segoe UI", 10), ClientSize = new Size(width, height),
             FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false,
             BackColor = Color.FromArgb(16, 23, 33), ForeColor = Color.WhiteSmoke
         };
+        try {
+            var icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+            if (icon != null) form.Icon = icon;
+        } catch { }
+        return form;
     }
 
     static Button ActionButton(Form form, string text, int x, int y, int width, Action action)
@@ -118,6 +155,7 @@ internal static class Launcher
                 Play("host", udp, null);
                 dialog.DialogResult = DialogResult.OK;
             });
+            dialog.AcceptButton = start;
             network.SelectedIndexChanged += delegate { start.Text = network.SelectedIndex > 0 ? "Allow and host" : "Host game"; };
             return dialog.ShowDialog() == DialogResult.OK;
         }
@@ -174,8 +212,9 @@ internal static class Launcher
             additions.Add("borderless=1");
             additions.Add("fullscreen=0");
         }
-        if (!keys.ContainsKey("width")) additions.Add("width=" + Screen.PrimaryScreen.Bounds.Width);
-        if (!keys.ContainsKey("height")) additions.Add("height=" + Screen.PrimaryScreen.Bounds.Height);
+        var desktop = DisplayResolution();
+        if (!keys.ContainsKey("width")) additions.Add("width=" + desktop.Width);
+        if (!keys.ContainsKey("height")) additions.Add("height=" + desktop.Height);
         if (additions.Count == 0) return;
         lines.InsertRange(top, additions);
         string temp = path + "." + Guid.NewGuid().ToString("N");
@@ -233,7 +272,7 @@ internal static class Launcher
             root = Path.GetFullPath(args[0]);
             if (!File.Exists(Engine)) throw new IOException("Verify the game in the installer first.");
             string release = Path.Combine(root, "INSTALLER-RELEASE.txt");
-            if (File.Exists(release)) Title += " - " + File.ReadAllText(release).Trim();
+            if (File.Exists(release)) Title = FormatReleaseTitle(File.ReadAllText(release));
             switch (args[1]) {
                 case "Host": return Host() ? 0 : 2;
                 case "Join": Play("join", 0, args[2]); break;

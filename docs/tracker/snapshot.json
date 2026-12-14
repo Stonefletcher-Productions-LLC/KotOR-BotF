@@ -6,8 +6,8 @@
   "baselineAccepted": false,
   "acceptedRevision": null,
   "acceptedManifest": null,
-  "evidenceUpdatedAt": "2026-12-13T21:14:50.274Z",
-  "summary": "Windows v0.2.22 adds a compiled launcher and optional host firewall configuration. Full campaign and cross-household playtesting remain open.",
+  "evidenceUpdatedAt": "2026-12-14T20:22:00.000Z",
+  "summary": "Windows v0.2.23 upgrades legacy textures in place with rollback instead of copying the game, and fixes launcher DPI sizing, icon, title, and release refresh. Full campaign and cross-household playtesting remain open.",
   "gates": [
     {
       "id": "tutorial",
@@ -85,10 +85,16 @@
         39,
         71
       ],
-      "detail": "The unsigned Windows playtest uses the same engine executable and resource set as v0.2.21. The installer and launcher passed local Defender scans. Live firewall approval and a two-PC session remain unverified."
+      "detail": "The unsigned Windows v0.2.23 playtest uses the same engine executable and 21,386-file resource baseline as v0.2.21 and v0.2.22. Legacy texture upgrades now run in place with rollback instead of copying the game. The installer, launcher and ZIP passed local Defender scans. Live firewall approval and a two-PC session remain unverified."
     }
   ],
   "receipts": [
+    {
+      "title": "Windows v0.2.23 in-place texture upgrade and launcher polish",
+      "issue": 71,
+      "state": "test-pending",
+      "detail": "203 installer and launcher tests passed, including in-place legacy texture move/rollback, cross-volume move, and release refresh checks. The unsigned installer, launcher and ZIP passed local Microsoft Defender scans and UI/launcher smoke checks. Uses the same engine executable (30a832e3dc11d490d832d68d9a1599a26453f4aa3728ded2dacf2d3bb59e3aee, commit 60e97b1e5) and 21,386-file baseline verified in v0.2.22. Player verified the post-load floor-stuck regression fixed in v0.2.20 (eeb9eb274) no longer reproduces on v0.2.22. Live firewall approval and a two-PC session remain open. ZIP SHA-256 421f0e3ef1a87fcc4beb6bcb6137f85dd82af19eb9ff14c2a2d71ae2170039f2."
+    },
     {
       "title": "Windows v0.2.22 host firewall update",
       "issue": 71,

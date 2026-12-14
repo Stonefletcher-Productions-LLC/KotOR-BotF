@@ -5,6 +5,7 @@ import argparse
 from contextlib import contextmanager
 from contextvars import ContextVar
 import ctypes
+import errno
 import filecmp
 import hashlib
 import json
@@ -250,6 +251,7 @@ def _tree_size(path, *, skip_top=()):
 
 
 # The twelve original TPCs absent from the verified clean replay.
+LEGACY_TEXTURES_BACKUP = "legacy-textures-backup"
 LEGACY_TEXTURES = {
     "lts_kataarn.tpc": "63e382d96914e85e1108adbb924d9e21bde81e510f3a0808255af34bf289ace8",
     "lts_swpg.tpc": "4cba353c5c241358e5811b0fe77765054454e9f8affa642d03a56b646c503b18",
@@ -1666,36 +1668,110 @@ def check_setup_space(home, folder, catalog, missing, game=None):
     return f"Setup drive has {free / 1024**3:.1f} GiB free. Estimated use: {locations}."
 
 
-def has_legacy_textures(game):
-    return any((game / "Override" / name).is_file() for name in LEGACY_TEXTURES)
-
-
-def upgrade_legacy_textures(home, game, log, progress):
-    """Publish a verified private copy. An external KotOR folder may belong to Steam."""
-    installed = home / "installed"
-    stage = Path(tempfile.mkdtemp(prefix=".b-", dir=home))
-    staged_game = stage / "game"
+def legacy_texture_files(game):
+    """(path, expected_sha256) for any of the twelve obsolete TPCs present in Override."""
+    override = game / "Override"
+    if not override.is_dir():
+        return []
     try:
-        progress("Copying the existing game for the HD texture update")
-        copy_game(game, staged_game, set(), progress)
-        for name, expected in LEGACY_TEXTURES.items():
-            texture = staged_game / "Override" / name
-            if texture.is_file():
-                with texture.open("rb") as stream:
-                    if hashlib.file_digest(stream, "sha256").hexdigest() != expected:
-                        raise VerificationFailed(f"Custom texture differs from the recorded original: {name}")
-                texture.unlink()
-        progress("Verifying the updated game against the clean-install reference")
-        run_worker(log, "verify", staged_game, *verify_arguments(home), progress=progress)
-        engine = extract_engine(stage / "runtime", installed / "game")
-        preserve_runtime_data(runtime_from_marker(installed), engine)
-        (stage / "verified-engine.txt").write_text(str(engine.relative_to(stage)), encoding="utf-8")
-        return publish_stage(home, stage, "full", progress, log=log)
-    except PublishPending:
+        entries = {entry.name.casefold(): entry for entry in override.iterdir() if entry.is_file()}
+    except OSError:
+        return []
+    found = []
+    for name, expected in LEGACY_TEXTURES.items():
+        path = entries.get(name.casefold())
+        if path is not None:
+            found.append((path, expected))
+    return found
+
+
+def has_legacy_textures(game):
+    return bool(legacy_texture_files(game))
+
+
+def _move_file(source, destination):
+    """Move a file, falling back to copy + unlink across volumes."""
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        rename_with_retry(source, destination)
+        return
+    except OSError as error:
+        if getattr(error, "winerror", None) != 17 and error.errno != errno.EXDEV:
+            raise
+    shutil.copy2(source, destination)
+    try:
+        try:
+            source.unlink()
+        except PermissionError:
+            os.chmod(source, stat.S_IWRITE)
+            source.unlink()
+    except BaseException:
+        destination.unlink(missing_ok=True)
         raise
-    except Exception:
-        remove_work_files(stage)
+
+
+def _commit_legacy_backup(home, staging):
+    """Keep the moved legacy textures in home/legacy-textures-backup for one update."""
+    target = home / LEGACY_TEXTURES_BACKUP
+    try:
+        if _plain_directory(target):
+            _remove_tree(target)
+        rename_with_retry(staging, target)
+        return target
+    except OSError:
+        fallback = home / f"{LEGACY_TEXTURES_BACKUP}-{time.strftime('%Y%m%d-%H%M%S')}"
+        try:
+            rename_with_retry(staging, fallback)
+            return fallback
+        except OSError:
+            return staging
+
+
+def upgrade_legacy_textures(home, game, log, progress, *, thorough=False):
+    """Move the twelve obsolete TPCs into a small backup folder and verify the game in place.
+
+    Every present texture's SHA-256 is checked before any file moves. If verification fails or is
+    cancelled, every moved texture is restored to Override so the game stays untouched."""
+    installed = home / "installed"
+    textures = legacy_texture_files(game)
+    if not textures:
+        progress("Checking existing game resources against the recorded baseline")
+        run_worker(log, "verify", game, *verify_arguments(home, thorough=thorough), progress=progress)
+        return None
+    progress("Checking obsolete texture files before updating")
+    for path, expected in textures:
+        with path.open("rb") as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() != expected:
+                raise VerificationFailed(f"Custom texture differs from the recorded original: {path.name}")
+    staging = Path(tempfile.mkdtemp(prefix=".legacy-tex-", dir=home))
+    moved = []
+    try:
+        progress(f"Moving {len(textures)} obsolete texture file{'s' if len(textures) != 1 else ''} to a backup folder")
+        for path, _ in textures:
+            backed_up = staging / path.name
+            _move_file(path, backed_up)
+            moved.append((path, backed_up))
+        progress("Checking existing game resources against the recorded baseline")
+        run_worker(log, "verify", game, *verify_arguments(home, thorough=thorough), progress=progress)
+    except BaseException as error:
+        restore_errors = []
+        for original, backed_up in reversed(moved):
+            try:
+                _move_file(backed_up, original)
+            except OSError as restore_error:
+                restore_errors.append(f"{original.name}: {restore_error}")
+        if not restore_errors:
+            remove_work_files(staging)
+        if isinstance(error, (WorkerFailed, subprocess.CalledProcessError)):
+            if installed.is_dir():
+                (installed / "verification-failed.txt").write_text(str(log), encoding="utf-8")
+            reason = f"\n{error}" if isinstance(error, WorkerFailed) else ""
+            extra = (f"\nCould not restore all original textures (kept in {staging}): "
+                     f"{'; '.join(restore_errors)}" if restore_errors else "")
+            raise VerificationFailed(f"The existing setup failed verification.{reason}{extra}\n\n{REPAIR_HINT}"
+                                     f"\n\nLog: {log}") from error
         raise
+    return _commit_legacy_backup(home, staging)
 
 
 def publish_stage(home, stage, mode, progress, *, resumed=False, log=None):
@@ -2524,22 +2600,34 @@ class Installer:
             check_setup_folder(home)
             with tempfile.NamedTemporaryFile(prefix="verify-", suffix=".log", dir=home, delete=False) as log_file:
                 log = Path(log_file.name)
+            legacy_backup = None
             if has_legacy_textures(game):
-                return upgrade_legacy_textures(home, game, log, progress)
-            progress("Checking existing game resources against the recorded baseline")
-            try:
-                run_worker(log, "verify", game, *verify_arguments(home, thorough=thorough), progress=progress)
-            except (WorkerFailed, subprocess.CalledProcessError) as error:
-                if installed.is_dir():
-                    (installed / "verification-failed.txt").write_text(str(log), encoding="utf-8")
-                reason = f"\n{error}" if isinstance(error, WorkerFailed) else ""
-                raise VerificationFailed(f"The existing setup failed verification.{reason}\n\n{REPAIR_HINT}"
-                                         f"\n\nLog: {log}") from error
+                legacy_backup = upgrade_legacy_textures(home, game, log, progress, thorough=thorough)
+            else:
+                progress("Checking existing game resources against the recorded baseline")
+                try:
+                    run_worker(log, "verify", game, *verify_arguments(home, thorough=thorough), progress=progress)
+                except (WorkerFailed, subprocess.CalledProcessError) as error:
+                    if installed.is_dir():
+                        (installed / "verification-failed.txt").write_text(str(log), encoding="utf-8")
+                    reason = f"\n{error}" if isinstance(error, WorkerFailed) else ""
+                    raise VerificationFailed(f"The existing setup failed verification.{reason}\n\n{REPAIR_HINT}"
+                                             f"\n\nLog: {log}") from error
             engine = ready_engine(installed, game)
             acquire.check_cancelled()
             # The verify log covers the game files; this one covers what the update changed.
             install_log = update_log_path(home)
             append_log(install_log, f"Installer {installer_version()}: updating the setup in {home}")
+            if legacy_backup is not None:
+                append_log(install_log, f"Moved obsolete textures to {legacy_backup}")
+            else:
+                old_backup = home / LEGACY_TEXTURES_BACKUP
+                if _plain_directory(old_backup):
+                    try:
+                        _remove_tree(old_backup)
+                        append_log(install_log, f"Removed previous obsolete-texture backup {old_backup}")
+                    except OSError as error:
+                        append_log(install_log, f"Left previous obsolete-texture backup {old_backup} in place: {error}")
             append_log(install_log, f"The game in {game} passed verification (log: {log})")
             try:
                 if not runtime_matches(engine):
@@ -2565,6 +2653,8 @@ class Installer:
             prewarm_coop(engine, game, progress)
             progress("Removing older engine folders and updating shortcuts")
             notes = finish_setup(home, engine, game, install_log)
+            if legacy_backup is not None:
+                notes = f"\nMoved obsolete textures to {legacy_backup}.{notes}"
             append_log(install_log, "Update finished. Co-op is ready to launch.")
             return "Existing setup passed verification. Co-op is ready to launch." + notes
         self.start(work, verification_home=home, launch_after=launch_after, track="verify")
@@ -2737,13 +2827,21 @@ class Installer:
             # bypass finish_setup. Update their stable shortcut on first play.
             if (HERE / "launcher").is_dir():
                 home, _ = self.paths()
-                if not (home / LAUNCHER_NAME).is_file() or any(
+                release = release_name()
+                expected_release = f"release {release}" if release else None
+                release_file = self.ready_engine / RELEASE_FILE
+                release_stale = bool(expected_release and (
+                    not release_file.is_file()
+                    or release_file.read_text(encoding="ascii", errors="replace").strip() != expected_release
+                ))
+                if release_stale or not (home / LAUNCHER_NAME).is_file() or any(
                     not (home / "launcher-ui" / name).is_file()
                     or not filecmp.cmp(scripts / name, home / "launcher-ui" / name, shallow=False)
                     for name in LAUNCHER_FILES
                 ):
                     with setup_lock(home):
                         write_launcher(home)
+                        write_release_name(self.ready_engine)
             self.handoff = subprocess.Popen(command, cwd=self.ready_engine,
                                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         except (OSError, SetupLocked) as error:

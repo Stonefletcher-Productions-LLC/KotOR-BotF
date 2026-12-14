@@ -9,7 +9,7 @@ Pick a mode, see what has been playtested, and find the next scenario that needs
 
 ## Where things stand
 
-Windows v0.2.22 adds a compiled launcher and optional host firewall configuration. Full campaign and cross-household playtesting remain open.
+Windows v0.2.23 upgrades legacy textures in place with rollback instead of copying the game, and fixes launcher DPI sizing, icon, title, and release refresh. Full campaign and cross-household playtesting remain open.
 
 | Mode | How to start | Who controls whom |
 | --- | --- | --- |
@@ -19,7 +19,7 @@ Host Three-Player was retired in favour of two-player co-op; saves made in it lo
 
 **Status guide** · **Verified** means the scenario described passed. **Needs validation** means more coverage is needed. **Untested** means the full milestone still lacks a qualifying run.
 
-**Issue snapshot (UTC)** 2026-12-08T22&#58;25&#58;25.777Z · **Evidence reviewed (UTC)** 2026-12-13T21&#58;14&#58;50.274Z
+**Issue snapshot (UTC)** 2026-12-08T22&#58;25&#58;25.777Z · **Evidence reviewed (UTC)** 2026-12-14T20&#58;22&#58;00.000Z
 
 ## Two players, four characters
 
@@ -60,7 +60,7 @@ Campaign progression, mods, networking, and release readiness affect the whole c
 | Complete campaign | **Untested** | Two Windows PCs cleared the courtyard and completed the earned Hawk scene. Two local peers completed the Leviathan rescue before a party defeat near the bridge. The v0.2.0 Release runtime passed the normal Malak-door approach and reached credits from a separate late-duel save. The uninterrupted Star Forge route and full campaign acceptance remain open. [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) · [#30](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/30) · [#41](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/41) · [#67](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/67) |
 | Two-computer LAN play | **Verified** | The exact combined build passed physical Ethernet join, movement, story transitions and save/reload on two PCs. Three-PC validation remains open. [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) · [#38](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/38) |
 | Cross-household internet play | **Needs validation** | Merged PRs &#35;45, &#35;47 and &#35;50 add direct peer invites, Tailscale fallback, temporary UPnP mapping and a dual-route invite. Local tests verified invite and transport behavior. A campaign session across separate households and a successful real-router mapping remain pending. [#38](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/38) · [#46](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/46) · [#49](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/49) |
-| Reproducible release | **Needs validation** | The unsigned Windows playtest uses the same engine executable and resource set as v0.2.21. The installer and launcher passed local Defender scans. Live firewall approval and a two-PC session remain unverified. [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) · [#39](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/39) · [#71](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/71) |
+| Reproducible release | **Needs validation** | The unsigned Windows v0.2.23 playtest uses the same engine executable and 21,386-file resource baseline as v0.2.21 and v0.2.22. Legacy texture upgrades now run in place with rollback instead of copying the game. The installer, launcher and ZIP passed local Defender scans. Live firewall approval and a two-PC session remain unverified. [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) · [#39](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/39) · [#71](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/71) |
 
 ### Open work for this roadmap
 
@@ -78,6 +78,12 @@ Campaign progression, mods, networking, and release readiness affect the whole c
 3. [Report a playtest result](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/new?template=playtest-bug.yml) with the co-op mode, build, game and mod setup, number of physical PCs, area or checkpoint, what you tried, and what each player saw. Add it to the linked issue if the scenario already has one.
 
 ## Playtest evidence
+
+### Windows v0.2.23 in-place texture upgrade and launcher polish
+
+**Needs validation** · 203 installer and launcher tests passed, including in-place legacy texture move/rollback, cross-volume move, and release refresh checks. The unsigned installer, launcher and ZIP passed local Microsoft Defender scans and UI/launcher smoke checks. Uses the same engine executable (30a832e3dc11d490d832d68d9a1599a26453f4aa3728ded2dacf2d3bb59e3aee, commit 60e97b1e5) and 21,386-file baseline verified in v0.2.22. Player verified the post-load floor-stuck regression fixed in v0.2.20 (eeb9eb274) no longer reproduces on v0.2.22. Live firewall approval and a two-PC session remain open. ZIP SHA-256 421f0e3ef1a87fcc4beb6bcb6137f85dd82af19eb9ff14c2a2d71ae2170039f2.
+
+[#71](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/71)
 
 ### Windows v0.2.22 host firewall update
 
