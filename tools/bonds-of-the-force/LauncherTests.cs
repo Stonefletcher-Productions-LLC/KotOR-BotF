@@ -78,7 +78,7 @@ class LauncherTests
             first.Last() == "width=1", "Preserve custom settings");
         Launcher.PrepareConfig(root);
         Check(first.SequenceEqual(File.ReadAllLines(config, Encoding.Default)), "Idempotent settings");
-        Check(Launcher.FormatReleaseTitle("release v0.2.23\n") == "KotOR: Bonds of the Force - v0.2.23", "Release title");
+        Check(Launcher.FormatReleaseTitle("release v0.2.24\n") == "KotOR: Bonds of the Force - v0.2.24", "Release title");
         Check(Launcher.FormatReleaseTitle("build 60e97b1\n") == "KotOR: Bonds of the Force - 60e97b1", "Build title");
         var res = Launcher.DisplayResolution();
         Check(res.Width >= 640 && res.Height >= 480, "Physical display resolution");

@@ -59,9 +59,11 @@ Developed against the KOTOR Community Portal mod build. File verification checks
 | **Mods** | The same community mods and options. See [mod compatibility](#mod-compatibility) |
 | **System** | Windows. Each player hosts or joins from their own PC |
 
+**[Windows v0.2.24 prerelease](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases/tag/installer-v0.2.24)** is available for testing the Taris co-op fixes. Back up your saves and update both PCs to this version. A clean Steam install and live multiplayer testing are still pending.
+
 **Windows playtest download.** The [v0.2.23 Windows installer](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases/tag/installer-v0.2.23) includes the compiled launcher and opt-in host firewall configuration. Setup and verification leave Windows Firewall unchanged. Hosts can optionally allow the game on one UDP port and one network profile. Older rules stay in place. Review the [hosting instructions](tools/bonds-of-the-force/START-HERE.txt) before upgrading.
 
-This build is unsigned. Compare the ZIP with the published SHA-256 checksum. If security software flags a file, keep protection enabled and report the filename, detection name and scan link or hash.
+Both builds are unsigned. Compare the ZIP with the published SHA-256 checksum. If security software flags a file, keep protection enabled and report the filename, detection name and scan link or hash.
 
 Update both PCs before connecting. If your setup still has the older textures from v0.2.20 or earlier, choose **Update setup** — the installer now backs up and removes only those 12 obsolete texture files in place with automatic rollback instead of copying the entire game. Your campaign saves carry forward. For internet play, use the in-game [port forwarding guide](docs/PORT_FORWARDING.md) or [Tailscale instructions](docs/PLAYTEST.md#play-over-tailscale).
 
@@ -111,7 +113,7 @@ Captured in the Windows development build of Bonds of the Force with the KOTOR C
 
 On Windows, open the installer and select **Set up co-op**. Once verification finishes, the same window offers **Launch Game** for the host and **Join** for a guest with a host IP, invite or code. Returning players can also use the **Bonds of the Force Co-op** shortcut.
 
-**Windows source builds after v0.2.23** allow one interactive session at a time. If the installer, launcher or game is already open, switch to that window. Close older versions before upgrading so Windows can replace their launcher files.
+**Windows v0.2.24** allows one interactive session at a time on each PC. If the installer, launcher or game is already open, switch to that window. Close older versions before upgrading so Windows can replace their launcher files.
 
 <p align="center">
 <img src="docs/assets/quick-start.svg" width="100%" alt="Three steps. 1: every player matches their KotOR 1 install, mods and Bonds of the Force build. 2: the host opens Co-op, chooses Host Co-op and starts a game or loads a save. 3: the host copies a direct invite and the guest pastes it into Join by invite.">
@@ -159,7 +161,7 @@ Our recorded setup has **200 installation steps**, including patches and optiona
 <summary><b>Latest playtest notes</b></summary>
 <br>
 
-**Taris fixes in development** cover host health on the guest HUD, party healing in the Undercity, shield use and companion attacks. Guests receive confirmation when a shield takes effect or runs out. Dialogue close-ups center the speaker, and the Undercity gate scene can recover from a stalled script pause. These changes still need a two-PC campaign playtest.
+**Taris changes to test in v0.2.24** cover host health on the guest HUD, party healing in the Undercity, shield use and companion attacks. Guests receive confirmation when a shield takes effect or runs out. Dialogue close-ups center the speaker, and the Undercity gate scene can recover from a stalled script pause. These changes still need a two-PC campaign playtest.
 
 A fresh Endar Spire co-op test on one PC verified Trask's recruitment, guest control, and the transition to the Starboard Section. The remaining route through the escape pod to the Taris apartment still needs a complete co-op test. [Campaign validation](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7)
 

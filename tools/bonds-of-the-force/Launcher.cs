@@ -12,7 +12,7 @@ using System.Text.RegularExpressions;
 using System.Windows.Forms;
 using System.Reflection;
 
-[assembly: AssemblyVersion("0.2.23.0")]
+[assembly: AssemblyVersion("0.2.24.0")]
 [assembly: AssemblyTitle("Bonds of the Force Launcher")]
 [assembly: AssemblyCompany("Stonefletcher Productions LLC")]
 

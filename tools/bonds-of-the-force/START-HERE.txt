@@ -15,6 +15,8 @@ Requirements
   Mods) for the archives you download yourself.
 
 Before you start
+Close any older BoTF installer, launcher and game before updating.
+Use v0.2.24 on both PCs. Only one interactive session can run at a time.
 Extract the whole ZIP to a folder first (right-click it, Extract All), then
 run the installer from that folder. Do not run it from inside the ZIP: it
 needs the files beside it. Keep the installer files together.

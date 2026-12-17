@@ -968,18 +968,18 @@ class ShortcutAndSupportTests(Fixture):
     def test_launch_refreshes_launcher_and_release_file_when_packaged_release_changes(self):
         engine = self.make_setup()
         for name in installer.LAUNCHER_FILES:
-            write(self.kit / "launcher" / name, b"v23")
-        (engine / installer.RELEASE_FILE).write_text("release v0.2.22\n", encoding="ascii")
+            write(self.kit / "launcher" / name, b"v24")
+        (engine / installer.RELEASE_FILE).write_text("release v0.2.23\n", encoding="ascii")
         app = mock.Mock(busy=False, handoff=None, instance=None, ready_engine=engine,
                         kit_problems=[], buttons=[mock.Mock()],
                         paths=lambda: (self.home, self.home / "archives"))
         with mock.patch.object(sys, "frozen", True, create=True), \
-                mock.patch.object(installer, "release_name", return_value="v0.2.23"), \
+                mock.patch.object(installer, "release_name", return_value="v0.2.24"), \
                 mock.patch.object(subprocess, "Popen") as start:
             start.return_value.poll.return_value = 0
             installer.Installer.launch(app)
-        self.assertEqual((engine / installer.RELEASE_FILE).read_text(encoding="ascii"), "release v0.2.23\n")
-        self.assertEqual((self.home / "launcher-ui" / "BotFLauncher.exe").read_bytes(), b"v23")
+        self.assertEqual((engine / installer.RELEASE_FILE).read_text(encoding="ascii"), "release v0.2.24\n")
+        self.assertEqual((self.home / "launcher-ui" / "BotFLauncher.exe").read_bytes(), b"v24")
 
     def test_setup_only_requests_shortcut_creation(self):
         engine = self.make_setup()

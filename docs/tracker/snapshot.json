@@ -6,8 +6,8 @@
   "baselineAccepted": false,
   "acceptedRevision": null,
   "acceptedManifest": null,
-  "evidenceUpdatedAt": "2026-12-14T20:22:00.000Z",
-  "summary": "Windows v0.2.23 upgrades legacy textures in place with rollback instead of copying the game, and fixes launcher DPI sizing, icon, title, and release refresh. Full campaign and cross-household playtesting remain open.",
+  "evidenceUpdatedAt": "2026-12-17T02:20:51.035Z",
+  "summary": "Windows v0.2.24 is a prerelease for two-PC testing of Taris co-op fixes and single-session launching. The clean Steam replay and live multiplayer checks are pending.",
   "gates": [
     {
       "id": "tutorial",
@@ -85,10 +85,16 @@
         39,
         71
       ],
-      "detail": "The unsigned Windows v0.2.23 playtest uses the same engine executable and 21,386-file resource baseline as v0.2.21 and v0.2.22. Legacy texture upgrades now run in place with rollback instead of copying the game. The installer, launcher and ZIP passed local Defender scans. Live firewall approval and a two-PC session remain unverified."
+      "detail": "The unsigned v0.2.24 Windows prerelease keeps the 21,386-file reference from v0.2.23. A simulated upgrade and runtime repair preserved test saves and settings. A clean English Steam replay, verification against real game files, firewall approval and a two-PC playtest remain open."
     }
   ],
   "receipts": [
+    {
+      "title": "Windows v0.2.24 prerelease for Taris co-op testing",
+      "issue": 71,
+      "state": "test-pending",
+      "detail": "The engine revision e69fc1745 passed 4,982 native tests with 13 skipped. All 206 installer and launcher tests passed. An isolated upgrade from v0.2.23 preserved test saves, guest data, settings and logs with the launcher artwork open. Runtime repair restored a missing file. The packaged verifier rejected incomplete test resources. Local Defender scans of the ZIP, installer, launcher, engine and texture generator found no threats. Clean Steam setup and live host and guest play are pending. Engine SHA-256 9bc121a3f47fd59dd9771455ca0f238c768a5560f6cdf3133123ad4ea188c021. ZIP SHA-256 a2c751c7034e97850773bd9d1935e66d0990ce54e1a50090d09386f0b365d8da."
+    },
     {
       "title": "Windows v0.2.23 in-place texture upgrade and launcher polish",
       "issue": 71,
