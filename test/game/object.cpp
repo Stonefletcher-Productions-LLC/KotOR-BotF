@@ -3456,6 +3456,40 @@ TEST(GUIExternalRendererGeometry, should_fit_action_icons_to_their_icon_control)
     EXPECT_FLOAT_EQ(model[3][1], 390.0f);
 }
 
+TEST(CameraProjection, dialog_close_ups_center_the_speaker_on_both_sides_of_the_conversation) {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
+    auto &graph = testSceneGraph(engine);
+    auto actor = [&](const std::string &tag, glm::vec3 where) {
+        auto creature = game.newObject<TestCreature>(tag, game, engine.services());
+        creature->setSceneNode(graph.newModel(makeModel(tag, {}), scene::ModelUsage::Creature));
+        creature->setPosition(where);
+        return creature;
+    };
+    auto first = actor("speaker", {1.0f, 2.0f, 0.0f});
+    auto second = actor("listener", {3.0f, 3.0f, 0.0f});
+    auto dialog = game.newDialogCamera();
+    dialog->load();
+    for (bool modelPoints : {false, true}) {
+        dialog->startConversation(modelPoints);
+        for (auto speaker : {first, second}) {
+            auto listener = speaker == first ? second : first;
+            for (float pullBack : {0.0f, 0.4f}) {
+                dialog->setShot(speaker, listener, {DialogCamera::kFaceAngle, 0.05f, 0.0f, pullBack});
+                auto camera = dialog->cameraSceneNode()->camera();
+                ASSERT_TRUE(camera);
+                auto point = speaker->position();
+                point.z += speaker->cameraHookHeight() + (modelPoints ? 0.0f : 0.1f);
+                const auto clip = camera->projection() * camera->view() * glm::vec4(point, 1.0f);
+                ASSERT_GT(clip.w, 0.0f);
+                EXPECT_NEAR(0.0f, clip.x / clip.w, 1e-4f);
+                EXPECT_LT(std::abs(clip.y / clip.w), 1.0f);
+            }
+        }
+    }
+}
+
 TEST(CameraProjection, should_follow_a_resolution_change_after_all_camera_types_load) {
     TestEngine &engine = testEngine();
     auto originalGraphicsOptions = engine.options().graphics;

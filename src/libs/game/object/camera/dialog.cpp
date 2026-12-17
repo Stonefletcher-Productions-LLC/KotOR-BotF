@@ -52,10 +52,9 @@ static constexpr float kObjectHeadHeight = 1.5f;
 static constexpr float kNoPullBack = 0.001f;
 // A shot of an object with itself frames it against a point this far off.
 static constexpr glm::vec3 kSamePointOffset {1.5f, 1.5f, 0.1f};
-// The face shot: its turn off the line between the pair, in degrees, how far
-// the point looked at lies from the speaker toward the listener and below
-// the speaker's point, how far back the camera stands, and how much a pull-
-// back lowers the point looked at and raises the camera per metre.
+// A face shot steps toward the listener before turning back toward the
+// speaker. Keep that step in the camera position only, so the speaker's
+// head stays horizontally centered even during a pull-back.
 static constexpr float kFaceTurn = 30.0f;
 static constexpr float kFaceLead = 0.2f;
 static constexpr float kFaceDrop = 0.04f;
@@ -310,11 +309,13 @@ DialogCamera::View DialogCamera::frame(int angle, int side, glm::vec3 a, glm::ve
             b.z = a.z;
             pullBack = _obstructed ? 0.0f : _shot.pullBack;
         }
-        view.target = a - kFaceLead * unit(a - b);
-        view.target.z += _shot.targetHeight - kFaceDrop - kPullBackLift * pullBack;
-        line = unit(turned(a - b, faceTurn));
-        view.eye = view.target - (kFaceDistance + pullBack) * line;
+        const glm::vec3 towardListener = kFaceLead * unit(b - a);
+        view.target = a;
+        view.target.z += towardListener.z + _shot.targetHeight - kFaceDrop - kPullBackLift * pullBack;
+        view.eye = view.target + glm::vec3(towardListener.x, towardListener.y, 0.0f)
+                   - (kFaceDistance + pullBack) * unit(turned(a - b, faceTurn));
         view.eye.z += _shot.cameraHeight + kPullBackLift * pullBack;
+        line = view.target - view.eye;
     } else {
         const float distance = glm::length(b - a);
         a.z += framing.speakerLift * distance;
