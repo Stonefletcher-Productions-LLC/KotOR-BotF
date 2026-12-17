@@ -23,6 +23,8 @@
 #include <functional>
 #include <set>
 
+#include <boost/algorithm/string/predicate.hpp>
+
 #include "reone/game/action/attackobject.h"
 #include "reone/game/action/castspellatobject.h"
 #include "reone/game/action/docommand.h"
@@ -3097,6 +3099,24 @@ static Variable ApplyEffectToObject(const std::vector<Variable> &args, const Rou
         return Variable::ofNull();
     }
     oTarget->applyEffect(eEffect, durationType, fDuration);
+
+    // The Undercity healer treats the campaign party. The paired guest's
+    // own character is outside that roster, even while playing a companion.
+    // Mirror the actual treatment of the PC, never just opening the dialog.
+    auto *coop = ctx.game.coop();
+    if (coop && coop->isHost() && coop->pairedMode() && durationType == DurationType::Instant &&
+        eEffect->type() == EffectType::Heal && oTarget == ctx.game.party().player()) {
+        auto healer = getCallerOrNull(ctx);
+        if (!healer || !boost::iequals(healer->conversation(), "tar04_outwom044")) {
+            healer = ctx.game.conversationOwner();
+        }
+        if (healer && boost::iequals(healer->conversation(), "tar04_outwom044")) {
+            auto guest = coop->pairedGuestMain();
+            if (guest && !ctx.game.party().isMember(*guest)) {
+                guest->applyEffect(eEffect->cloneEffect(), durationType, fDuration);
+            }
+        }
+    }
     return Variable::ofNull();
 }
 

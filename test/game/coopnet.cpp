@@ -58,6 +58,7 @@
 #include "reone/game/effect.h"
 #include "reone/game/effect/abilitydecrease.h"
 #include "reone/game/effect/attackincrease.h"
+#include "reone/game/effect/heal.h"
 #include "reone/game/effect/invisibility.h"
 #include "reone/game/effect/stunned.h"
 #include "reone/game/coopreplication.h"
@@ -7736,6 +7737,35 @@ protected:
         config.maxClients = 1;
     }
 };
+
+TEST_F(CoopPairedSessionTest, the_taris_healer_treats_the_guest_even_when_the_host_is_already_at_full_health) {
+    join(sampleGuest());
+    tick();
+    auto guest = _session->pairedGuestMain();
+    ASSERT_TRUE(guest);
+    ASSERT_FALSE(_game->party().isMember(*guest));
+    ASSERT_GT(guest->maxHitPoints(), 1);
+    guest->setCurrentHitPoints(1);
+    _player->setCurrentHitPoints(_player->maxHitPoints());
+
+    auto healer = addCreature("healer", glm::vec3(1.0f), Faction::Friendly1);
+    script::ExecutionContext execution;
+    execution.args.push_back({script::ArgKind::Caller, script::Variable::ofObject(healer->id())});
+    int routine = _game->routines().getIndexByName("ApplyEffectToObject");
+    ASSERT_GE(routine, 0);
+    auto heal = [&]() {
+        _game->routines().get(routine).invoke({
+            script::Variable::ofInt(static_cast<int>(DurationType::Instant)),
+            script::Variable::ofEffect(_game->newEffect<HealEffect>(500)),
+            script::Variable::ofObject(_player->id())}, execution);
+    };
+    heal();
+    EXPECT_EQ(1, guest->currentHitPoints()) << "ordinary single-target healing stays private";
+    healer->setConversation("tar04_outwom044");
+    heal();
+    EXPECT_EQ(guest->maxHitPoints(), guest->currentHitPoints());
+    EXPECT_EQ(guest->currentHitPoints(), CoopReplication::capture(*guest, "").hp);
+}
 
 TEST_F(CoopPairedSessionTest, difficulty_applies_equally_to_both_human_characters) {
     join(sampleGuest());
