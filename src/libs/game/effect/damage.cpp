@@ -316,7 +316,13 @@ static int consumePool(
     }
     const EffectId id = effect.id;
     if (absorption.exhausted()) {
+        auto *coop = object.game().coop();
+        const bool shield = coop && coop->isHost() && std::any_of(object.effects().begin(), object.effects().end(),
+            [id](const EffectInstance &entry) { return entry.id == id && entry.type() == EffectType::ForceShield; });
         object.removeEffectsById(id);
+        if (shield) {
+            coop->tellController(object.id(), net::NoticeKind::Info, "Shield depleted");
+        }
     }
     return prevented;
 }

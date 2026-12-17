@@ -46,6 +46,7 @@
 #include "reone/game/action/usefeat.h"
 #include "reone/game/action/useskill.h"
 #include "reone/game/action/usetalentonobject.h"
+#include "reone/game/castspell.h"
 #include "reone/game/combatqueue.h"
 #include "reone/game/talent.h"
 #include "reone/game/action/jumptolocation.h"
@@ -58,6 +59,8 @@
 #include "reone/game/effect.h"
 #include "reone/game/effect/abilitydecrease.h"
 #include "reone/game/effect/attackincrease.h"
+#include "reone/game/effect/damage.h"
+#include "reone/game/effect/forceshield.h"
 #include "reone/game/effect/heal.h"
 #include "reone/game/effect/invisibility.h"
 #include "reone/game/effect/stunned.h"
@@ -504,6 +507,20 @@ TEST_F(CoopNetTest, a_guest_s_shield_worn_on_an_arm_is_accepted_by_id_or_tag_and
     EXPECT_EQ(net::CommandReject::ItemUnavailable, use(static_cast<int32_t>(inHand->id()), "")) << "a hand item is not used in place";
     EXPECT_EQ(net::CommandReject::ItemUnavailable, use(0, "hand_shield"));
     EXPECT_EQ(worn, _trask->getEquippedItem(InventorySlots::leftArm)) << "validating changes nothing";
+
+    auto follow = _game->newAction<FollowLeaderAction>();
+    _trask->addAction(follow);
+    net::Command activate;
+    activate.type = net::CommandType::UseItem;
+    activate.actor = _trask->id();
+    activate.param = static_cast<int32_t>(worn->id());
+    CoopCommandTargets targets;
+    ASSERT_EQ(net::CommandReject::None, validateCoopCommand(*_game, activate, _trask->id(), targets));
+    executeCoopCommand(*_game, activate, targets);
+    EXPECT_NE(follow, _trask->getCurrentAction());
+    EXPECT_TRUE(_game->combat().hasScheduled(*_trask));
+    EXPECT_EQ(_trask, _trask->attemptedSpellTarget());
+    EXPECT_EQ(worn, _trask->getEquippedItem(InventorySlots::leftArm));
 }
 
 TEST_F(CoopNetTest, an_unworn_forearm_band_in_the_pack_is_refused_by_id_and_tag_but_a_worn_one_and_a_grenade_are_not) {
@@ -7765,6 +7782,51 @@ TEST_F(CoopPairedSessionTest, the_taris_healer_treats_the_guest_even_when_the_ho
     heal();
     EXPECT_EQ(guest->maxHitPoints(), guest->currentHitPoints());
     EXPECT_EQ(guest->currentHitPoints(), CoopReplication::capture(*guest, "").hp);
+}
+
+TEST_F(CoopPairedSessionTest, the_guest_sees_activation_when_the_host_applies_energy_shield_protection) {
+    resource::TwoDA::Builder rows;
+    rows.columns({"label", "visualeffectdef", "damageflags", "vulnerflags", "resistance", "amount"});
+    rows.row({"SHIELD_ENERGY", "-1", "6208", "2048", "300", "20"});
+    auto table = std::shared_ptr<resource::TwoDA>(rows.build());
+    ON_CALL(_engine.resourceModule().twoDas(), get("forceshields")).WillByDefault(Return(table));
+    _engine.initCombatTables();
+    join(sampleGuest());
+    tick();
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    _client.take<net::Notice>(net::MessageType::Notice);
+    _player->applyEffect(std::make_shared<ForceShieldEffect>(0), DurationType::Temporary, 60.0f);
+    guest->applyEffect(std::make_shared<ForceShieldEffect>(0), DurationType::Temporary, 60.0f);
+    exchange();
+    int confirmations = 0;
+    for (const auto &notice : _client.take<net::Notice>(net::MessageType::Notice)) {
+        if (notice.kind == net::NoticeKind::Info && notice.text == "Shield active (20 points)") {
+            ++confirmations;
+        }
+    }
+    EXPECT_EQ(1, confirmations);
+    presentFailedItemUse(*_game, *guest, true);
+    exchange();
+    auto refusals = _client.take<net::Notice>(net::MessageType::Notice);
+    EXPECT_TRUE(std::any_of(refusals.begin(), refusals.end(), [](const auto &notice) {
+        return notice.kind == net::NoticeKind::Refusal && notice.text == "No charges left";
+    }));
+    const auto hp = guest->currentHitPoints();
+    auto hit = [&](DamageType type, int amount) {
+        guest->applyEffect(std::make_shared<DamageEffect>(amount, type, DamagePower::Normal), DurationType::Instant);
+    };
+    hit(DamageType::Blaster, 12);
+    EXPECT_EQ(hp, guest->currentHitPoints());
+    hit(DamageType::Slashing, 1);
+    EXPECT_LT(guest->currentHitPoints(), hp);
+    hit(DamageType::Blaster, 8);
+    EXPECT_FALSE(guest->hasEffect(EffectType::ForceShield));
+    exchange();
+    auto notices = _client.take<net::Notice>(net::MessageType::Notice);
+    EXPECT_TRUE(std::any_of(notices.begin(), notices.end(), [](const auto &notice) {
+        return notice.kind == net::NoticeKind::Info && notice.text == "Shield depleted";
+    }));
 }
 
 TEST_F(CoopPairedSessionTest, difficulty_applies_equally_to_both_human_characters) {

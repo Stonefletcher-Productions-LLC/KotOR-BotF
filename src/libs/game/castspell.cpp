@@ -32,6 +32,7 @@
 #include "reone/game/d20/races.h"
 #include "reone/game/d20/spell.h"
 #include "reone/game/d20/spells.h"
+#include "reone/game/coopsession.h"
 #include "reone/game/di/services.h"
 #include "reone/game/forcerules.h"
 #include "reone/game/game.h"
@@ -1118,6 +1119,11 @@ void presentFailedItemUse(Game &game, Object &user, bool noUseLeft) {
     }
     if (!creature->isDead() && !creature->isTemporarilyDead()) {
         creature->showPauseReadyAnimation(false);
+    }
+    // The final successful use can also retire the item during its animation.
+    // Only report a refusal when the charge check itself failed.
+    if (auto *coop = game.coop(); noUseLeft && coop && coop->isHost()) {
+        coop->tellController(user.id(), net::NoticeKind::Refusal, "No charges left");
     }
     if (noUseLeft && game.party().getLeader().get() == creature) {
         game.addFeedbackMessage(kItemNoUseLeftStrRef);

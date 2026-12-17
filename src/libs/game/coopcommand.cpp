@@ -21,6 +21,7 @@
 #include "reone/game/action/unlockobject.h"
 #include "reone/game/action/useskill.h"
 #include "reone/game/action/usefeat.h"
+#include "reone/game/castspell.h"
 #include "reone/game/combat.h"
 #include "reone/game/contextaction.h"
 #include "reone/game/d20/spells.h"
@@ -781,6 +782,17 @@ void executeCoopCommand(Game &game, const net::Command &command, const CoopComma
             break;
         }
         std::shared_ptr<Object> target = targets.target ? targets.target : std::static_pointer_cast<Object>(actor);
+        // A worn shield from the action bar must enter the wearer's combat
+        // round, just like a local menu use. A bare cast can sit behind an
+        // endless follow or the attack dispatcher and never take effect.
+        if (target == actor && wearsActivatableItem(*actor, *item)) {
+            if (!actor->partyCombatMode()) {
+                game.combat().removeAllScheduled(*actor);
+                game.combat().clearActions(*actor);
+            }
+            game.useMenuItem(*actor, item, item->spellProperty(spell->type), actor, menuItemLocation(*actor, *actor));
+            break;
+        }
         auto action = game.newAction<CastSpellAtObjectAction>(spell, target, std::optional<std::shared_ptr<Item>>(item));
         action->setUserAction(true);
         actor->addAction(std::move(action));

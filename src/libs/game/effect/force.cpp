@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "reone/game/coopsession.h"
 #include "reone/game/di/services.h"
 #include "reone/game/effect/assassinate.h"
 #include "reone/game/effect/beam.h"
@@ -342,7 +343,17 @@ EffectApplicationResult ForceShieldEffect::onApply(Object &object, EffectInstanc
     protection.restoring = false;
     protection.setCategory(EffectCategory::Magical);
     object.applyEffect(visual);
-    object.applyEffect(protection);
+    // A queued item use may still be interrupted. Confirm protection to the
+    // guest only when the host actually applied the shield's resistance.
+    if (object.applyEffect(protection) && !record.restoring && shield.resistance > 0 && shield.damageFlags != 0) {
+        if (auto *coop = object.game().coop(); coop && coop->isHost()) {
+            std::string notice = "Shield active";
+            if (shield.amount > 0) {
+                notice += " (" + std::to_string(shield.amount) + " points)";
+            }
+            coop->tellController(object.id(), net::NoticeKind::Info, notice);
+        }
+    }
     return EffectApplicationResult::Retained;
 }
 
