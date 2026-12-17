@@ -15,6 +15,7 @@ import tempfile
 import time
 from types import SimpleNamespace
 import unittest
+import uuid
 from unittest import mock
 import zipfile
 
@@ -852,8 +853,62 @@ class ShortcutAndSupportTests(Fixture):
         with tempfile.TemporaryDirectory() as folder:
             binary = Path(folder) / "LauncherTests.exe"
             subprocess.run([str(compiler), "/nologo", "/main:LauncherTests", "/out:" + str(binary),
-                            str(source / "Launcher.cs"), str(source / "LauncherTests.cs")], check=True)
+                            str(source / "Launcher.cs"), str(source / "LauncherTests.cs"),
+                            str(source.parent / "package/files/scripts/PlayerInstance.cs")], check=True)
             subprocess.run([str(binary), folder], check=True, timeout=30)
+            name = "Local\\BotF.Test." + uuid.uuid4().hex
+            with installer.player_instance(name) as handle:
+                with self.assertRaisesRegex(installer.SetupLocked, "already open"):
+                    with installer.player_instance(name):
+                        self.fail("Second installer admitted")
+                with installer.start_launcher([str(binary), "--handoff", name], folder, handle) as child:
+                    self.assertFalse(os.get_handle_inheritable(handle))
+                    self.assertEqual(child.wait(timeout=20), 0)
+            with installer.player_instance(name):
+                pass  # The entire process chain released the session.
+
+    def test_launcher_refresh_leaves_identical_files_in_place(self):
+        self.make_setup()
+        for name in installer.LAUNCHER_FILES:
+            write(self.kit / "launcher" / name, b"unchanged")
+        installer.write_launcher(self.home)
+        write(self.kit / "launcher" / "common.ps1", b"changed")
+        with mock.patch.object(shutil, "copyfile", wraps=shutil.copyfile) as copy:
+            installer.write_launcher(self.home)
+        copy.assert_called_once_with(self.kit / "launcher" / "common.ps1",
+                                     self.home / "launcher-ui" / "common.ps1.tmp")
+
+    @unittest.skipUnless(os.name == "nt", "Windows file sharing")
+    def test_upgrading_a_locked_banner_keeps_the_original_and_can_retry(self):
+        engine = self.make_setup()
+        for name in installer.LAUNCHER_FILES:
+            write(self.kit / "launcher" / name, b"original")
+        installer.write_launcher(self.home)
+        banner = self.home / "launcher-ui" / "orbital-dock.jpg"
+        write(self.kit / "launcher" / banner.name, b"replacement")
+        app = mock.Mock(busy=False, handoff=None, instance=None, ready_engine=engine,
+                        kit_problems=[], buttons=[], paths=lambda: (self.home, None))
+        with banner.open("rb"), mock.patch.object(installer, "running_programs", return_value=[]), \
+                mock.patch.object(subprocess, "Popen") as start:
+            installer.Installer.launch(app)
+            start.assert_not_called()
+        self.assertIn("Close the other launcher", app.status.set.call_args.args[0])
+        self.assertEqual(banner.read_bytes(), b"original")
+        self.assertFalse(list(banner.parent.glob("*.tmp")))
+        installer.write_launcher(self.home)
+        self.assertEqual(banner.read_bytes(), b"replacement")
+
+    def test_launcher_detects_a_pre_mutex_version_before_touching_its_files(self):
+        engine = self.make_setup()
+        (self.kit / "launcher").mkdir()
+        app = mock.Mock(busy=False, handoff=None, instance=None, ready_engine=engine,
+                        kit_problems=[], buttons=[], paths=lambda: (self.home, None))
+        for program in (self.home / "launcher-ui" / "BotFLauncher.exe", engine / "engine.exe"):
+            with mock.patch.object(installer, "running_programs", return_value=[str(program)]), \
+                    mock.patch.object(subprocess, "Popen") as start:
+                installer.Installer.launch(app)
+                start.assert_not_called()
+                app.status.set.assert_called_with(installer.ALREADY_OPEN)
 
     @unittest.skipUnless(os.name == "nt", "Windows launcher dispatch")
     def test_installed_frontend_survives_removing_the_kit(self):
@@ -896,7 +951,7 @@ class ShortcutAndSupportTests(Fixture):
             self.assertNotIn(installer.SHORTCUT_NAME, installer.finish_setup(self.home, engine, self.installed / "game"))
 
     def test_cancel_host_keeps_installer_open(self):
-        app = mock.Mock(busy=False, handoff=None, ready_engine=self.make_setup(),
+        app = mock.Mock(busy=False, handoff=None, instance=None, ready_engine=self.make_setup(),
                         kit_problems=[], buttons=[mock.Mock()])
         with mock.patch.object(sys, "frozen", True, create=True), \
                 mock.patch.object(subprocess, "Popen") as start:
@@ -915,7 +970,7 @@ class ShortcutAndSupportTests(Fixture):
         for name in installer.LAUNCHER_FILES:
             write(self.kit / "launcher" / name, b"v23")
         (engine / installer.RELEASE_FILE).write_text("release v0.2.22\n", encoding="ascii")
-        app = mock.Mock(busy=False, handoff=None, ready_engine=engine,
+        app = mock.Mock(busy=False, handoff=None, instance=None, ready_engine=engine,
                         kit_problems=[], buttons=[mock.Mock()],
                         paths=lambda: (self.home, self.home / "archives"))
         with mock.patch.object(sys, "frozen", True, create=True), \

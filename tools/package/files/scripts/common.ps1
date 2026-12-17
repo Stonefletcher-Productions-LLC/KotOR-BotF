@@ -5,6 +5,13 @@ $Config = Join-Path $Root "reone.cfg"
 $Engine = Join-Path $Root "engine.exe"
 $Logs = Join-Path $Root "logs"
 
+function Enter-PlayerInstance {
+    if (-not ('PlayerInstance' -as [type])) {
+        Add-Type -Path (Join-Path $PSScriptRoot 'PlayerInstance.cs') -ErrorAction Stop
+    }
+    $script:PlayerInstance = [PlayerInstance]::new()
+}
+
 function Test-Setup {
     if (-not (Test-Path $Config)) {
         Write-Host "First run: setting up the game folders."
@@ -55,5 +62,5 @@ function Start-Engine([string[]]$EngineArgs, [string]$Mode = "paired") {
     $start.Arguments = ($EngineArgs | ForEach-Object {
         if ($_ -match '[\s"]' -or $_ -eq "") { '"' + ($_ -replace '"', '\"') + '"' } else { $_ }
     }) -join " "
-    $null = [System.Diagnostics.Process]::Start($start)
+    $script:PlayerInstance.Start($start).Dispose()
 }

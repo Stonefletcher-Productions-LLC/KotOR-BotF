@@ -1,5 +1,7 @@
 using System;
 using System.IO;
+using System.Diagnostics;
+using System.Drawing;
 using System.Text;
 using System.Linq;
 
@@ -18,7 +20,32 @@ class LauncherTests
 
     public static void Main(string[] args)
     {
+        if (args[0] == "--handoff" || args[0] == "--child") {
+            using (var session = new PlayerInstance(args[1])) {
+                Check(Environment.GetEnvironmentVariable("BOTF_INSTANCE_HANDLE") == null, "Consumed handoff");
+                try {
+                    using (new PlayerInstance(args[1])) throw new Exception("Duplicate accepted");
+                } catch (InvalidOperationException error) {
+                    Check(error.Message == PlayerInstance.AlreadyOpen, "Duplicate message");
+                }
+                if (args[0] == "--handoff") {
+                    var start = new ProcessStartInfo(typeof(LauncherTests).Assembly.Location, "--child " + args[1]) {
+                        UseShellExecute = false, CreateNoWindow = true
+                    };
+                    using (var child = session.Start(start)) {
+                        Check(child.WaitForExit(10000) && child.ExitCode == 0, "Game handoff");
+                    }
+                }
+            }
+            return;
+        }
         string root = args[0];
+        string image = Path.Combine(root, "banner.jpg");
+        using (var source = new Bitmap(4, 3)) source.Save(image, System.Drawing.Imaging.ImageFormat.Jpeg);
+        using (var banner = Launcher.LoadBanner(image)) {
+            File.Delete(image);
+            Check(banner.Width == 4 && banner.Height == 3, "Banner detached from file");
+        }
         string exe = Path.Combine(root, "game folder", "engine.exe");
         var request = Launcher.FirewallRequest(exe, 29001, "private");
         Check(request.FileName == Path.Combine(Environment.SystemDirectory, "netsh.exe"), "System utility");

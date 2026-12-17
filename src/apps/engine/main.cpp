@@ -30,6 +30,7 @@
 #include "optionsparser.h"
 
 #include <filesystem>
+#include <cwchar>
 
 #include "reone/game/cooplogshare.h"
 #include "reone/graphics/surfacedetail.h"
@@ -43,6 +44,34 @@ static constexpr char kLogFilename[] = "engine.log";
 static constexpr char kEngineStartupMessage[] = "reone smoke signal: engine startup";
 
 #ifdef _WIN32
+// The installer and launcher keep this same kernel object open until the
+// next process inherits it. Validate the handle, then retain our own
+// non-inheritable reference so unrelated child processes cannot keep it alive.
+using PlayerInstance = std::unique_ptr<void, decltype(&CloseHandle)>;
+
+static PlayerInstance openPlayerInstance() {
+    HANDLE instance = CreateMutexW(nullptr, FALSE, L"Local\\Stonefletcher.BondsOfTheForce");
+    const DWORD status = GetLastError();
+    PlayerInstance guard(instance, CloseHandle);
+    if (!instance) {
+        throw std::runtime_error("Could not check for another running copy of Bonds of the Force.");
+    }
+    wchar_t value[32] {};
+    DWORD size = GetEnvironmentVariableW(L"BOTF_INSTANCE_HANDLE", value, 32);
+    SetEnvironmentVariableW(L"BOTF_INSTANCE_HANDLE", nullptr);
+    if (status == ERROR_ALREADY_EXISTS) {
+        HANDLE inherited = size && size < 32 ? reinterpret_cast<HANDLE>(std::wcstoull(value, nullptr, 10)) : nullptr;
+        using CompareHandles = BOOL(WINAPI *)(HANDLE, HANDLE);
+        auto compare = reinterpret_cast<CompareHandles>(GetProcAddress(GetModuleHandleW(L"kernelbase.dll"), "CompareObjectHandles"));
+        if (!inherited || inherited == instance || !compare || !compare(inherited, instance)) {
+            guard.reset();
+        } else {
+            CloseHandle(inherited);
+        }
+    }
+    return guard;
+}
+
 // The engine is started with its console hidden, so a startup failure must be
 // shown in a window or the game seems to do nothing.
 static void showStartupError(const std::string &what) {
@@ -124,6 +153,22 @@ int main(int argc, char **argv) {
         std::cerr << "Error parsing options: " << ex.what() << std::endl;
         return 1;
     }
+#ifdef _WIN32
+    PlayerInstance playerInstance(nullptr, CloseHandle);
+    if (!options->graphics.headless) {
+        try {
+            playerInstance = openPlayerInstance();
+            if (!playerInstance) {
+                MessageBoxW(nullptr, L"Bonds of the Force is already open. Switch to the existing installer, launcher or game.",
+                            L"Bonds of the Force", MB_OK | MB_ICONINFORMATION);
+                return 2;
+            }
+        } catch (const std::exception &ex) {
+            MessageBoxA(nullptr, ex.what(), "Bonds of the Force", MB_OK | MB_ICONERROR);
+            return 1;
+        }
+    }
+#endif
     options->executablePath = exe;
     if (options->graphics.normalMapFolder.empty()) {
         // Generated surface maps live beside the executable, never in the game install.

@@ -80,7 +80,7 @@ $launcherSource = Join-Path $source '..\package\files\scripts'
 $launcherDestination = New-Item -ItemType Directory -Path (Join-Path $package 'launcher')
 $launcherExe = Join-Path $launcherDestination.FullName 'BotFLauncher.exe'
 $compiler = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-& $compiler /nologo /target:winexe /platform:x64 /optimize+ "/win32icon:$source\installer.ico" "/out:$launcherExe" "$source\Launcher.cs"
+& $compiler /nologo /target:winexe /platform:x64 /optimize+ "/win32icon:$source\installer.ico" "/out:$launcherExe" "$source\Launcher.cs" "$launcherSource\PlayerInstance.cs"
 if ($LASTEXITCODE) { throw 'Launcher compilation failed.' }
 if ($RequireSigned -or $SignFile) {
     foreach ($exe in $launcherExe, (Join-Path $package "$program.exe")) {
@@ -92,7 +92,7 @@ if ($RequireSigned -or $SignFile) {
 } else {
     Write-Warning 'Unsigned preview build. Do not describe this package as signed.'
 }
-foreach ($name in 'launcher.ps1','common.ps1','detect.ps1','orbital-dock.jpg') {
+foreach ($name in 'launcher.ps1','common.ps1','detect.ps1','PlayerInstance.cs','orbital-dock.jpg') {
     Copy-Item -LiteralPath (Join-Path $launcherSource $name) -Destination $launcherDestination.FullName
 }
 [IO.File]::WriteAllText((Join-Path $package 'archive-catalog.json'),

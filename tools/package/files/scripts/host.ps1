@@ -4,6 +4,8 @@
 # Host Three-Player is retired (issue #245); "Host.cmd story" hosts Host Co-op.
 param([string]$Mode)
 . (Join-Path $PSScriptRoot "common.ps1")
+$ErrorActionPreference = "Stop"
+Enter-PlayerInstance
 Test-Setup
 $Mode = Resolve-CoopMode $Mode
 if (-not $CoopModes.ContainsKey($Mode)) {

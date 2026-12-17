@@ -165,6 +165,47 @@ class SetupLocked(RuntimeError):
     """Another installer holds this setup folder."""
 
 
+INSTANCE_NAME = r"Local\Stonefletcher.BondsOfTheForce"
+ALREADY_OPEN = "Bonds of the Force is already open. Switch to the existing installer, launcher or game."
+
+
+@contextmanager
+def player_instance(name=INSTANCE_NAME):
+    """Keep one Windows session open through the installer, launcher and game."""
+    if os.name != "nt":
+        yield None
+        return
+    from ctypes import wintypes
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateMutexW.argtypes = (ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR)
+    kernel.CreateMutexW.restype = wintypes.HANDLE
+    kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+    handle = kernel.CreateMutexW(None, False, name)
+    status = ctypes.get_last_error()
+    if not handle:
+        raise ctypes.WinError(status)
+    try:
+        if status == 183:  # ERROR_ALREADY_EXISTS
+            raise SetupLocked(ALREADY_OPEN)
+        yield handle
+    finally:
+        kernel.CloseHandle(handle)
+
+
+def start_launcher(command, directory, instance):
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    if instance is None:
+        return subprocess.Popen(command, cwd=directory, creationflags=flags)
+    startup = subprocess.STARTUPINFO()
+    startup.lpAttributeList = {"handle_list": [instance]}
+    os.set_handle_inheritable(instance, True)
+    try:
+        return subprocess.Popen(command, cwd=directory, creationflags=flags, startupinfo=startup,
+                                env=dict(os.environ, BOTF_INSTANCE_HANDLE=str(instance)))
+    finally:
+        os.set_handle_inheritable(instance, False)
+
+
 class PublishPending(RuntimeError):
     """Setup passed verification but could not be moved into place; the stage is kept."""
 
@@ -1009,7 +1050,7 @@ def cleared_archives(catalog):
                   if entry.get("status") == "cleared" and entry.get("filename") in inputs)
 
 
-LAUNCHER_FILES = ("BotFLauncher.exe", "launcher.ps1", "common.ps1", "detect.ps1", "orbital-dock.jpg")
+LAUNCHER_FILES = ("BotFLauncher.exe", "launcher.ps1", "common.ps1", "detect.ps1", "PlayerInstance.cs", "orbital-dock.jpg")
 
 
 def kit_problems(catalog):
@@ -1226,13 +1267,24 @@ def write_launcher(home):
         ui = home / "launcher-ui"
         ui.mkdir(exist_ok=True)
         for name in (*LAUNCHER_FILES[1:], LAUNCHER_FILES[0]):
+            target = ui / name
+            if target.is_file() and filecmp.cmp(source / name, target, shallow=False):
+                continue
             temporary = ui / (name + ".tmp")
-            shutil.copyfile(source / name, temporary)
-            temporary.replace(ui / name)
+            try:
+                shutil.copyfile(source / name, temporary)
+                temporary.replace(target)
+            finally:
+                temporary.unlink(missing_ok=True)
     launcher = home / LAUNCHER_NAME
-    temporary = launcher.with_name(launcher.name + ".tmp")
-    temporary.write_bytes(LAUNCHER_SCRIPT.replace("\r\n", "\n").replace("\n", "\r\n").encode("ascii"))
-    temporary.replace(launcher)
+    script = LAUNCHER_SCRIPT.replace("\r\n", "\n").replace("\n", "\r\n").encode("ascii")
+    if not launcher.is_file() or launcher.read_bytes() != script:
+        temporary = launcher.with_name(launcher.name + ".tmp")
+        try:
+            temporary.write_bytes(script)
+            temporary.replace(launcher)
+        finally:
+            temporary.unlink(missing_ok=True)
     return launcher
 
 
@@ -1827,8 +1879,9 @@ def publish_stage(home, stage, mode, progress, *, resumed=False, log=None):
 
 
 class Installer:
-    def __init__(self, root):
+    def __init__(self, root, instance=None):
         self.root = root
+        self.instance = instance
         self.catalog = acquire.load_catalog(HERE / "archive-catalog.json")
         # An import identical to a bundled archive is that archive, not the one asked for.
         acquire.REFERENCE_DIRS = [HERE / "bundled-archives"]
@@ -2827,6 +2880,13 @@ class Installer:
             # bypass finish_setup. Update their stable shortcut on first play.
             if (HERE / "launcher").is_dir():
                 home, _ = self.paths()
+                # Older builds did not take the session mutex. Leave their
+                # running executables and open artwork alone during upgrades.
+                programs = running_programs()
+                old_launcher = home / "launcher-ui" / "BotFLauncher.exe"
+                if running_engines(home, programs) or any(Path(p) == old_launcher for p in programs):
+                    self.status.set(ALREADY_OPEN)
+                    return
                 release = release_name()
                 expected_release = f"release {release}" if release else None
                 release_file = self.ready_engine / RELEASE_FILE
@@ -2840,10 +2900,13 @@ class Installer:
                     for name in LAUNCHER_FILES
                 ):
                     with setup_lock(home):
-                        write_launcher(home)
+                        try:
+                            write_launcher(home)
+                        except PermissionError:
+                            self.status.set("Close the other launcher or game settings, check folder permissions and try again.")
+                            return
                         write_release_name(self.ready_engine)
-            self.handoff = subprocess.Popen(command, cwd=self.ready_engine,
-                                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            self.handoff = start_launcher(command, self.ready_engine, self.instance)
         except (OSError, SetupLocked) as error:
             self.status.set(f"Could not open the launcher: {error}")
             return
@@ -2953,12 +3016,21 @@ def main():
     parser.add_argument("--ui-smoke-test", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     enable_dpi_awareness()
+    try:
+        with player_instance() as instance:
+            return run_ui(args, instance)
+    except SetupLocked as error:
+        messagebox.showinfo(TITLE, str(error))
+        return 2
+
+
+def run_ui(args, instance):
     root = tk.Tk()
     set_window_icon(root)
     style = ttk.Style(root)
     if "vista" in style.theme_names():
         style.theme_use("vista")
-    Installer(root)
+    Installer(root, instance)
     if args.ui_smoke_test:
         root.after(1200, root.destroy)
     root.mainloop()

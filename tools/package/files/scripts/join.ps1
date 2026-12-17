@@ -1,6 +1,8 @@
 # Join a co-op game with the host's code (or ip:port).
 param([string]$Code)
 . (Join-Path $PSScriptRoot "common.ps1")
+$ErrorActionPreference = "Stop"
+Enter-PlayerInstance
 Test-Setup
 if (-not $Code) { $Code = Read-Host "BoTF invite, host address or join code" }
 $Code = ($Code -replace '[^A-Za-z0-9,\-\.:\[\]]', '').Trim()

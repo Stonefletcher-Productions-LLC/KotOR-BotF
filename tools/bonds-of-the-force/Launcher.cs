@@ -20,6 +20,7 @@ internal static class Launcher
 {
     internal const int DefaultPort = 27015;
     static readonly string UI = AppDomain.CurrentDomain.BaseDirectory;
+    static PlayerInstance instance;
     static string root;
     static string Engine { get { return Path.Combine(root, "engine.exe"); } }
     static string Title = "KotOR: Bonds of the Force";
@@ -183,7 +184,7 @@ internal static class Launcher
         var logs = Directory.CreateDirectory(Path.Combine(root, "logs"));
         foreach (var file in logs.GetFiles("*.jsonl").OrderByDescending(f => f.LastWriteTimeUtc).Skip(20))
             try { file.Delete(); } catch (IOException) { }
-        Process.Start(new ProcessStartInfo(Engine, args) {
+        instance.Start(new ProcessStartInfo(Engine, args) {
             WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true
         }).Dispose();
     }
@@ -228,7 +229,7 @@ internal static class Launcher
     {
         string shell = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
         string script = Path.Combine(UI, "launcher.ps1");
-        using (var settings = Process.Start(new ProcessStartInfo(shell,
+        using (var settings = instance.Start(new ProcessStartInfo(shell,
             "-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File \"" + script +
             "\" -RuntimeRoot \"" + root + "\" -LaunchAction Settings") {
                 WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true
@@ -239,10 +240,15 @@ internal static class Launcher
         }
     }
 
+    internal static Bitmap LoadBanner(string path)
+    {
+        using (var source = Image.FromFile(path)) return new Bitmap(source);
+    }
+
     static void Home()
     {
         using (var form = Window(Title, 720, 352))
-        using (var banner = Image.FromFile(Path.Combine(UI, "orbital-dock.jpg"))) {
+        using (var banner = LoadBanner(Path.Combine(UI, "orbital-dock.jpg"))) {
             form.Controls.Add(new PictureBox { Image = banner, SizeMode = PictureBoxSizeMode.StretchImage,
                 Width = 720, Height = 195, AccessibleName = "Bonds of the Force" });
             Label(form, "Join a friend with a host IP or invite", 250, 205, 420, 24);
@@ -269,6 +275,7 @@ internal static class Launcher
     {
         Application.EnableVisualStyles();
         try {
+            instance = new PlayerInstance();
             root = Path.GetFullPath(args[0]);
             if (!File.Exists(Engine)) throw new IOException("Verify the game in the installer first.");
             string release = Path.Combine(root, "INSTALLER-RELEASE.txt");
@@ -284,6 +291,8 @@ internal static class Launcher
         } catch (Exception error) {
             MessageBox.Show(error.Message, Title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return 1;
+        } finally {
+            if (instance != null) instance.Dispose();
         }
     }
 }

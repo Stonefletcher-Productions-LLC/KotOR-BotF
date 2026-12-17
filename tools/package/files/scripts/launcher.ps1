@@ -25,6 +25,13 @@ trap {
     exit 1
 }
 . (Join-Path $PSScriptRoot "common.ps1") -RuntimeRoot $RuntimeRoot
+try {
+    Enter-PlayerInstance
+} catch {
+    if ($_.Exception.GetBaseException().Message -ne [PlayerInstance]::AlreadyOpen) { throw }
+    [void][System.Windows.Forms.MessageBox]::Show([PlayerInstance]::AlreadyOpen, "Bonds of the Force")
+    exit 2
+}
 . (Join-Path $PSScriptRoot "detect.ps1")
 Add-Type -AssemblyName System.Drawing
 [System.Windows.Forms.Application]::EnableVisualStyles()
@@ -207,7 +214,9 @@ $controlParent = $homePage
 $banner = Add-Control (New-Object System.Windows.Forms.PictureBox) 0 0 720 195
 $banner.AccessibleName = "Stonefletcher Productions. Star Wars: Knights of the Old Republic. Bonds of the Force."
 $banner.SizeMode = "StretchImage"
-$banner.Image = [System.Drawing.Image]::FromFile((Join-Path $PSScriptRoot "orbital-dock.jpg"))
+$sourceImage = [System.Drawing.Image]::FromFile((Join-Path $PSScriptRoot "orbital-dock.jpg"))
+try { $banner.Image = [System.Drawing.Bitmap]::new($sourceImage) }
+finally { $sourceImage.Dispose() }
 $rule = Add-Control (New-Object System.Windows.Forms.Panel) 0 195 720 1
 $rule.BackColor = [System.Drawing.Color]::Coral
 $hostButton = Add-Control (New-Object System.Windows.Forms.Button) 20 225 210 39
@@ -424,4 +433,4 @@ try {
         }
         [void]$form.ShowDialog()
     }
-} finally { $banner.Image.Dispose(); $form.Dispose() }
+} finally { $banner.Image.Dispose(); $form.Dispose(); $script:PlayerInstance.Dispose() }
