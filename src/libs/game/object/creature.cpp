@@ -15055,6 +15055,7 @@ void Creature::updateIdleFollow(float dt) {
 }
 
 void Creature::updateIdleEngage(float dt) {
+    const auto control = controlFacts(*this);
     // A companion the brain sent back to the leader in a fight (no enemy it
     // may fight) keeps that FollowLeader until something else replaces it.
     // It counts as idle for the brain only: the scan below asks the brain
@@ -15063,22 +15064,20 @@ void Creature::updateIdleEngage(float dt) {
     if (_brainFollowBack) {
         auto current = getCurrentAction();
         _brainFollowBack = current && current->type() == ActionType::FollowLeader &&
-                           coopcontrol::idleEngageAsksRoundScript(controlFacts(*this));
+                           coopcontrol::idleEngageAsksRoundScript(control);
     }
-    // Paired Mode: the companion partnering the guest follows the guest's
-    // character with a FollowLeader that never completes while the guest
-    // stands (FollowLeaderAction keeps running once caught up), and the host
-    // queues it again whenever the queue empties (CoopSession's paired
-    // follower upkeep, updateIdleFollow). The retail party scripts only see
-    // the host's leader fight, so this scan is how the partner joins its
-    // guest's fight: that follow counts as idle (playtest v0.2.17: Carth
-    // followed the guest through its fights and never joined in).
+    // A passive follow never completes, even after catching up. Both the
+    // host's companion and the guest's partner can be waiting on one.
     auto *coop = _game.coop();
-    const bool partnerFollow =
-        !actions().empty() && coop && coop->pairedFollowLeader(id()) &&
-        std::all_of(actions().begin(), actions().end(), [](const auto &action) {
-            return action && action->type() == ActionType::FollowLeader && !action->isUserAction();
-        });
+    const bool aiPartner = coop && coop->isHost() && coop->pairedMode() &&
+                           (coopcontrol::mayFollowLeader(control) || coop->pairedFollowLeader(id()));
+    auto onlyPassiveFollow = [&]() {
+        return aiPartner && !_brainFollowBack && !actions().empty() &&
+               std::all_of(actions().begin(), actions().end(), [](const auto &action) {
+                   return action && action->type() == ActionType::FollowLeader && !action->isUserAction() && !action->locked();
+               });
+    };
+    const bool partnerFollow = onlyPassiveFollow();
     // Only a character with nothing to do: any order of its own (a walk, an
     // attack, a skill, a following step) is left to run.
     if ((!actions().empty() && !_brainFollowBack && !partnerFollow) || _dead || isTemporarilyDead()) {
@@ -15092,7 +15091,7 @@ void Creature::updateIdleEngage(float dt) {
     _engageIdle = 0.0f;
     // Auto-combat decides its rounds itself; Cancel Combat holds it back;
     // solo mode and stealth keep the party's other characters still.
-    if (_autoCombat || isCombatHeld() || _combatHandoverPending || _game.party().isSoloMode() ||
+    if (((_autoCombat || _combatHandoverPending) && !partnerFollow) || isCombatHeld() || _game.party().isSoloMode() ||
         _stealthMode || hasEffect(EffectType::Invisibility) || hasEffect(EffectType::ImprovedInvisibility) ||
         _game.isConversationActive()) {
         return;
@@ -15158,15 +15157,20 @@ void Creature::updateIdleEngage(float dt) {
         return;
     }
     debug(LogChannel::Global, "Idle %s engages %s", tag(), nearest->tag());
-    if (partnerFollow && !_brainFollowBack) {
-        // Left queued, the follow would hold the round's orders behind it for
-        // good. (The brain's own follow-back it replaces itself.)
+    if (partnerFollow) {
+        // This decision consumes any round waiting for the follow to end.
         removeActionsOfType(ActionType::FollowLeader);
+        _combatHandoverPending = false;
     }
-    if (coopcontrol::idleEngageAsksRoundScript(controlFacts(*this))) {
+    if (coopcontrol::idleEngageAsksRoundScript(control)) {
         // A companion under the party AI: let its own round script choose
         // (talents, the target it prefers) and fall back on a plain attack.
         runEndRoundScript();
+        // The generic script can reissue the follow when it has no target
+        // of its own. Keep a deliberate retreat by the companion brain.
+        if (onlyPassiveFollow()) {
+            removeActionsOfType(ActionType::FollowLeader);
+        }
         if (!actions().empty()) {
             return;
         }

@@ -3641,6 +3641,32 @@ TEST_F(CoopCompanionCombatTest, an_idle_party_ai_companion_joins_a_fight_against
     EXPECT_EQ(_sith, traskTarget());
 }
 
+TEST_F(CoopCompanionCombatTest, the_hosts_following_companion_joins_combat_without_stealing_player_orders) {
+    traskJoins();
+    ASSERT_TRUE(_session->pairedMode());
+    ASSERT_FALSE(_session->pairedFollowLeader(_trask->id()));
+    _trask->setObjectSeen(_sith, true);
+    auto follow = _game->newAction<FollowLeaderAction>();
+    _trask->addAction(follow);
+    idle(1.25f);
+    EXPECT_EQ(follow, _trask->getCurrentAction()) << "keep following outside combat";
+    sithAttacksPlayer();
+    follow->setUserAction(true);
+    idle(1.25f);
+    EXPECT_EQ(follow, _trask->getCurrentAction()) << "the player's order wins";
+    follow->setUserAction(false);
+    _trask->setOnEndRound("retry_follow");
+    EXPECT_CALL(_engine.resourceModule().scripts(), get("retry_follow"))
+        .WillOnce(Invoke([&](const std::string &) {
+            _trask->addAction(_game->newAction<FollowLeaderAction>());
+            return std::shared_ptr<script::ScriptProgram>();
+        }));
+    _trask->requestCombatHandover();
+    idle(1.25f);
+    EXPECT_EQ(_sith, traskTarget()) << "a passive follow cannot block the next attack";
+    EXPECT_FALSE(_trask->isCombatHandoverPending());
+}
+
 // Playtest v0.2.17 (Taris, Paired Mode): Carth, the lone companion partnering
 // the guest, followed the guest's character through its fights and never
 // joined in. The host keeps the idle partner on a FollowLeader after the
