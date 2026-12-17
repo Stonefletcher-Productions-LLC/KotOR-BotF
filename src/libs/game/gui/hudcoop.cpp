@@ -63,7 +63,7 @@ glm::vec3 tint(uint8_t index) {
 
 bool HUD::coopOverlaysShown() const {
     auto *coop = _game.coop();
-    if (!coop || !_game.coopNameTags()) {
+    if (!coop) {
         return false;
     }
     // Hidden in conversations, cutscenes (a scripted camera), movies and minigames.
@@ -107,7 +107,7 @@ void HUD::renderCoopNameTags() {
         }
     }
     _services.graphics.context.withBlendMode(BlendMode::Normal, [&]() {
-        if (!graphicsCamera) {
+        if (!graphicsCamera || !_game.coopNameTags()) {
             return;
         }
         glm::vec4 viewport(0.0f, 0.0f, 1.0f, 1.0f);

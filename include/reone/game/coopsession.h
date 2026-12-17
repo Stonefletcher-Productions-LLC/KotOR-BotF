@@ -894,7 +894,7 @@ public:
         std::string name;
         uint8_t colour {0};    // the player's chat colour index
         bool own {false};      // the creature this screen's player controls
-        bool outsideParty {false}; // a stand-in or guest character: gets a HUD portrait
+        bool outsideParty {false}; // absent from this screen's party portraits
     };
     /** Every player's character in the loaded area, on this screen's own objects. */
     std::vector<Presence> presences() const;

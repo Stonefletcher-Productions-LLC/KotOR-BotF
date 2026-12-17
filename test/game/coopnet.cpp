@@ -5510,11 +5510,30 @@ TEST_F(CoopNetTest, a_paired_guest_s_hud_shows_both_its_characters) {
     EXPECT_TRUE(_game->party().isMember(*_player)) << "and the host's character";
     EXPECT_EQ(3, _game->party().getSize());
 
+    // The host's PC has no level history on the guest. Its portrait needs
+    // both values off the wire, including damage, healing and level changes.
+    auto hostVitals = [&](int current, int maximum) {
+        net::EntityRecord record;
+        record.fields = net::kFieldVitals;
+        record.state.id = kHostPlayer;
+        record.state.hp = static_cast<int16_t>(current);
+        record.state.maxHp = static_cast<int16_t>(maximum);
+        TestCoopSession::applyEntity(*session, record);
+        auto portrait = _game->viewedPartyMember(1) == _player ? _game->viewedPartyMember(1) : _game->viewedPartyMember(2);
+        ASSERT_EQ(_player, portrait);
+        EXPECT_EQ(current, portrait->currentHitPoints());
+        EXPECT_EQ(maximum, portrait->maxHitPoints());
+    };
+    hostVitals(40, 40);
+    hostVitals(18, 40);
+
     // Switched to Carth (Tab): its own character stays on the HUD.
     TestCoopSession::receiveSlotInLoadedModule(*session, {net::SlotStatus::Assigned, kCarthNpc, kHostCarth, "carth"});
     EXPECT_EQ(carth, _game->party().getLeader()) << "the partner leads its screen now";
     EXPECT_TRUE(_game->party().isMember(*_trask)) << "the guest's own character stays on its HUD";
     EXPECT_EQ(3, _game->party().getSize());
+    hostVitals(32, 40);
+    hostVitals(48, 48);
     _game->setCoopSession(nullptr);
 }
 
@@ -5672,6 +5691,35 @@ TEST_F(CoopNetTslTest, a_paired_guest_in_tsl_mirrors_companions_in_slots_nine_to
     EXPECT_TRUE(party.isMember(*_trask));
     EXPECT_EQ(3, party.getSize());
     _game->setCoopSession(nullptr);
+}
+
+TEST_F(CoopClientSessionTest, the_guest_gets_a_health_portrait_when_the_host_leads_with_a_companion_outside_the_local_party) {
+    constexpr uint32_t companionId = 340;
+    TestCoopSession::bindReplica(*_session, companionId, _trask->id());
+    // Both the PC and the companion belong to the host's party. Only the
+    // first is already in the guest's local HUD.
+    auto showLeader = [&](uint32_t id) {
+        net::EntityRecord record;
+        record.fields = net::kFieldIdentity | net::kFieldLook | net::kFieldFlags;
+        record.state.id = id;
+        record.state.type = static_cast<uint8_t>(ObjectType::Creature);
+        record.state.appearance = -1;
+        record.state.flags = net::kFlagPlayer | net::kFlagPartyMember | net::kFlagVisible;
+        record.state.look.playerName = "Host";
+        TestCoopSession::applyEntity(*_session, record);
+    };
+    TestCoopSession::bindReplica(*_session, kHostPlayer, _player->id());
+    showLeader(kHostPlayer);
+    auto presences = _session->presences();
+    ASSERT_EQ(1u, presences.size());
+    EXPECT_FALSE(presences.front().outsideParty);
+    TestCoopSession::setReplicaPlayerName(*_session, kHostPlayer, "");
+    showLeader(companionId);
+    presences = _session->presences();
+    ASSERT_EQ(1u, presences.size());
+    EXPECT_EQ(_trask, presences.front().object);
+    EXPECT_TRUE(presences.front().outsideParty);
+    EXPECT_FALSE(presences.front().own);
 }
 
 TEST_F(CoopClientSessionTest, a_guest_sees_its_character_s_damage_float_over_it) {

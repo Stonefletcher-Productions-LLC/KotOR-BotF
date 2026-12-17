@@ -4088,6 +4088,11 @@ bool Creature::levelsAsPlayerCharacter() const {
 }
 
 int Creature::maxHitPoints() const {
+    // A guest builds the host's PC from its appearance, without the level
+    // history used below. The snapshot carries the actual maximum.
+    if (_hasReplicaVitals && _game.coop() && _game.coop()->isClient()) {
+        return _maxHitPoints;
+    }
     return maxHitPointsWith(_attributes, 0, _vitalityConstitutionModifier, [this](FeatType feat) { return hasEffectiveFeat(feat); });
 }
 

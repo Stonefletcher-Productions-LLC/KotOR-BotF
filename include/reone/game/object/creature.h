@@ -1404,6 +1404,13 @@ public:
     }
     /** Co-op client, each tick: what Creature::update presents that a replica needs (the cloak-removal flash's end). */
     void updateReplicaPresentation(float dt);
+    /** A snapshot already includes the host's bonuses and temporary hit points. */
+    void setReplicaHitPoints(int current, int maximum) {
+        _currentHitPoints = current;
+        _temporaryHitPoints = 0;
+        _maxHitPoints = maximum;
+        _hasReplicaVitals = true;
+    }
     /** Co-op client: the host's level-up state for this creature (HUD icon, level-up button). */
     void setReplicaLevelUp(bool due);
     /**
@@ -3423,6 +3430,7 @@ private:
     std::optional<int> _headOverride; /**< DuplicateHeadAppearance; runtime only */
     int _replicaBodyVariation {-1};    /**< co-op stand-in look; runtime only */
     int _replicaTextureVariation {-1}; /**< co-op stand-in look; runtime only */
+    bool _hasReplicaVitals {false};
     std::optional<bool> _replicaLevelUp; /**< co-op client: the host's level-up state, when it sent one */
     bool _combatHandoverPending {false};
     bool _cancelCombatPending {false};

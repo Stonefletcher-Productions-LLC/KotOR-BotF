@@ -2440,8 +2440,10 @@ std::vector<CoopSession::Presence> CoopSession::presences() const {
             if (parseCoopStandInResRef(replica.state.resref, appearance, gender, source, &templ) && !templ.empty()) {
                 label = coopStandInLabel(static_cast<const Creature &>(*object).name(), label);
             }
-            result.push_back({std::move(object), label, replica.state.look.colour, hostId == controlled,
-                              (replica.state.flags & kFlagPartyMember) == 0});
+            // The host can lead with a companion absent from the guest's
+            // three local portraits. Only those portraits already show HP.
+            const bool outsideParty = !_game.party().isMember(*object);
+            result.push_back({std::move(object), label, replica.state.look.colour, hostId == controlled, outsideParty});
         }
     }
     return result;

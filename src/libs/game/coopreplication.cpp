@@ -387,13 +387,15 @@ void CoopReplication::apply(Game &game, Object &object, const EntityState &state
         }
     }
     if (fields & kFieldVitals) {
-        object._currentHitPoints = state.hp;
-        object._maxHitPoints = state.maxHp;
         if (object.type() == ObjectType::Creature) {
+            auto &creature = static_cast<Creature &>(object);
+            creature.setReplicaHitPoints(state.hp, state.maxHp);
             // A creature that died before this client saw it lies in its dead
             // pose: it never plays the death here.
-            static_cast<Creature &>(object).setReplicaDead(state.dead, state.anim);
+            creature.setReplicaDead(state.dead, state.anim);
         } else {
+            object._currentHitPoints = state.hp;
+            object._maxHitPoints = state.maxHp;
             object._dead = state.dead;
         }
     }
