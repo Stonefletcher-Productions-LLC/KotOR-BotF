@@ -286,7 +286,7 @@ void MoveToObjectAction::execute(std::shared_ptr<Action> self, Object &actor, fl
             // Carth 2,400 ticks at tar04_maingate with an attack queued on
             // Hendar's Fate beyond it).
             // A forced move carries on to its deadline instead (upstream #415).
-            if (!_force && !doorOpening && stoodShort(creatureActor->position())) {
+            if (!isForced() && !doorOpening && stoodShort(creatureActor->position())) {
                 info(LogChannel::Global, "movetoobject: %s (%u) gives up its walk to %u: short of its range check at (%.2f, %.2f)",
                      creatureActor->tag(), creatureActor->id(), _moveTo->id(),
                      creatureActor->position().x, creatureActor->position().y);
@@ -301,7 +301,7 @@ void MoveToObjectAction::execute(std::shared_ptr<Action> self, Object &actor, fl
             // ActionResumeConversation behind the move, say. A forced move
             // carries on to its deadline and jumps instead, as it does when no
             // path reaches the object.
-            if (!_force && creatureActor->walkEndedAtCreature()) {
+            if (!isForced() && creatureActor->walkEndedAtCreature()) {
                 complete();
                 return;
             }
@@ -472,8 +472,8 @@ void MoveToLocationAction::execute(std::shared_ptr<Action> self, Object &actor, 
     }
 
     bool reached = creatureActor->navigateTo(destination, _run, _closeRange, dt, std::nullopt, _straight);
-    if (_force) {
-        // Co-op fork: a forced move ends only on arriving. A walk that ended
+    if (isForced()) {
+        // Only a move with a deadline can retry until the jump above. A walk that ended
         // short (bumped into creatures, or a wall) or found no path sets out
         // again, until the timeout above jumps the mover there.
         const float arrival = _closeRange + kForcedArrivalAllowance;

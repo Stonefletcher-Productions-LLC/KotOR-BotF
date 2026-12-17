@@ -159,6 +159,8 @@ Our recorded setup has **200 installation steps**, including patches and optiona
 <summary><b>Latest playtest notes</b></summary>
 <br>
 
+**Taris fixes in development** cover host health on the guest HUD, party healing in the Undercity, shield use and companion attacks. Guests receive confirmation when a shield takes effect or runs out. Dialogue close-ups center the speaker, and the Undercity gate scene can recover from a stalled script pause. These changes still need a two-PC campaign playtest.
+
 A fresh Endar Spire co-op test on one PC verified Trask's recruitment, guest control, and the transition to the Starboard Section. The remaining route through the escape pod to the Taris apartment still needs a complete co-op test. [Campaign validation](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7)
 
 Later checkpoint tests verified the Leviathan rescue and both Star Forge epilogues. A Star Forge retest reached Malak's dialogue from a retained Command Center save after the earlier run's diagnostic movement interfered with the scene. [Star Forge validation](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/67)

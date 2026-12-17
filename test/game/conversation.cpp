@@ -338,6 +338,39 @@ TEST_F(ConversationTest, a_pause_with_nothing_queued_after_it_waits_for_its_resu
     EXPECT_FALSE(_conversation->isPaused());
 }
 
+TEST_F(ConversationTest, the_undercity_chase_recovers_a_missing_resume_and_keeps_the_next_choice) {
+    auto dialog = makeDialog();
+    dialog->resRef = "tar04_outwom043";
+    dialog->entries.resize(18);
+    dialog->entries[17] = dialog->entries[0];
+    dialog->startEntries[0].index = 17;
+    _conversation->start(dialog, nullptr);
+    attachConversation(Game::Screen::Conversation);
+    auto runner = _game->newCreature();
+    _game->pauseConversationBy(*runner);
+    for (int i = 0; i < 19; ++i) {
+        _conversation->updateSimulation(1.0f);
+    }
+    ASSERT_TRUE(_conversation->isPaused());
+    ASSERT_EQ(17, _conversation->currentEntryIndex());
+    _conversation->updateSimulation(1.0f);
+    EXPECT_FALSE(runner->isConversationPaused());
+    EXPECT_FALSE(_conversation->isPaused());
+    EXPECT_EQ("second", _conversation->currentText());
+    _conversation->updateSimulation(101.0f);
+    EXPECT_TRUE(_conversation->isReplyListShown());
+}
+
+TEST_F(ConversationTest, a_long_scripted_pause_elsewhere_is_not_the_gate_chase) {
+    auto dialog = makeDialog();
+    dialog->resRef = "tar04_outwom043";
+    _conversation->start(dialog, nullptr);
+    _conversation->pause();
+    _conversation->updateSimulation(90.0f);
+    EXPECT_TRUE(_conversation->isPaused());
+    EXPECT_EQ(0, _conversation->currentEntryIndex());
+}
+
 TEST_F(ConversationTest, game_pause_and_resume_ignore_a_retained_inactive_conversation) {
     startSilent();
     attachConversation(Game::Screen::InGame);

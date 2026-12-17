@@ -12542,7 +12542,9 @@ void Game::pauseConversationBy(Object &caller) {
     if (!canHoldConversation(_party, caller)) {
         return;
     }
-    pauseConversation();
+    if (_conversation && isConversationActive()) {
+        _conversation->pause(getObjectById(caller.id()));
+    }
     if (auto *creature = dyn_cast<Creature>(&caller)) {
         creature->setConversationPaused(true);
     }

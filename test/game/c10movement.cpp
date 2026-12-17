@@ -504,6 +504,21 @@ TEST(C10GiveUp, a_forced_move_keeps_trying_until_its_timeout) {
     EXPECT_FALSE(action->isCompleted());
 }
 
+TEST(C10GiveUp, a_scripted_move_without_a_deadline_cannot_hold_the_queue_at_a_blockage) {
+    MovementHarness harness;
+    wallOfCreatures(harness);
+    harness.pc->setPosition(glm::vec3(-3.0f, 0.0f, 0.0f));
+    auto point = std::make_shared<Location>(glm::vec3(10.0f, 0.0f, 0.0f), 0.0f);
+    auto move = harness.game->newAction<MoveToLocationAction>(point, true, true, 0.0f);
+    ASSERT_FALSE(move->isForced());
+    harness.pc->addAction(move);
+    for (int tick = 0; tick < 30 * 10 && !move->isCompleted(); ++tick) {
+        harness.pc->update(kTick);
+    }
+    EXPECT_TRUE(move->isCompleted());
+    EXPECT_LT(harness.pc->position().x, 5.0f) << "no deadline means no forced jump";
+}
+
 TEST(C10GiveUp, an_ordinary_move_to_an_unreachable_point_finishes) {
     MovementHarness harness;
     harness.pc->setPosition(glm::vec3(-10.0f, 0.0f, 0.0f));

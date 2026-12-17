@@ -93,7 +93,7 @@ public:
      */
     void showPlacedCamera(int cameraId);
 
-    void pause();
+    void pause(const std::shared_ptr<Object> &caller = nullptr);
 
     void resume();
 
@@ -224,6 +224,8 @@ protected:
     const resource::Dialog::EntryReply *_currentEntry {nullptr};
     bool _entryEnded {false};
     bool _paused {false};
+    RuntimeObjectRef<Object> _pauseCaller;
+    float _pausedSeconds {0.0f};
 
     virtual void loadEntry(int index, bool start = false);
 

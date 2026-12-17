@@ -1605,6 +1605,21 @@ void Conversation::updateEntryTiming(float dt) {
     if (_heldSteps > 0) {
         return;
     }
+    // Hendar's chase at the Undercity gate can leave the resume command
+    // stranded behind the runner's walk. Bound only that scripted hold,
+    // on the simulation clock. Leave the entry, choices and scripts intact.
+    if (_paused && _dialog && currentEntryIndex() == 17 && boost::iequals(_dialog->resRef, "tar04_outwom043")) {
+        _pausedSeconds += dt;
+        if (_pausedSeconds >= 20.0f) {
+            warn("Undercity gate: releasing stalled chase pause at entry 17");
+            if (auto caller = _pauseCaller.resolve()) {
+                if (auto *creature = dyn_cast<Creature>(caller.get())) {
+                    creature->setConversationPaused(false);
+                }
+            }
+            resume();
+        }
+    }
     if (!_entryEnded) {
         _endEntryTimer.update(dt);
         // A pause holds the entry, and a skip asked for meanwhile, until the
@@ -1670,7 +1685,11 @@ void Conversation::stopParticipant(const Object &object) {
     participant->setIsInConversation(false);
 }
 
-void Conversation::pause() {
+void Conversation::pause(const std::shared_ptr<Object> &caller) {
+    if (!_paused) {
+        _pausedSeconds = 0.0f;
+    }
+    _pauseCaller = caller;
     _paused = true;
 }
 
