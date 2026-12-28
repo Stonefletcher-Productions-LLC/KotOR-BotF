@@ -66,14 +66,22 @@ $program = 'Bonds of the Force Installer'
 $package = Join-Path $dist $program
 if (Test-Path -LiteralPath $package) { throw "Choose a new output directory. An installer build already exists in $package." }
 New-Item -ItemType Directory -Force -Path $dist,$work | Out-Null
-$buildArgs = @('-m','PyInstaller','--noconfirm','--windowed','--name',$program,
-    '--distpath',$dist,'--workpath',$work,'--specpath',$work,
+$buildArgs = @('-m','PyInstaller','--noconfirm','--windowed','--onefile','--name',$program,
+    '--distpath',$package,'--workpath',$work,'--specpath',$work,
     '--icon',(Join-Path $source 'installer.ico'),'--version-file',(Join-Path $source 'windows-version.txt'),
     '--add-data',"$(Join-Path $source 'replay-recipe.json');.",
     # The window and taskbar icon (installer.set_window_icon); --icon only sets the program file's.
     '--add-data',"$(Join-Path $source 'installer.ico');.",(Join-Path $source 'installer.py'))
 & $Python @buildArgs
 if ($LASTEXITCODE) { throw 'PyInstaller failed.' }
+
+# Boot the packaged Tk runtime with no external Python or loose Tcl scripts.
+$check = Start-Process -FilePath (Join-Path $package "$program.exe") -ArgumentList '--tk-check' -WindowStyle Hidden -PassThru
+if (-not $check.WaitForExit(60000)) {
+    $check.Kill()
+    throw 'Packaged Tk startup timed out.'
+}
+if ($check.ExitCode -ne 0) { throw 'Packaged Tk startup failed.' }
 
 $utf8 = [Text.UTF8Encoding]::new($false)
 $launcherSource = Join-Path $source '..\package\files\scripts'

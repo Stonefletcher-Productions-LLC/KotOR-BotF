@@ -644,7 +644,7 @@ class PollTests(unittest.TestCase):
         app.buttons = []
         app.status = mock.Mock()
         app.missing = []
-        app.refresh = lambda: None
+        app.refresh = lambda *, check_downloads=False: None
         app.ready_engine = Path("engine")
         app.progress_frame = mock.Mock()
         app.progress_frame.grid_remove.side_effect = OSError("blocked")

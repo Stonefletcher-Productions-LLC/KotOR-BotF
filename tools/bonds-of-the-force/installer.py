@@ -1893,6 +1893,21 @@ def publish_stage(home, stage, mode, progress, *, resumed=False, log=None):
     return finish_repair(home, backup, message + note)
 
 
+def startup_note(stage):
+    """Best-effort timings without game paths, account details or launch arguments."""
+    try:
+        log = LAST_SETUP_RECORD.with_name("startup.log")
+        log.parent.mkdir(parents=True, exist_ok=True)
+        if log.exists() and log.stat().st_size > 512000:
+            log.replace(log.with_suffix(".previous.log"))
+        append_log(log, f"pid={os.getpid()} +{time.monotonic()-STARTED:.2f}s {stage}")
+    except OSError:
+        pass
+
+
+STARTED = time.monotonic()
+
+
 class Installer:
     def __init__(self, root, instance=None):
         self.root = root
@@ -1901,6 +1916,7 @@ class Installer:
         # An import identical to a bundled archive is that archive, not the one asked for.
         acquire.REFERENCE_DIRS = [HERE / "bundled-archives"]
         game = steam_game()
+        startup_note("Steam discovery complete")
         self.home = tk.StringVar(value=str(default_home(game)))
         # The setup folder follows the chosen game until the player picks one.
         self.automatic_home = self.home.get()
@@ -2202,6 +2218,10 @@ class Installer:
     def toggle_advanced(self, *, show=None):
         self.advanced_open = not self.advanced_open if show is None else show
         if self.advanced_open:
+            if show is None:
+                self.status.set("Checking cached downloads...")
+                self.root.update_idletasks()
+            self.refresh()
             self.advanced.grid()
             self.game_row.grid()
             self.advanced_button.configure(text="Close settings")
@@ -2270,11 +2290,14 @@ class Installer:
         home = home.resolve()
         return home, home / "archives"
 
-    def refresh(self):
+    def refresh(self, *, check_downloads=False):
         self.ready_engine = None
         try:
             home, archive_dir = self.paths()
-            self.missing = acquire.inspect_archives(self.catalog, archive_dir)
+            # The download list is hidden on the home screen. Hashing up to
+            # 24 GB here used to block first paint, launching and updating.
+            self.missing = (acquire.inspect_archives(self.catalog, archive_dir)
+                            if self.advanced_open or check_downloads else [])
             installed = home / "installed"
             self.install_button.configure(text="Repair setup" if installed.is_dir() else "Install and verify")
             failed = self.failed_verification == home or (installed / "verification-failed.txt").is_file()
@@ -2286,7 +2309,7 @@ class Installer:
                 self.ready_engine = None
             self.files.delete(0, tk.END)
             self.current = None
-            self.visible_files = self.catalog if self.show_all.get() else self.missing
+            self.visible_files = self.catalog if self.advanced_open and self.show_all.get() else self.missing
             missing_names = {entry["filename"] for entry in self.missing}
             for entry in self.visible_files:
                 name = entry["filename"]
@@ -2471,7 +2494,7 @@ class Installer:
                     pass
             if home is not None:
                 self.failed_verification = home if kind == "error" else None
-            self.refresh()
+            self.refresh(check_downloads=show_downloads)
             if kind == "error":
                 self.toggle_advanced(show=True)
                 if import_entry:
@@ -3046,9 +3069,23 @@ def main():
         return worker(sys.argv[2:])
     parser = argparse.ArgumentParser(description=TITLE)
     parser.add_argument("--apply-update", type=Path, help=argparse.SUPPRESS)
+    parser.add_argument("--tk-check", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--ui-smoke-test", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     enable_dpi_awareness()
+    if args.tk_check:
+        # Exercise the actual frozen Tcl/Tk and theme without a live setup,
+        # taking the player lock, or running startup cleanup.
+        try:
+            root = tk.Tk()
+            root.withdraw()
+            ttk.Label(root, text=TITLE).pack()
+            root.update_idletasks()
+            root.destroy()
+            return 0
+        except tk.TclError:
+            return 1
+    startup_note(f"{installer_version()} started")
     # The launcher and its parent setup UI are exiting after the handoff.
     # Wait for the normal single-player lock, never bypass it.
     deadline = time.monotonic() + (12 if args.apply_update else 0)
@@ -3058,17 +3095,37 @@ def main():
                 return run_ui(args, instance)
         except SetupLocked as error:
             if time.monotonic() >= deadline:
-                messagebox.showinfo(TITLE, str(error))
+                startup_note("existing session detected")
+                if os.name == "nt":
+                    ctypes.windll.user32.MessageBoxW(None, str(error), TITLE, 0x40)
+                else:
+                    messagebox.showinfo(TITLE, str(error))
                 return 2
             time.sleep(0.15)
 
 
 def run_ui(args, instance):
-    root = tk.Tk()
+    try:
+        root = tk.Tk()
+    except tk.TclError as error:
+        startup_note(f"Tk startup failed: {error}")
+        if os.name != "nt":
+            raise
+        ctypes.windll.user32.MessageBoxW(None,
+            "The installer could not start its window. Extract the entire ZIP into a fresh folder "
+            "and check that Windows can write to your temporary folder. See startup.log in "
+            "%LOCALAPPDATA%\\Bonds of the Force Installer.", TITLE, 0x10)
+        return 1
+    startup_note("Tk initialized")
+    root.title(TITLE)
+    if "vista" in ttk.Style(root).theme_names():
+        ttk.Style(root).theme_use("vista")
+    loading = ttk.Label(root, text="Opening Bonds of the Force...", padding=30)
+    loading.pack()
+    root.update_idletasks()
+    startup_note("opening window shown")
+    loading.destroy()
     set_window_icon(root)
-    style = ttk.Style(root)
-    if "vista" in style.theme_names():
-        style.theme_use("vista")
     app = Installer(root, instance)
     if args.apply_update:
         home = args.apply_update.resolve()
@@ -3082,6 +3139,7 @@ def run_ui(args, instance):
         root.after_idle(app.verify_existing)
     if args.ui_smoke_test:
         root.after(1200, root.destroy)
+    startup_note("setup controls ready")
     root.mainloop()
     return 0
 

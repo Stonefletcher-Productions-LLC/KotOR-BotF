@@ -499,7 +499,7 @@ class VerifyTests(Fixture):
 
     def test_after_a_failed_verification_the_primary_button_repairs(self):
         app = self.app()
-        app.refresh = lambda: None
+        app.refresh = lambda *, check_downloads=False: None
         app.ready_engine = None
         app.verification_failed = True
         app.install = mock.Mock()
@@ -576,7 +576,7 @@ class HandleEventsTests(unittest.TestCase):
         app.buttons = [mock.Mock(), mock.Mock()]
         app.status = mock.Mock()
         app.missing = []
-        app.refresh = lambda: None
+        app.refresh = lambda *, check_downloads=False: None
         app.ready_engine = None
         return app
 
@@ -1144,6 +1144,21 @@ class WindowIconTests(unittest.TestCase):
 
 
 class ReadinessTests(Fixture):
+    def test_home_skips_cache_hashes_but_download_list_still_checks(self):
+        engine = self.make_setup()
+        app = mock.Mock(advanced_open=False, catalog=[], kit_problems=[],
+                        paths=lambda: (self.home, self.home / "archives"))
+        with mock.patch.object(installer.acquire, "inspect_archives", return_value=[]) as scan:
+            installer.Installer.refresh(app)
+            scan.assert_not_called()
+            self.assertEqual(app.ready_engine, engine)
+            installer.Installer.refresh(app, check_downloads=True)
+            scan.assert_called_once()
+            app.advanced_open = True
+            installer.Installer.refresh(app)
+            self.assertEqual(scan.call_count, 2)
+
+
     def test_a_k2_hud_choice_keeps_the_setup_ready(self):
         engine = self.make_setup()
         config = engine / "reone.cfg"
