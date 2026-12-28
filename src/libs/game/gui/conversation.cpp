@@ -735,6 +735,10 @@ void Conversation::loadEntry(int index, bool start) {
             }
             // The bark shows only near its speaker, unless the conversation
             // ignores its start range.
+            if (_game.coop()) {
+                info(LogChannel::Global, "Co-op bark: dialog=%s entry=%d strref=%d speaker=%u",
+                     _dialog->resRef, index, _currentEntry->textStrRef, speaker ? speaker->id() : 0u);
+            }
             const float barkDuration = spokenLineSeconds(entryText);
             setBarkText(std::move(entryText), barkDuration, speaker ? speaker->id() : script::kObjectInvalid,
                         _game.conversationIgnoresStartRange());

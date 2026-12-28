@@ -59,6 +59,9 @@ float HUD::chatOverlayBottom() const {
     float width = static_cast<float>(options.width);
     float height = static_cast<float>(options.height);
     float bottom = height * 0.82f;
+    if (_pairedCard && _pairedCard->x < width * 0.4f) {
+        bottom = std::min(bottom, _pairedCard->y);
+    }
     auto &root = _gui->rootControl();
     const auto &offset = _gui->controlOffset();
     for (auto &child : root.children()) {

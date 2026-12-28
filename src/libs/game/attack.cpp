@@ -1193,6 +1193,7 @@ static void logAttackRoll(const Creature &attacker, const Object &target, bool r
                               ? 0
                               : std::max(0, attacker.game().scaleDamageForDifficulty(damage.resolvedDamage(), target));
         outcome += ", dmg " + std::to_string(dealt);
+        if (target.plotFlag()) outcome += " (plot protected)";
     }
     std::string kind = ranged ? "ranged" : "melee";
     if (offHand) {

@@ -3718,6 +3718,74 @@ TEST_F(CoopCompanionCombatTest, the_guest_s_following_partner_joins_the_guest_s_
     }
 }
 
+TEST_F(CoopCompanionCombatTest, host_follower_joins_a_nearby_guest_attack_before_the_enemy_retaliates) {
+    joinWithCharacter();
+    tick();
+    auto guest = _session->pairedGuestMain();
+    ASSERT_TRUE(guest);
+    ASSERT_TRUE(_hostCompanion);
+    _area->add(_hostCompanion);
+    ASSERT_FALSE(_session->pairedFollowLeader(_hostCompanion->id()));
+    guest->setPosition(_hostCompanion->position());
+    _hostCompanion->clearAllActions();
+    _hostCompanion->addAction(_game->newAction<FollowLeaderAction>());
+    _hostCompanion->setObjectSeen(_sith, true);
+    auto attack = _game->newAction<AttackObjectAction>(_sith);
+    guest->addAction(attack);
+    _game->combat().addAction(attack, *guest);
+    for (int i = 0; i < 6; ++i) {
+        _hostCompanion->updateCombatHandover(0.25f);
+    }
+    auto *action = dyn_cast<AttackObjectAction>(_hostCompanion->getCurrentAction().get());
+    ASSERT_TRUE(action);
+    EXPECT_EQ(_sith, action->target());
+}
+
+// The guest's main character is outside the story party, but still counts
+// as an ally for the host's companion, including aid and grenade safety.
+TEST_F(CoopCompanionCombatTest, host_companion_offers_a_medpac_to_the_wounded_guest) {
+    joinWithCharacter();
+    auto guest = _session->pairedGuestMain();
+    ASSERT_TRUE(guest);
+    ASSERT_TRUE(_hostCompanion);
+    _area->add(_hostCompanion);
+    ASSERT_FALSE(_session->pairedFollowLeader(_hostCompanion->id()));
+    guest->setPosition(_hostCompanion->position());
+    guest->setCurrentHitPoints(1);
+    ASSERT_GT(guest->maxHitPoints(), 3);
+
+    resource::TwoDA::Builder builder;
+    builder.columns({"equipableslots", "itemtype"});
+    builder.row({"0", std::to_string(Item::kMedicalItemType)});
+    ON_CALL(_engine.resourceModule().twoDas(), get("baseitems"))
+        .WillByDefault(Return(std::shared_ptr<resource::TwoDA>(builder.build())));
+    auto spell = std::make_shared<Spell>();
+    spell->type = static_cast<SpellType>(64);
+    spell->label = "ITEM_ABILITY_MED_PACK";
+    spell->category = 0x1408;
+    spell->exclusion = 0x02;
+    ON_CALL(_engine.gameModule().spells(), get(spell->type)).WillByDefault(Return(spell));
+    using Gff = resource::Gff;
+    auto property = Gff::Builder()
+                        .field(Gff::Field::newWord("PropertyName", static_cast<int>(ItemProperty::ActivateItem)))
+                        .field(Gff::Field::newWord("Subtype", static_cast<int>(spell->type)))
+                        .field(Gff::Field::newWord("CostValue", Item::kSingleUse))
+                        .build();
+    auto data = Gff::Builder()
+                    .field(Gff::Field::newCExoString("Tag", "test_medpac"))
+                    .field(Gff::Field::newInt("BaseItem", 0))
+                    .field(Gff::Field::newWord("StackSize", 1))
+                    .field(Gff::Field::newList("PropertiesList", {property}))
+                    .build();
+    auto kit = _game->newItem();
+    kit->deserialize(*data, SerializedIdentityContext::templateResource());
+    _player->addItem(kit);
+    companion::runCompanionBrainRound(*_game, *_hostCompanion);
+    auto *cast = dynamic_cast<CastSpellAtObjectAction *>(_hostCompanion->getCurrentAction().get());
+    ASSERT_NE(nullptr, cast);
+    EXPECT_EQ(guest, cast->target());
+}
+
 TEST_F(CoopCompanionCombatTest, the_leader_does_not_idle_engage) {
     traskJoins();
     auto leader = _game->party().getLeader();
@@ -5620,6 +5688,17 @@ TEST_F(CoopNetTest, a_paired_guest_rebinds_zaalbar_cleanly_after_removing_and_re
     ASSERT_EQ(zaalbar, party.getMemberByNPC(kZaalbarNpc - 1));
     EXPECT_EQ(3, party.getSize());
 
+    // A fourth actor is visible on the host card without taking a guest slot.
+    auto carth = addCreature("carth", glm::vec3(4.0f, 0.0f, 0.0f), Faction::Friendly1);
+    TestCoopSession::bindReplica(*session, 9010, carth->id());
+    TestCoopSession::setWorldParty(*session, {{static_cast<int8_t>(kNpcPlayer), kHostPlayer},
+                                             {2, 9010}, {static_cast<int8_t>(kZaalbarNpc), kHostZaalbar}}, kHostPlayer);
+    auto remote = session->pairedRemoteTeam();
+    ASSERT_EQ(2u, remote.size());
+    EXPECT_EQ(_player, remote[0]);
+    EXPECT_EQ(carth, remote[1]);
+    EXPECT_FALSE(party.isMember(*carth));
+
     // Remove both from party.members() while retaining _npcBindings (as Party::removeMember does).
     ASSERT_TRUE(party.setPartyLeader(kNpcPlayer));
     ASSERT_TRUE(party.removeMember(kZaalbarNpc));
@@ -5641,6 +5720,8 @@ TEST_F(CoopNetTest, a_paired_guest_rebinds_zaalbar_cleanly_after_removing_and_re
     EXPECT_EQ(zaalbar, party.getLeader());
     EXPECT_TRUE(party.isMember(*_trask));
     EXPECT_EQ(3, party.getSize());
+
+    EXPECT_EQ(remote, session->pairedRemoteTeam());
 
     // Spectate (stale removal via clientMirrorParty) releases bindings and re-mirrors cleanly.
     TestCoopSession::receiveSlotInLoadedModule(*session, {net::SlotStatus::Waiting, -1, 0, ""});
@@ -9505,6 +9586,60 @@ TEST_F(CoopNetTest, paired_guest_tab_requests_a_switch_from_the_host) {
     ASSERT_EQ(1u, requests.size());
     EXPECT_EQ(net::CommandType::PickSlot, requests[0].type);
     EXPECT_EQ(kGuestId, requests[0].actor);
+    _game->setCoopSession(nullptr);
+}
+
+TEST_F(CoopNetTest, paired_guest_portrait_asks_the_host_to_switch_only_to_the_other_local_character) {
+    auto [host, client] = net::createLoopbackPair();
+    RawClient peer;
+    peer.transport = std::move(host);
+    _engine.options().graphics.headless = true;
+    CoopConfig config;
+    config.role = CoopRole::Client;
+    config.mode = "paired";
+    auto session = std::make_shared<CoopSession>(*_game, config, std::move(client));
+    _game->setCoopSession(session);
+    session->pollNetwork();
+    peer.poll();
+    net::Welcome welcome;
+    welcome.clientId = 1;
+    welcome.mode = "paired";
+    peer.send(welcome);
+    session->pollNetwork();
+
+    constexpr uint32_t kHost = 7000, kGuest = 7001, kMission = 7002;
+    constexpr int kMissionNpc = 6;
+    auto mission = addCreature("mission", glm::vec3(3.0f, 0.0f, 0.0f), Faction::Friendly1);
+    TestCoopSession::bindReplica(*session, kHost, _player->id());
+    TestCoopSession::bindReplica(*session, kGuest, _trask->id());
+    TestCoopSession::setReplicaTag(*session, kGuest, "coop_guest_1");
+    TestCoopSession::bindReplica(*session, kMission, mission->id());
+    TestCoopSession::setWorldParty(*session, {{static_cast<int8_t>(kNpcPlayer), kHost}, {kMissionNpc, kMission}}, kHost);
+    auto &party = _game->party();
+    auto checkSwitch = [&](const std::shared_ptr<Creature> &leader, uint32_t actor) {
+        ASSERT_EQ(leader, party.getLeader());
+        ASSERT_EQ(3, party.getSize());
+        const int hostIndex = party.getMember(1) == _player ? 1 : 2;
+        ASSERT_EQ(_player, party.getMember(hostIndex));
+        party.playerSetLeaderByIndex(0);
+        party.playerSetLeaderByIndex(hostIndex);
+        peer.poll();
+        EXPECT_TRUE(peer.take<net::Command>(net::MessageType::Command).empty());
+        party.playerSetLeaderByIndex(3 - hostIndex);
+        peer.poll();
+        auto requests = peer.take<net::Command>(net::MessageType::Command);
+        ASSERT_EQ(1u, requests.size());
+        EXPECT_EQ(net::CommandType::PickSlot, requests.front().type);
+        EXPECT_EQ(actor, requests.front().actor);
+        EXPECT_EQ(leader, party.getLeader()) << "the change waits for the host";
+        peer.inbox.clear();
+        peer.send(net::CommandResult {requests.front().seq, true, net::CommandReject::None, 1});
+        session->pollNetwork();
+    };
+    TestCoopSession::receiveSlotInLoadedModule(*session, {net::SlotStatus::Guest, kMissionNpc, kGuest, "coop_guest_1"});
+    checkSwitch(_trask, kGuest);
+    TestCoopSession::receiveSlotInLoadedModule(*session, {net::SlotStatus::Assigned, kMissionNpc, kMission, "mission"});
+    checkSwitch(mission, kMission);
     _game->setCoopSession(nullptr);
 }
 
@@ -15337,8 +15472,14 @@ TEST_F(CoopPartnerSessionTest, a_guest_walking_into_a_conversation_trigger_does_
         told = told || (notice.kind == net::NoticeKind::Refusal &&
                         notice.text == "Only the host's character can start this scene.");
     }
-    EXPECT_TRUE(told) << "the guest is told why nothing happened";
+    EXPECT_FALSE(told) << "walking across a story trigger stays quiet";
     trigger->runClickScript(id);
+    exchange();
+    for (const auto &notice : _client.take<net::Notice>(net::MessageType::Notice)) {
+        told = told || (notice.kind == net::NoticeKind::Refusal &&
+                        notice.text == "Only the host's character can start this scene.");
+    }
+    EXPECT_TRUE(told) << "an explicit click explains why the scene waits";
     EXPECT_EQ(1, fetched) << "nor by clicking it";
     EXPECT_FALSE(_session->hostHoldsScene(_player->id(), "scenes_carstr"));
     trigger->addTenant(_player);
@@ -15949,6 +16090,31 @@ TEST_F(CoopPartnerSessionTest, a_script_that_names_a_guest_s_companion_sees_the_
     EXPECT_EQ(_trask->id(), _session->scriptActor(_trask->id(), "k_names_trask"));
     EXPECT_EQ(_player->id(), _session->scriptActor(_trask->id(), "k_names_other")) << "other scripts read the PC as before";
     EXPECT_EQ(_player->id(), _session->scriptActor(_trask->id()));
+}
+
+TEST_F(CoopPartnerSessionTest, a_scripted_gate_crossing_preserves_the_guest_companions_identity) {
+    auto &party = _game->party();
+    traskJoins();
+    SessionOnGame on(*_game, _session);
+    join();
+    tick();
+    ASSERT_TRUE(_session->isPlayerControlled(_trask->id()));
+    ASSERT_TRUE(party.isMember(*_trask));
+    auto gate = _game->newTrigger();
+    gate->setTag("ta04_closegate");
+    gate->setOnEnter("k_ptar_closegate");
+    _area->add(gate);
+    EXPECT_CALL(_engine.resourceModule().scripts(), get("k_ptar_closegate"))
+        .WillRepeatedly(Return(std::shared_ptr<script::ScriptProgram>()));
+    gate->addTenant(_trask);
+    EXPECT_EQ(_player->id(), gate->lastEnteredId()) << "normal exploration maps the guest to the PC";
+    gate->removeTenant(_trask.get());
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::Conversation));
+    auto walk = _game->newAction<MoveToLocationAction>(std::make_shared<Location>(glm::vec3(4.0f, 0.0f, 0.0f), 0.0f), false);
+    walk->setScriptAction(true);
+    _trask->addAction(walk);
+    gate->addTenant(_trask);
+    EXPECT_EQ(_trask->id(), gate->lastEnteredId()) << "the gate script sees the actual member crossing";
 }
 
 TEST_F(CoopPartnerSessionTest, a_guest_s_companion_counts_as_a_pc_for_door_and_trigger_scripts) {
@@ -19069,6 +19235,13 @@ TEST_F(CoopPairedSessionTest, a_story_trigger_the_guest_s_character_walks_into_w
     for (int i = 0; i < _game->tickRate() + 2; ++i) {
         TestGameModule::advanceTick(*_game); // nothing a script did at the spawn counts
     }
+
+    ScannedScript walk;
+    walk.program = scriptCalling(*_game, "ambient_walk", "AssignCommand");
+    walk.program->add(script::Instruction::newACTION(_game->routines().getIndexByName("ActionMoveToObject"), 0));
+    serveScanned(_engine, "ambient_walk", walk);
+    EXPECT_TRUE(coopScriptChangesStory(*_game, "ambient_walk"));
+    EXPECT_FALSE(_session->hostHoldsStoryTrigger(guest->id(), "ambient_walk"));
 
     ScannedScript ambush;
     ambush.program = scriptCalling(*_game, "tar_ambush_en", "SetGlobalBoolean");

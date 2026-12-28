@@ -44,7 +44,7 @@ namespace reone {
 
 namespace graphics {
 
-void PBRTextures::refresh() {
+void PBRTextures::ensureInitialized() {
     if (!_brdfLUT) {
         initBRDFLUT();
     }
@@ -54,6 +54,10 @@ void PBRTextures::refresh() {
     if (!_prefilteredEnvMapArray) {
         initPrefilteredEnvMapArray();
     }
+}
+
+void PBRTextures::refresh() {
+    ensureInitialized();
     // The textures a frame draws can be freed before the next one, which
     // drops their requests.
     if (!_envMapDerivedRequests.empty()) {

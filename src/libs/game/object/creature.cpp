@@ -15078,6 +15078,9 @@ void Creature::updateIdleEngage(float dt) {
                });
     };
     const bool partnerFollow = onlyPassiveFollow();
+    auto guest = coop ? coop->pairedGuestMain() : nullptr;
+    const bool guestNearby = guest && !guest->isDead() && !guest->isTemporarilyDead() &&
+                             guest->sharesSpatialArea(*this) && getDistanceTo(guest->position()) <= kIdleEngageRange;
     // Only a character with nothing to do: any order of its own (a walk, an
     // attack, a skill, a following step) is left to run.
     if ((!actions().empty() && !_brainFollowBack && !partnerFollow) || _dead || isTemporarilyDead()) {
@@ -15126,8 +15129,8 @@ void Creature::updateIdleEngage(float dt) {
             }
         }
     }
-    if (auto partner = coop ? coop->pairedFollowLeader(id()) : nullptr) {
-        if (auto target = fightTarget(*partner)) {
+    if (guestNearby) {
+        if (auto target = fightTarget(*guest)) {
             partyTargets.insert(target->id());
         }
     }

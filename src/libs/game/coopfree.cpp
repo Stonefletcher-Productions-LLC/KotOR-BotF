@@ -894,6 +894,7 @@ void CoopSession::hostHoldGuestForScene(HostClient &client, Creature &creature) 
     // but the creature stays where it is: a scripted jump of the leader takes
     // it along (hostMoveGuestsWith), and a scene that seals it away brings it
     // back (hostPullAlongSealedGuests).
+    hostRememberAwaySpot(client, creature);
     hostSyncGuest(client, true);
     hostCloseGuestScreens(client);
     creature.clearAllActions();

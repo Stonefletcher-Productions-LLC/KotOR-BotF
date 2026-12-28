@@ -2736,7 +2736,11 @@ void Game::presentInterpolation() {
     float alpha = presentationAlpha();
     scene::interp::apply(alpha);
     recordInterpTrace(alpha);
-    if (!(alpha < 1.0f) || _cameraType != CameraType::ThirdPerson || !_module || !_module->area()) {
+    // A client's replica and prediction transforms are presented separately
+    // above, even with frame interpolation off. No local movement tick will
+    // refresh the camera hook for a host-directed walk or cinematic jump.
+    const bool replica = _coop && _coop->isClient();
+    if ((!replica && !(alpha < 1.0f)) || _cameraType != CameraType::ThirdPerson || !_module || !_module->area()) {
         return;
     }
     // The third-person camera follows the leader as drawn this frame (also
@@ -12799,11 +12803,13 @@ void Game::setBarkBubblePlace(int x, int y) {
 
 void Game::bark(Object &speaker, int strRef) {
     const std::string text = getInterfaceText(strRef);
+    if (_coop) info(LogChannel::Global, "Co-op bark: speaker=%s#%u strref=%d", speaker.tag(), speaker.id(), strRef);
     setBarkBubbleText(text, Conversation::spokenLineSeconds(text), speaker.id());
     playBarkSound(speaker, _services.resource.strings.getSound(strRef));
 }
 
 void Game::bark(int strRef) {
+    if (_coop) info(LogChannel::Global, "Co-op bark: no speaker strref=%d", strRef);
     const std::string text = getInterfaceText(strRef);
     setBarkBubbleText(text, Conversation::spokenLineSeconds(text));
     startBarkVoice(_services.resource.strings.getSound(strRef), std::nullopt);

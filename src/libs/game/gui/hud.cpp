@@ -772,6 +772,19 @@ void HUD::loadNoticeBox() {
 
 std::optional<int> HUD::portraitMemberIndex(int portrait) const {
     const Party &party = _game.party();
+    if (auto *coop = _game.coop(); coop && coop->pairedMode() && portrait > 0 &&
+        (coop->pairedGuestMain() || (coop->isClient() && coop->controlledHostId()))) {
+        // Use the two-member layout. Preserve the real index for targeting and selection.
+        if (portrait == 2) {
+            for (int i = 1; i < party.getSize(); ++i) {
+                auto member = party.getMember(i);
+                if (member && (coop->isHost() ? !coop->isPairedGuestCompanion(member->id()) : member != party.player())) {
+                    return i;
+                }
+            }
+        }
+        return std::nullopt;
+    }
     int index = portrait;
     if (party.getSize() == 2 && portrait > 0) {
         if (portrait == 1) {
@@ -1190,6 +1203,9 @@ void HUD::updatePartyPortraits() {
 
     for (int i = 0; i < 3; ++i) {
         auto memberIndex = portraitMemberIndex(i);
+        if (i == 1 || i == 2) {
+            show(i == 1 ? _controls.BTN_CHAR2.get() : _controls.BTN_CHAR3.get(), memberIndex.has_value());
+        }
         std::shared_ptr<Creature> member(memberIndex ? _game.viewedPartyMember(*memberIndex) : nullptr);
         if (member) {
             show(charLabels[i], true);
@@ -1258,6 +1274,9 @@ void HUD::updatePartyPortraits() {
 bool HUD::holdsPointer(int x, int y) const {
     if (_game.isMouseLooking()) {
         return false;
+    }
+    if (pairedCardAt(x, y)) {
+        return true;
     }
     if (isPausePanelShown() && _pauseLayoutReason && _pauseGUI && _pauseGUI->hasSelectableControlAt(x, y)) {
         return true;

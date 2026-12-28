@@ -217,12 +217,32 @@ glm::vec3 CoopSession::hostSceneSpot(Area &area, Creature &creature, const Creat
 }
 
 void CoopSession::hostSettleGuestAfterScene(HostClient &client, Creature &creature, const Creature &leader, int index) {
+    const auto away = client.away;
+    client.away = HostClient::AwaySpot();
     auto module = _game.module();
     if (!module || !module->area() || creature.isDead() || &creature == &leader) {
         return;
     }
     auto &area = *module->area();
     const glm::vec3 from = creature.position();
+    // A cinematic can walk the party through a gate, then close it just
+    // after control returns. The path is still open at the end of the scene.
+    // Apply the same travel rule as for a despawned guest, unless the scene
+    // already brought this character along or deliberately staged a duel.
+    const bool traveled = client.hiddenForScene && away.valid && !hostGuestsStayOutsideRing() &&
+                          glm::distance(glm::vec2(leader.position()), glm::vec2(away.leader)) > kPartyMovedDistance &&
+                          glm::distance(glm::vec2(from), glm::vec2(leader.position())) > kPartyMovedDistance;
+    if (traveled) {
+        auto spot = hostSceneSpot(area, creature, leader, leader.position(), index, true, client.name + "'s character");
+        creature.setPosition(spot);
+        creature.setFacing(leader.getFacing());
+        creature.snapPresentation();
+        area.determineObjectRoom(creature);
+        client.steerStayRun = 0;
+        ++_guestsPulledAlong;
+        info("Co-op: the cinematic moved the party; " + client.name + "'s character rejoins the leader");
+        return;
+    }
     if (area.isFreeCreatureSpot(creature, from, kSettleWallTolerance)) {
         return;
     }

@@ -461,6 +461,8 @@ private:
         glm::vec4 rect; // x, y, width, height in screen pixels
     };
     std::vector<CoopPortrait> _coopPortraits;
+    std::optional<glm::vec4> _pairedCard;
+    bool pairedCardAt(int x, int y) const;
     bool coopOverlaysShown() const;
     void renderCoopNameTags();
     // The easter eggs' neon signs over their props (hudsign.cpp).

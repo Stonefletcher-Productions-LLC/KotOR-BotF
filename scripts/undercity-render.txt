@@ -1,0 +1,19 @@
+seed 1337
+cosmeticseed 1337
+warp tar_m04aa
+pause 180
+camera free
+campos 250 211.6 4.2
+camlook 252 218 3.1
+pause 6
+camstatus
+capture gate-near.tga
+campos 251 211.6 4.2
+camlook 252 218 3.1
+pause 6
+capture gate-side.tga
+campos 253 215.6 4.0
+camlook 250 220 3.2
+pause 6
+capture gate-far.tga
+quit

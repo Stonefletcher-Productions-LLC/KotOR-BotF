@@ -47,6 +47,9 @@ void PBRRenderPipeline::init() {
     checkThat(!_inited, "Pipeline already initialized");
     checkMainThread();
 
+    // A direct load can warm up the pipeline before the first engine
+    // frame. Even an empty combine pass binds the BRDF LUT and both arrays.
+    _pbrTextures.ensureInitialized();
     initRenderTargets();
     initEnhancedTargets();
     // The combine shader samples AO when built with it (ssao or gtao at

@@ -64,7 +64,9 @@ public:
         _uniforms(uniforms) {
     }
 
-    void refresh();
+    // Idempotent. Unlike refresh(), does not process queued environment maps.
+    void ensureInitialized();
+    void refresh() override;
 
     /**
      * Requests are told apart by their texture's name. A request does not

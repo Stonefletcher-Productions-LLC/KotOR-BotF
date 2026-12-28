@@ -256,6 +256,19 @@ void MoveToObjectAction::execute(std::shared_ptr<Action> self, Object &actor, fl
         // frame and holding the creature's queue for good. A forced move
         // under way ends on its own deadline.
         if (!(isForced() && _forcedState.active) && creatureActor->navigationFailed()) {
+            if (_game.isConversationActive() && _moveTo) {
+                // A dialogue can order the gate opened and the party through
+                // in the same tick (tar04_outwom043). Until the door swings
+                // clear the first plan fails. Retry briefly without bypassing
+                // collision or holding a genuinely unreachable walk forever.
+                if (isScriptAction() && _moveTo->type() == ObjectType::Waypoint &&
+                    _game.tickCount() < startTick() + 3u * _game.tickRate()) {
+                    return;
+                }
+                info(LogChannel::Global, "Scene walk: %s#%u no path to %s#%u from (%.2f, %.2f) to (%.2f, %.2f)",
+                     actor.tag(), actor.id(), _moveTo->tag(), _moveTo->id(),
+                     actor.position().x, actor.position().y, dest.x, dest.y);
+            }
             complete();
         }
         return;

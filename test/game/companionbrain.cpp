@@ -435,6 +435,19 @@ TEST(CompanionBrain, generic_scripts) {
 
 // Consumables, Force powers and grenades (the full toolkit).
 
+TEST(CompanionBrain, security_spikes_are_not_combat_stims) {
+    // The paired Undercity save has a spike in the shared inventory. Its
+    // spells.2da row looks like a self-buff, but casting it barks "Impossible".
+    for (auto label : {"JC_SecSpike01", "JC_SecSpike02", "MOD_UTILITY"}) {
+        auto spike = describeSpell(0x1808, false, true, label, 1, 3);
+        EXPECT_FALSE(spike.role.has_value()) << label;
+        EXPECT_EQ(ItemKind::None, spike.itemKind);
+    }
+    for (auto label : {"ITEM_ABILITY_COMBAT_SHOT_2", "ITEM_ABILITY_HYPER_ADRENAL_SHOT_STAMINA", "ITEM_ABILITY_BATTLE_STIMULANT"}) {
+        EXPECT_EQ(ItemKind::Stim, describeSpell(0x1808, false, true, label, 0, 6).itemKind) << label;
+    }
+}
+
 TEST(CompanionBrain, describes_items_by_label_and_category) {
     auto medpac = describeSpell(0x1408, false, true, "ITEM_ABILITY_MED_PACK", 0, 3);
     EXPECT_EQ(TalentRole::Heal, medpac.role);
