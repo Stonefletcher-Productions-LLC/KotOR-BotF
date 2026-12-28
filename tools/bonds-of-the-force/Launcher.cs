@@ -12,7 +12,7 @@ using System.Text.RegularExpressions;
 using System.Windows.Forms;
 using System.Reflection;
 
-[assembly: AssemblyVersion("0.2.24.0")]
+[assembly: AssemblyVersion("0.2.25.0")]
 [assembly: AssemblyTitle("Bonds of the Force Launcher")]
 [assembly: AssemblyCompany("Stonefletcher Productions LLC")]
 
@@ -247,7 +247,7 @@ internal static class Launcher
 
     static void Home()
     {
-        using (var form = Window(Title, 720, 352))
+        using (var form = Window(Title, 720, 402))
         using (var banner = LoadBanner(Path.Combine(UI, "orbital-dock.jpg"))) {
             form.Controls.Add(new PictureBox { Image = banner, SizeMode = PictureBoxSizeMode.StretchImage,
                 Width = 720, Height = 195, AccessibleName = "Bonds of the Force" });
@@ -265,6 +265,10 @@ internal static class Launcher
             ActionButton(form, "Stonefletcher", 418, 292, 148, delegate { Process.Start("https://stonefletcher.com"); });
             ActionButton(form, "GitHub", 580, 292, 120, delegate {
                 Process.Start("https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF");
+            });
+            ActionButton(form, "Check for updates", 20, 344, 208, delegate {
+                if (Updates.Run(Directory.GetParent(UI.TrimEnd(Path.DirectorySeparatorChar)).FullName, root))
+                    form.Close();
             });
             form.ShowDialog();
         }
@@ -284,6 +288,7 @@ internal static class Launcher
                 case "Host": return Host() ? 0 : 2;
                 case "Join": Play("join", 0, args[2]); break;
                 case "Settings": Settings(); break;
+                case "Update": return Updates.Run(args[2], root) ? 0 : 3;
                 case "Home": Home(); break;
                 default: throw new ArgumentException("Unknown launcher action.");
             }

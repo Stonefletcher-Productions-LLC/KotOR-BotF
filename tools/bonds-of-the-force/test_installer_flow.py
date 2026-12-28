@@ -853,7 +853,8 @@ class ShortcutAndSupportTests(Fixture):
         with tempfile.TemporaryDirectory() as folder:
             binary = Path(folder) / "LauncherTests.exe"
             subprocess.run([str(compiler), "/nologo", "/main:LauncherTests", "/out:" + str(binary),
-                            str(source / "Launcher.cs"), str(source / "LauncherTests.cs"),
+                            "/r:System.Runtime.Serialization.dll,System.IO.Compression.dll,System.IO.Compression.FileSystem.dll",
+                            str(source / "Updates.cs"), str(source / "Launcher.cs"), str(source / "LauncherTests.cs"),
                             str(source.parent / "package/files/scripts/PlayerInstance.cs")], check=True)
             subprocess.run([str(binary), folder], check=True, timeout=30)
             name = "Local\\BotF.Test." + uuid.uuid4().hex
@@ -949,6 +950,24 @@ class ShortcutAndSupportTests(Fixture):
                 mock.patch.object(installer, "_run_hidden", side_effect=subprocess.TimeoutExpired("ps", 60)):
             self.assertIsNone(installer.create_shortcuts(self.home, engine))
             self.assertNotIn(installer.SHORTCUT_NAME, installer.finish_setup(self.home, engine, self.installed / "game"))
+
+    def test_update_hands_the_existing_home_to_the_checker_without_replacing_the_launcher(self):
+        engine = self.make_setup()
+        app = mock.Mock(busy=False, handoff=None, instance=None, ready_engine=engine,
+                        kit_problems=[], buttons=[], paths=lambda: (self.home, None))
+        with mock.patch.object(installer, "start_launcher") as start, mock.patch.object(installer, "write_launcher") as write_ui:
+            installer.Installer.launch(app, "Update")
+            self.assertEqual(start.call_args.args[0][1:], [str(engine), "Update", str(self.home)])
+            write_ui.assert_not_called()
+            start.return_value.poll.return_value = 3
+            app.root.after.call_args.args[1]()
+            app.close.assert_not_called()
+
+    def test_update_does_not_replace_a_newer_installed_engine(self):
+        engine = self.make_setup()
+        (engine / installer.RELEASE_FILE).write_text("release v0.2.100", encoding="ascii")
+        with mock.patch.object(installer, "release_name", return_value="v0.2.25"):
+            self.assertTrue(installer.newer_setup(self.home))
 
     def test_cancel_host_keeps_installer_open(self):
         app = mock.Mock(busy=False, handoff=None, instance=None, ready_engine=self.make_setup(),

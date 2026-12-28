@@ -59,7 +59,11 @@ Developed against the KOTOR Community Portal mod build. File verification checks
 | **Mods** | The same community mods and options. See [mod compatibility](#mod-compatibility) |
 | **System** | Windows. Each player hosts or joins from their own PC |
 
-**[Windows v0.2.24 prerelease](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases/tag/installer-v0.2.24)** is available for testing the Taris co-op fixes. Back up your saves and update both PCs to this version. A clean Steam install and live multiplayer testing are still pending.
+**[Windows v0.2.25 prerelease](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases/tag/installer-v0.2.25)** includes Undercity fixes and a launcher updater. Back up your saves and update both PCs to this version. A clean Steam install and live multiplayer testing are still pending.
+
+**Updating from v0.2.24 or earlier**
+
+Extract the new ZIP into a fresh folder and run the installer once. Keep your existing setup folder and choose **Update setup**. For future builds, close the game and select **Check for updates** from the installed co-op launcher or installer. It checks the project's GitHub releases, asks before installing a prerelease, verifies the download against GitHub's SHA-256 digest and opens setup to apply it in place. Both players need the same version.
 
 **Windows playtest download.** The [v0.2.23 Windows installer](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases/tag/installer-v0.2.23) includes the compiled launcher and opt-in host firewall configuration. Setup and verification leave Windows Firewall unchanged. Hosts can optionally allow the game on one UDP port and one network profile. Older rules stay in place. Review the [hosting instructions](tools/bonds-of-the-force/START-HERE.txt) before upgrading.
 

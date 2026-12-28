@@ -471,6 +471,21 @@ def engine_package_digest():
     return (HERE / "ENGINE-SHA256.txt").read_text(encoding="ascii").split()[0].lower()
 
 
+def installed_release(engine):
+    marker = engine / RELEASE_FILE if engine else None
+    if marker and marker.is_file():
+        match = re.fullmatch(r"release v([0-9]+[.][0-9]+[.][0-9]+)", marker.read_text(encoding="ascii", errors="replace").strip())
+        if match:
+            return tuple(map(int, match[1].split(".")))
+    return ()
+
+
+def newer_setup(home):
+    bundled = release_name()
+    return bool(bundled and installed_release(runtime_from_marker(home / "installed")) >
+                tuple(map(int, bundled[1:].split("."))))
+
+
 def installed_engine_is_current(engine):
     if engine is None:
         return False
@@ -1984,6 +1999,9 @@ class Installer:
         footer.grid(row=6, sticky="ew", pady=(12, 0))
         self.advanced_button = ttk.Button(footer, text="Settings and support", command=self.toggle_advanced)
         self.advanced_button.pack(side="left")
+        update = ttk.Button(footer, text="Check for updates", command=lambda: self.launch("Update"))
+        update.pack(side="left", padx=6)
+        self.buttons.append(update)
         for caption, url in (("GitHub", "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF"),
                              ("stonefletcher.com", "https://stonefletcher.com")):
             ttk.Button(footer, text=caption, command=lambda link=url: webbrowser.open(link)).pack(side="right", padx=3)
@@ -2639,6 +2657,9 @@ class Installer:
         home, _ = self.paths()
         installed = home / "installed"
         selected = self.game.get()
+        if newer_setup(home):
+            messagebox.showinfo(TITLE, "A newer version is already installed. Use the installed launcher to check for updates.")
+            return
         if not installed.is_dir() and not selected:
             messagebox.showinfo(TITLE, "Choose the folder containing your existing KotOR 1 setup.")
             return
@@ -2851,6 +2872,13 @@ class Installer:
         if self.busy or self.handoff is not None:
             return
         self.refresh()
+        if action == "Update":
+            home, _ = self.paths()
+            engine = runtime_from_marker(home / "installed")
+            if engine and not newer_setup(home) and not installed_engine_is_current(engine):
+                self.verify_existing()
+                return
+            self.ready_engine = engine
         if not self.ready_engine:
             self.status.set("Verify your setup before launching.")
             return
@@ -2861,7 +2889,9 @@ class Installer:
         if not getattr(sys, "frozen", False) and not scripts.is_dir():
             scripts = HERE.parent / "package" / "files" / "scripts"
         command = [str(scripts / "BotFLauncher.exe"), str(self.ready_engine), action]
-        if not getattr(sys, "frozen", False) and not Path(command[0]).is_file():
+        if action == "Update":
+            command.append(str(home))
+        elif not getattr(sys, "frozen", False) and not Path(command[0]).is_file():
             # Source checkouts can use the unpackaged developer frontend.
             command = [str(Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"),
                        "-NoProfile", "-NonInteractive", "-File", str(scripts / "launcher.ps1"),
@@ -2878,7 +2908,7 @@ class Installer:
         try:
             # Existing verified setups can already use the current engine and
             # bypass finish_setup. Update their stable shortcut on first play.
-            if (HERE / "launcher").is_dir():
+            if action != "Update" and (HERE / "launcher").is_dir():
                 home, _ = self.paths()
                 # Older builds did not take the session mutex. Leave their
                 # running executables and open artwork alone during upgrades.
@@ -2913,7 +2943,7 @@ class Installer:
         for button in self.buttons:
             button.configure(state="disabled")
         self.status.set({"Host": "Starting your game...", "Join": "Opening the game with your invite...",
-                         "Settings": "Game settings are open."}[action])
+                         "Settings": "Game settings are open.", "Update": "Checking for updates..."}[action])
         def finished():
             code = self.handoff.poll()
             if code is None:
@@ -2926,6 +2956,8 @@ class Installer:
             for button in self.buttons:
                 button.configure(state="normal")
             self.refresh()
+            if action == "Update" and code == 3:
+                return
             if code == 2:
                 self.status.set("Hosting cancelled.")
             elif code:
@@ -3013,15 +3045,22 @@ def main():
     if len(sys.argv) > 1 and sys.argv[1] == "--worker":
         return worker(sys.argv[2:])
     parser = argparse.ArgumentParser(description=TITLE)
+    parser.add_argument("--apply-update", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--ui-smoke-test", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     enable_dpi_awareness()
-    try:
-        with player_instance() as instance:
-            return run_ui(args, instance)
-    except SetupLocked as error:
-        messagebox.showinfo(TITLE, str(error))
-        return 2
+    # The launcher and its parent setup UI are exiting after the handoff.
+    # Wait for the normal single-player lock, never bypass it.
+    deadline = time.monotonic() + (12 if args.apply_update else 0)
+    while True:
+        try:
+            with player_instance() as instance:
+                return run_ui(args, instance)
+        except SetupLocked as error:
+            if time.monotonic() >= deadline:
+                messagebox.showinfo(TITLE, str(error))
+                return 2
+            time.sleep(0.15)
 
 
 def run_ui(args, instance):
@@ -3030,7 +3069,17 @@ def run_ui(args, instance):
     style = ttk.Style(root)
     if "vista" in style.theme_names():
         style.theme_use("vista")
-    Installer(root, instance)
+    app = Installer(root, instance)
+    if args.apply_update:
+        home = args.apply_update.resolve()
+        if not runtime_from_marker(home / "installed"):
+            messagebox.showerror(TITLE, "The selected setup no longer has a verified engine.")
+            root.destroy()
+            return 2
+        app.home.set(str(home))
+        app.automatic_home = None
+        app.refresh()
+        root.after_idle(app.verify_existing)
     if args.ui_smoke_test:
         root.after(1200, root.destroy)
     root.mainloop()

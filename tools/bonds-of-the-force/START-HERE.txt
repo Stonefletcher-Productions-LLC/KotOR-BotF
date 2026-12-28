@@ -16,7 +16,7 @@ Requirements
 
 Before you start
 Close any older BoTF installer, launcher and game before updating.
-Use v0.2.24 on both PCs. Only one interactive session can run at a time.
+Use v0.2.25 on both PCs. Only one interactive session can run at a time.
 Extract the whole ZIP to a folder first (right-click it, Extract All), then
 run the installer from that folder. Do not run it from inside the ZIP: it
 needs the files beside it. Keep the installer files together.
@@ -54,6 +54,12 @@ folder and a new setup folder. Verification works without any mod downloads.
 If the installer offers Update setup, close co-op and select it. The
 installer verifies your game and migrates the runtime with its saves and
 settings. Keep the same setup folder to reuse the installed game and cache.
+For future versions, close the game and click Check for updates in the
+installed co-op launcher or installer. Each PC checks GitHub independently.
+Confirm if you want a playtest build. The launcher verifies the download
+and opens the new installer to update the same setup folder automatically.
+Back up saves before updating. Match versions before reconnecting.
+
 Start co-op from the "Bonds of the Force Co-op" shortcut or from
 "Launch Co-op.cmd" in the setup folder: they always start the current engine.
 An update points older shortcuts to "Play KotOR Co-op.cmd" at it, and removes

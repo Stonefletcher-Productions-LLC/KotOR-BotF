@@ -39,6 +39,29 @@ class LauncherTests
             }
             return;
         }
+        var releases = Encoding.UTF8.GetBytes(
+            @"[{""tag_name"":""installer-v9.0.0"",""draft"":true},{""tag_name"":""other-v1""}," +
+            @"{""tag_name"":""installer-v0.2.9""},{""tag_name"":""installer-v0.2.10"",""prerelease"":true}]");
+        var newest = Updates.Newest(new MemoryStream(releases), new Version("0.2.8"));
+        Check(newest.prerelease && newest.tag_name == "installer-v0.2.10", "Numeric release order");
+        Check(Updates.Newest(new MemoryStream(releases), new Version("0.2.10")) == null, "No downgrade");
+        Check(Updates.Number("installer-v0.2.12/other") == null, "Refuse invalid tags");
+        try { Updates.Package(newest); throw new Exception("Accepted missing asset"); }
+        catch (InvalidDataException) {}
+        var asset = new Updates.Asset {
+            name = "Bonds-of-the-Force-Installer-Windows-v0.2.10.zip", size = 3,
+            digest = "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        };
+        newest.assets = new[] {asset};
+        Updates.Verify(new MemoryStream(Encoding.ASCII.GetBytes("abc")), Updates.Package(newest));
+        foreach (var invalid in new[] {"ab", "abd"}) {
+            try { Updates.Verify(new MemoryStream(Encoding.ASCII.GetBytes(invalid)), asset);
+                  throw new Exception("Accepted corrupt download"); }
+            catch (InvalidDataException) {}
+        }
+        asset.digest = null;
+        try { Updates.Package(newest); throw new Exception("Accepted missing digest"); }
+        catch (InvalidDataException) {}
         string root = args[0];
         string image = Path.Combine(root, "banner.jpg");
         using (var source = new Bitmap(4, 3)) source.Save(image, System.Drawing.Imaging.ImageFormat.Jpeg);

@@ -80,7 +80,7 @@ $launcherSource = Join-Path $source '..\package\files\scripts'
 $launcherDestination = New-Item -ItemType Directory -Path (Join-Path $package 'launcher')
 $launcherExe = Join-Path $launcherDestination.FullName 'BotFLauncher.exe'
 $compiler = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-& $compiler /nologo /target:winexe /platform:x64 /optimize+ "/win32icon:$source\installer.ico" "/out:$launcherExe" "$source\Launcher.cs" "$launcherSource\PlayerInstance.cs"
+& $compiler /nologo /target:winexe /platform:x64 /optimize+ "/win32icon:$source\installer.ico" "/out:$launcherExe" /r:System.Runtime.Serialization.dll,System.IO.Compression.dll,System.IO.Compression.FileSystem.dll "$source\Updates.cs" "$source\Launcher.cs" "$launcherSource\PlayerInstance.cs"
 if ($LASTEXITCODE) { throw 'Launcher compilation failed.' }
 if ($RequireSigned -or $SignFile) {
     foreach ($exe in $launcherExe, (Join-Path $package "$program.exe")) {
