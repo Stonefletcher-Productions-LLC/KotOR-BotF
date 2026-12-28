@@ -388,6 +388,11 @@ std::optional<Decision> chooseBuff(const CompanionView &view, int reserve) {
 
 /** The best grenade throw: the most value in one blast that spares the party. */
 std::optional<Decision> chooseGrenade(const CompanionView &view, bool badly) {
+    // A second player can enter the blast between selection and impact.
+    // Let the players coordinate their own throws in a shared game.
+    if (view.reserveGrenadesForPlayers) {
+        return std::nullopt;
+    }
     bool meleeAllies = std::any_of(view.allies.begin(), view.allies.end(), [](const Actor &a) { return !a.ranged; });
     const Talent *bestGrenade = nullptr;
     const Actor *bestCentre = nullptr;

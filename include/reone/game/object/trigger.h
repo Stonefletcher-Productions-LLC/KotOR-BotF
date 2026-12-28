@@ -207,13 +207,9 @@ public:
     glm::vec3 nearestPoint(const glm::vec3 &from) const;
     /** The trap's model; none while the trap does not exist for the player (see Area::updatePresence). */
     std::shared_ptr<scene::ModelSceneNode> trapModel() const { return _trapModel; }
-    /**
-     * A trap type's model at a point, playing its shown animation, as a found
-     * trap draws; not added to the scene graph. None when the type has no
-     * model. A co-op guest draws the host party's traps with it.
-     */
-    static std::shared_ptr<scene::ModelSceneNode> newShownTrapModel(
-        Game &game, ServicesView &services, const std::string &sceneName, int trapType, const glm::vec3 &position);
+    /** Mirror a host marker without running trap AI, heartbeat or detection scripts. */
+    void showReplicaTrap(bool shown, bool spawned = false);
+    bool isReplicaOnlyMine() const { return _replicaOnlyMine; }
     /** The sound of the mine going off as it is removed (its trap type's); empty when blank. */
     const std::string &trapExplosionSound() const;
     glm::vec3 getSelectablePosition() const override;
@@ -326,6 +322,7 @@ private:
     /** How far below the trigger the trap's model is drawn. */
     float _trapModelDepth {0.0f};
     bool _trapShown {false};
+    bool _replicaOnlyMine {false};
     /** How the mine is shown leaving when it is removed; it leaves at once unless told otherwise. */
     MineRemoval _mineRemoval {MineRemoval::Plain};
 

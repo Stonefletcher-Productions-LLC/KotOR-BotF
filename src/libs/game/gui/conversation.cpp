@@ -190,7 +190,7 @@ void Conversation::start(const std::shared_ptr<Dialog> &dialog, const std::share
     _replies.clear();
     debug(LogChannel::Conversation, "Start %s", dialog->resRef);
 
-    _paused = false;
+    resume();
     _endReached = false;
     _dialog = dialog;
     _owner = owner;
@@ -582,7 +582,7 @@ void Conversation::finish(bool runsEndScript, bool aborted) {
     _game.disableVideoEffect();
     _game.setLeaderAnswersInDialog(false);
     _game.setDialogUnderWay(false);
-    _paused = false;
+    resume();
     _entryEnded = true;
     _pendingEntry.reset();
     _unspokenStartEntry.reset();
@@ -643,7 +643,7 @@ void Conversation::cleanupForModuleTransition() {
     _fadeDialog.reset();
     _game.disableVideoEffect();
     _game.setLeaderAnswersInDialog(false);
-    _paused = false;
+    resume();
     _entryEnded = true;
     if (!_dialog) {
         return;
@@ -1609,6 +1609,12 @@ void Conversation::updateEntryTiming(float dt) {
     if (_heldSteps > 0) {
         return;
     }
+    // If the script removed its runner, the queued resume went away with
+    // it. Do not time out a live caller or an explicit, unowned pause.
+    if (_paused && !_pauseCaller.empty() && !_pauseCaller.resolve()) {
+        warn("Conversation: releasing pause after the caller left the runtime");
+        resume();
+    }
     // Hendar's chase at the Undercity gate can leave the resume command
     // stranded behind the runner's walk. Bound only that scripted hold,
     // on the simulation clock. Leave the entry, choices and scripts intact.
@@ -1616,11 +1622,6 @@ void Conversation::updateEntryTiming(float dt) {
         _pausedSeconds += dt;
         if (_pausedSeconds >= 20.0f) {
             warn("Undercity gate: releasing stalled chase pause at entry 17");
-            if (auto caller = _pauseCaller.resolve()) {
-                if (auto *creature = dyn_cast<Creature>(caller.get())) {
-                    creature->setConversationPaused(false);
-                }
-            }
             resume();
         }
     }
@@ -1690,6 +1691,9 @@ void Conversation::stopParticipant(const Object &object) {
 }
 
 void Conversation::pause(const std::shared_ptr<Object> &caller) {
+    if (_paused && _pauseCaller.resolve() != caller) {
+        resume();
+    }
     if (!_paused) {
         _pausedSeconds = 0.0f;
     }
@@ -1698,6 +1702,15 @@ void Conversation::pause(const std::shared_ptr<Object> &caller) {
 }
 
 void Conversation::resume() {
+    // The actor's queue drains independently. Clear its claim even when a
+    // different participant resumed the dialog or a new scene replaced it,
+    // or its last action can release an unrelated pause much later.
+    if (auto caller = _pauseCaller.resolve()) {
+        if (auto *creature = dyn_cast<Creature>(caller.get())) {
+            creature->setConversationPaused(false);
+        }
+    }
+    _pauseCaller.reset();
     _paused = false;
 }
 

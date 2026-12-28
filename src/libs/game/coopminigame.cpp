@@ -87,12 +87,21 @@ void CoopMiniGame::handOver(uint32_t client, std::string owner) {
     if (!_running) {
         return;
     }
+    _gunnerWaitTicks = 0;
     _client = client;
     _owner = client ? std::move(owner) : std::string();
     _hasControl = false;
     _lastSeq = 0;
     _firePressed = _brakePressed = false;
     _pendingPitch = _pendingYaw = 0.0f;
+}
+
+CoopMiniGame::Gunner CoopMiniGame::advanceGunnerWait() {
+    if (!remoteOwned() || _kind != net::MiniGameKind::Turret || _hasControl) {
+        return Gunner::Ready;
+    }
+    constexpr int kLimit = static_cast<int>(10 * kMiniGameTicksPerSecond);
+    return ++_gunnerWaitTicks <= kLimit ? Gunner::Loading : Gunner::TimedOut;
 }
 
 CoopMiniGame::Verdict CoopMiniGame::submit(uint32_t client, const net::MiniGameControl &control, uint64_t tick) {

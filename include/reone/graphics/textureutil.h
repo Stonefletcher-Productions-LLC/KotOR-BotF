@@ -23,6 +23,9 @@ namespace reone {
 
 namespace graphics {
 
+/** Before upload, discard a redundant all-white alpha channel on a plain diffuse TGA. */
+void stripOpaqueDiffuseAlpha(Texture &texture);
+
 void convertGridTextureToArray(Texture &texture, int numX, int numY);
 
 /** Makes a texture of frames one image, its first frame. */

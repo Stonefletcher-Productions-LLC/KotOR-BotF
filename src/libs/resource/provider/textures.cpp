@@ -370,6 +370,9 @@ static std::shared_ptr<Texture> readTga(IResources &resources, const std::string
             convertGridTextureToArray(*texture, features->numX, features->numY);
         }
     }
+    if (usage == TextureUsage::MainTex) {
+        stripOpaqueDiffuseAlpha(*texture);
+    }
     return texture;
 }
 

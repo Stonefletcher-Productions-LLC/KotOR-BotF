@@ -567,6 +567,11 @@ void CastSpellAction::release(Object &actor) {
     }
     if (_item && !_cheat && !_itemConsumed) {
         _itemConsumed = true;
+        // Queued talents consume their item here, bypassing the menu's
+        // immediate-use path. Start the same cooldown only on release.
+        if (auto *user = dyn_cast<Creature>(&actor); user && !_fake && user->isInCombat()) {
+            user->startItemUseCooldown();
+        }
         auto item = *_item;
         if (item->consumeSpellUse(*_itemProperty)) {
             // The event owns the released impact; retiring its item must not

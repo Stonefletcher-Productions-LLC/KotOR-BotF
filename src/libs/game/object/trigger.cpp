@@ -251,28 +251,15 @@ void Trigger::loadTrapModel() {
         AnimationProperties::fromFlags(AnimationFlags::loop));
 }
 
-std::shared_ptr<scene::ModelSceneNode> Trigger::newShownTrapModel(
-    Game &game, ServicesView &services, const std::string &sceneName, int trapType, const glm::vec3 &position) {
-    const std::string &modelName = game.trapType(trapType).model;
-    if (modelName.empty()) {
-        return nullptr;
+void Trigger::showReplicaTrap(bool shown, bool spawned) {
+    _replicaOnlyMine = _replicaOnlyMine || spawned;
+    // Clients do not tick triggers. Reuse the trigger's own hidden -> shown
+    // animation, transform and look-at hook instead of adding a second model.
+    _trap.detection().flagged = shown;
+    setPresent(shown);
+    if (_sceneNode) {
+        updateTrapPresentation();
     }
-    auto model = services.resource.models.get(modelName);
-    if (!model) {
-        return nullptr;
-    }
-    auto &sceneGraph = services.scene.graphs.get(sceneName);
-    auto node = sceneGraph.newModel(model, ModelUsage::Placeable);
-    if (!node) {
-        return nullptr;
-    }
-    node->setLocalTransform(glm::translate(position));
-    node->setDrawDistance(game.options().graphics.drawDistance);
-    node->playAnimation(
-        services.game.animations.getNameById(kTrapShownAnimation),
-        nullptr,
-        AnimationProperties::fromFlags(AnimationFlags::loop));
-    return node;
 }
 
 const std::string &Trigger::trapExplosionSound() const {

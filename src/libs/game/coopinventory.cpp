@@ -713,8 +713,13 @@ bool CoopSession::clientContextAction(const ContextAction &action, const std::sh
         command.param = static_cast<int32_t>(action.feat);
         break;
     case ActionType::UseSkill:
-        command.type = CommandType::UseSkill;
-        command.param = static_cast<int32_t>(action.skill);
+        if (action.skill == SkillType::Demolitions && target->type() == ObjectType::Trigger) {
+            command.type = CommandType::DisarmTrap;
+            command.param = action.subSkill;
+        } else {
+            command.type = CommandType::UseSkill;
+            command.param = static_cast<int32_t>(action.skill);
+        }
         break;
     case ActionType::DisableTrap:
         command.type = CommandType::DisarmTrap;

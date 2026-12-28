@@ -80,6 +80,37 @@ static int getBytesPerPixel(PixelFormat format) {
     }
 }
 
+void stripOpaqueDiffuseAlpha(Texture &texture) {
+    // A 32-bit replacement for an opaque wall (e.g. LTS_unwal02) can carry
+    // 255 everywhere. Channel presence alone then puts the wall in weighted
+    // transparency, where surfaces behind it contribute even at full alpha.
+    const auto &features = texture.features();
+    if (!texture.is2D() || texture.pixelFormat() != PixelFormat::BGRA8 || texture.layers().size() != 1 ||
+        features.blending != Texture::Blending::None || features.decal || features.waterAlpha >= 0.0f ||
+        features.procedureType != Texture::ProcedureType::Invalid || !features.envmapTexture.empty() ||
+        !features.bumpyShinyTexture.empty() || !features.bumpmapTexture.empty()) {
+        return;
+    }
+    // Keep the upload's four-byte row alignment, including after conversion.
+    const auto &layer = texture.layers().front();
+    if (texture.width() <= 0 || texture.width() % 4 != 0 || texture.height() <= 0 ||
+        !layer.pixels || !layer.mips.empty() ||
+        layer.pixels->size() != static_cast<size_t>(texture.width()) * texture.height() * 4) {
+        return;
+    }
+    const auto &source = *layer.pixels;
+    for (size_t i = 3; i < source.size(); i += 4) {
+        if (static_cast<unsigned char>(source[i]) != 255) {
+            return;
+        }
+    }
+    auto bgr = std::make_shared<ByteBuffer>(source.size() / 4 * 3);
+    for (size_t i = 0, j = 0; i < source.size(); i += 4, j += 3) {
+        std::memcpy(bgr->data() + j, source.data() + i, 3);
+    }
+    texture.setPixels(texture.width(), texture.height(), PixelFormat::BGR8, Texture::Layer {std::move(bgr)});
+}
+
 void convertGridTextureToArray(Texture &texture, int numX, int numY) {
     checkEqual("layers size", static_cast<int>(texture.layers().size()), 1);
     // Frames under a pixel across or down leave the texture one image.

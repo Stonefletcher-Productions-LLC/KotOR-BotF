@@ -15,6 +15,7 @@
 #include <fstream>
 #include <map>
 #include <mutex>
+#include <set>
 #include <thread>
 #include <utility>
 
@@ -48,6 +49,8 @@
 #include "reone/system/logger.h"
 #include "reone/scene/graph.h"
 #include "reone/scene/graphs.h"
+#include "reone/graphics/modelnode.h"
+#include "reone/scene/node/mesh.h"
 #include "reone/scene/node/model.h"
 #include "reone/scene/node/walkmesh.h"
 #include "reone/system/logutil.h"
@@ -346,6 +349,31 @@ static boost::json::object roomViewJson(const Area &area, const scene::ISceneGra
     result["animationRoots"] = std::move(animationRoots);
     if (shown && shown->model()) {
         result["shownCulled"] = shown->model()->isCulled();
+        // A wall can be present yet blended. Sample the bound materials in
+        // the room under the viewer once per recording tick, outside rendering.
+        boost::json::array blends;
+        std::set<const graphics::Texture *> seen;
+        auto collect = [&](auto &self, const scene::SceneNode &node) -> void {
+            if (!node.isEnabled() || blends.size() >= 16) {
+                return;
+            }
+            if (node.type() == scene::SceneNodeType::Mesh) {
+                const auto &mesh = static_cast<const scene::MeshSceneNode &>(node);
+                if (auto tex = mesh.blendedRoomTexture(); tex && seen.insert(tex).second) {
+                    const auto &data = *mesh.modelNode().mesh();
+                    blends.emplace_back(boost::json::object {
+                        {"node", mesh.modelNode().name()}, {"texture", tex->name()},
+                        {"format", static_cast<int>(tex->pixelFormat())}, {"alpha", mesh.effectiveAlpha()},
+                        {"hint", data.transparency}, {"lightmap", data.lightmap},
+                        {"envmap", tex->features().envmapTexture}, {"shiny", tex->features().bumpyShinyTexture}});
+                }
+            }
+            for (auto child : node.children()) {
+                self(self, *child);
+            }
+        };
+        collect(collect, *shown->model());
+        result["blended"] = std::move(blends);
     }
     return result;
 }

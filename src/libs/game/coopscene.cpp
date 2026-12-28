@@ -101,7 +101,7 @@ bool CoopSession::hostSharedScene() const {
         return true;
     }
     auto leader = _game.party().getLeader();
-    return leader && ((leader->isInConversation() && !personal) || !leader->isCommandable());
+    return leader && ((leader->isInConversation() && !personal) || coopLeaderHeldForScene(*leader));
 }
 
 void CoopSession::hostUpdateScenes() {

@@ -26,6 +26,7 @@
 #include "reone/game/action/followleader.h"
 #include "reone/game/action/movetopoint.h"
 #include "reone/game/action/usetalentonobject.h"
+#include "reone/game/combat.h"
 #include "reone/game/coopcontrol_policy.h"
 #include "reone/game/coopsession.h"
 #include "reone/game/d20/feat.h"
@@ -226,6 +227,11 @@ void collectTalents(CompanionView &view, Game &game, const Creature &creature, S
     std::map<int, size_t> itemTalent; // spell id -> index in view.talents
     std::set<int> skipped;
     auto offerItem = [&](const std::shared_ptr<Item> &item, bool equipped) {
+        // Same three-second combat cooldown as manual use. Item effects
+        // need not carry a spell id while their script is still resolving.
+        if (creature.isItemUseCoolingDown()) {
+            return;
+        }
         auto type = item ? item->activateSpell() : std::nullopt;
         // A cached activation spell can outlive its charges or an upgrade.
         // Check each copy before pooling it with the other usable items.
@@ -369,10 +375,23 @@ bool usesBrain(Game &game, const Creature &creature) {
     auto facts = coopcontrol::observe(game, creature);
     facts.genericRoundScript = isGenericCombatScript(creature.getOnEndRound());
     facts.partyMember = partyMemberId(game, creature.id());
+    // When a guest switches to their companion the guest main is a puppet,
+    // outside Party, with no heartbeat or generic round script to drive it.
+    auto *coop = game.coop();
+    if (!facts.partyMember && !facts.guestControlled && creature.isPuppet() &&
+        coop && coop->pairedFollowLeader(creature.id())) {
+        facts.partyMember = true;
+        facts.genericRoundScript = facts.genericRoundScript || creature.getOnEndRound().empty();
+    }
     return coopcontrol::mayBrainAct(facts, coopcontrol::observeWorld(game));
 }
 
-void runCompanionBrainRound(Game &game, Creature &creature) {
+void runCompanionBrainRound(Game &game, Creature &creature, uint32_t visibleAttacker) {
+    // Never replace a swing that has left the ordinary action queue but
+    // still has impacts to deliver through the combat round.
+    if (game.combat().awaitsRoundEnd(creature, std::nullopt)) {
+        return;
+    }
     auto &services = game.services();
     auto &spells = services.game.spells;
     auto module = game.module();
@@ -399,6 +418,7 @@ void runCompanionBrainRound(Game &game, Creature &creature) {
     }
     view.mayReposition = !creature.brainRepositioned();
     auto *coop = game.coop();
+    view.reserveGrenadesForPlayers = coop && (coop->isHost() || coop->isClient());
     auto partner = coop ? coop->pairedFollowLeader(creature.id()) : nullptr;
     auto leader = partner ? partner : game.party().getLeader();
     if (leader) {
@@ -412,6 +432,15 @@ void runCompanionBrainRound(Game &game, Creature &creature) {
         game.party().isInCombat() || (partner && partner->isInCombat()), game.party().isSoloMode(),
         partner || coopcontrol::mayFollowLeader(coopcontrol::observe(game, creature)), leader && leader.get() != &creature);
 
+    auto guest = coop ? coop->pairedGuestMain() : nullptr;
+    auto attackTarget = [](const Creature &actor) {
+        auto target = actor.getAttackTarget();
+        return target ? target->id() : actor.getAttemptedAttackTarget();
+    };
+    std::set<uint32_t> partyTargets;
+    if (guest) {
+        partyTargets.insert(attackTarget(creature));
+    }
     auto addAlly = [&](const std::shared_ptr<Creature> &ally) {
         if (!ally || ally->id() == creature.id()) {
             return;
@@ -419,6 +448,9 @@ void runCompanionBrainRound(Game &game, Creature &creature) {
         if (ally->isDead() || ally->isTemporarilyDead()) { // upstream: a downed member is not isDead
             ++view.partyDown;
             return;
+        }
+        if (guest) {
+            partyTargets.insert(attackTarget(*ally));
         }
         Actor actor;
         fillActor(actor, *ally, spells);
@@ -430,7 +462,6 @@ void runCompanionBrainRound(Game &game, Creature &creature) {
     // The guest's main character lives outside the story party. All
     // companions need its position and health for friendly fire and aid,
     // even when they follow the host or the guest controls a companion.
-    auto guest = coop ? coop->pairedGuestMain() : nullptr;
     if (guest && !game.party().isMember(*guest) && guest->sharesSpatialArea(creature)) {
         addAlly(guest);
     }
@@ -438,6 +469,9 @@ void runCompanionBrainRound(Game &game, Creature &creature) {
 
     // Enemies the companion or its leader sees.
     std::set<uint32_t> known;
+    if (visibleAttacker != 0) {
+        known.insert(visibleAttacker);
+    }
     for (const Creature *observer : {&creature, leader.get()}) {
         if (!observer) {
             continue;
@@ -446,7 +480,7 @@ void runCompanionBrainRound(Game &game, Creature &creature) {
             known.insert(id);
         }
     }
-    const float knownRange = knownEnemyRange(game.party().isInCombat(), game.party().isSoloMode());
+    const float knownRange = knownEnemyRange(game.party().isInCombat() || visibleAttacker != 0, game.party().isSoloMode());
     for (uint32_t id : known) {
         auto other = game.getObjectById<Creature>(id);
         if (!other || other->isDead() || !services.game.reputes.getIsEnemy(creature, *other)) {
@@ -454,6 +488,18 @@ void runCompanionBrainRound(Game &game, Creature &creature) {
         }
         if (glm::distance(other->position(), creature.position()) > knownRange) {
             continue;
+        }
+        // Keep the same encounter when the paired follower switches from
+        // idle engagement to its own tactics, including its leader's sightings.
+        if (guest) {
+            const auto victim = attackTarget(*other);
+            const bool attackingParty = victim == creature.id() || std::any_of(view.allies.begin(), view.allies.end(),
+                [victim](const Actor &ally) { return victim == ally.id; });
+            if ((!attackingParty && !partyTargets.count(id)) || other->isTemporarilyDead() || other->isStageProp() ||
+                !other->sharesSpatialArea(creature) || creature.perception().isInvisible(id) ||
+                (other->isStealthed() && !creature.perception().sees(id)) || !area->isObjectSeen(creature, *other)) {
+                continue;
+            }
         }
         Actor actor;
         fillActor(actor, *other, spells);

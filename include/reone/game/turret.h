@@ -45,6 +45,20 @@ class Game;
 class FirstPersonCamera;
 struct ServicesView;
 
+/** Local controls only. Never write them over a remote gunner's input. */
+struct TurretControls {
+    int keyPitch {0};
+    int keyYaw {0};
+    glm::vec2 padAim {0.0f};
+    bool fireKey {false};
+    bool fireButton {false};
+
+    void publishAim(MinigameInput &input, float sensitivity, int pitchSign);
+
+private:
+    bool _padPublished {false};
+};
+
 /**
  * Aim state of the player turret, in radians.
  *
@@ -292,6 +306,10 @@ glm::mat4 turretBulletTransform(const TurretBullet &bullet);
 
 bool sphereContainsPoint(const glm::vec3 &center, float radius, const glm::vec3 &point);
 
+/** First intersection in [0,1] over the step in the target's moving frame,
+ *  or infinity if the segment misses. */
+float turretHitFraction(const glm::vec3 &relativeStart, const glm::vec3 &relativeEnd, float radius);
+
 /**
  * True when the ray from \p origin along \p direction (assumed normalized)
  * enters the sphere ahead of the origin, within \p maxDistance.
@@ -409,7 +427,7 @@ public:
      * On a co-op client: the aim (degrees, X pitch, Y yaw) the keyboard rates in \p input give
      * over \p dt, as the host's turret integrates them, for drawing the owner's aim ahead.
      */
-    glm::vec2 replicaRateStep(const MinigameInput &input, float dt);
+    glm::vec2 replicaRateStep(MinigameInput &input, float dt);
 
     bool handle(const input::Event &event);
 
@@ -429,8 +447,11 @@ public:
 
     // END IMinigameView
 
+    /** Discard held buttons, pending mouse motion and acceleration on a change of gunner. */
+    void clearInput();
+
     /** Analog stick turret aim (x right-positive, y down-positive, -1..1). */
-    void setPadAim(glm::vec2 aim) { _padAim = aim; }
+    void setPadAim(glm::vec2 aim) { _controls.padAim = aim; }
 
     // Diagnostics
 
@@ -514,6 +535,7 @@ private:
     TurretAimRate _pitchRate;
     TurretAimRate _yawRate;
     glm::vec3 _anchorPosition {0.0f};
+    glm::vec3 _previousAnchorPosition {0.0f};
     glm::mat4 _anchorTransform {1.0f};
     float _playerSphereRadius {0.0f};
     float _elapsed {0.0f};
@@ -522,12 +544,7 @@ private:
     size_t _hitsLanded {0};
     size_t _hitsTaken {0};
 
-    // Local key state feeding the input seam.
-    int _keyPitch {0};
-    int _keyYaw {0};
-    glm::vec2 _padAim {0.0f};
-    bool _fireKey {false};
-    bool _fireButton {false};
+    TurretControls _controls;
 
     // Loading
 
@@ -584,7 +601,7 @@ private:
 
     // Input
 
-    void publishInput();
+    void publishInput(MinigameInput &input);
     /** 1 for up to pitch up, -1 while the minigame axis is reversed (upstream). */
     int pitchSign() const;
     bool handleKeyDown(const input::KeyEvent &event);

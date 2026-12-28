@@ -461,6 +461,8 @@ public:
     bool clientContainerTakeAll();
     bool clientContainerClose();
     bool clientContainerView() const { return isClient() && _clientViewing != 0; }
+    /** A guest's empty local inventory is not evidence of an empty container. */
+    bool clientContainerKnownEmpty(uint32_t localId) const;
 
     void setJoinApprover(CoopJoinApprover approver) { _approver = std::move(approver); }
 
@@ -630,6 +632,7 @@ public:
 
     /** Host: give the running minigame (a turret, usually) to a guest, or take it back with on false. */
     bool handMiniGame(uint32_t clientId, bool on);
+    bool waitForGunner();
     /** Host: the game started / ended a minigame; the session decides who drives it and what its end means. */
     void onMiniGameStarted(MinigameType type, const std::string &module);
     void onMiniGameEnded(const MinigameSession &session);
@@ -1181,6 +1184,7 @@ private:
         float previousFacing {0.0f};
         bool interpolate {false};
         bool spawned {false}; // created by the client from its template
+        bool containerKnownEmpty {false}; // confirmed by this player's host-side loot view
         // The host's flags last came with kFlagVisible clear: a removal then
         // leaves no body (onCreatureDestroyedWithoutFade).
         bool hidden {false};
@@ -1681,6 +1685,7 @@ private:
     /** Local objects showing visuals this guest presents (shown-once ones run on the object itself). */
     std::set<uint32_t> _clientVisualHolders;
     void clientApplyVisual(const net::NetEvent &event);
+    void clientEndCorpseVisuals(Object &object);
     void clientUpdateVisuals(float dt);
     void clientClearVisuals();
     std::vector<ClientProjectile> _projectiles;

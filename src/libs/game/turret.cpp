@@ -26,6 +26,7 @@
 
 #include "reone/audio/di/services.h"
 #include "reone/audio/mixer.h"
+#include "reone/game/coopsession.h"
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
 #include "reone/game/object/camera/firstperson.h"
@@ -325,12 +326,11 @@ bool TurretBullet::advance(float dt) {
         atMuzzle = false;
         return true;
     }
+    // Test the part of the last step that is still in range before culling.
+    const float flight = std::clamp(lifespan - life, 0.0f, dt);
+    position += direction * speed * flight;
     life += dt;
-    if (life >= lifespan) {
-        return false;
-    }
-    position += direction * speed * dt;
-    return true;
+    return life < lifespan;
 }
 
 bool turretDeathEffectComplete(float elapsed, float duration) {
@@ -381,6 +381,28 @@ bool sphereContainsPoint(const glm::vec3 &center, float radius, const glm::vec3 
         return false;
     }
     return glm::distance2(center, point) <= radius * radius;
+}
+
+float turretHitFraction(const glm::vec3 &relativeStart, const glm::vec3 &relativeEnd, float radius) {
+    constexpr float miss = std::numeric_limits<float>::infinity();
+    if (radius <= 0.0f) {
+        return miss;
+    }
+    const float outside = glm::dot(relativeStart, relativeStart) - radius * radius;
+    if (outside <= 0.0f) {
+        return 0.0f;
+    }
+    const auto travel = relativeEnd - relativeStart;
+    const float approach = -glm::dot(relativeStart, travel);
+    if (approach <= 0.0f) {
+        return miss; // stationary relative to the target or moving away
+    }
+    const float discriminant = approach * approach - glm::dot(travel, travel) * outside;
+    if (discriminant < 0.0f) {
+        return miss;
+    }
+    const float entry = outside / (approach + std::sqrt(discriminant));
+    return entry <= 1.0f ? entry : miss;
 }
 
 bool rayIntersectsSphere(const glm::vec3 &origin,
@@ -580,10 +602,7 @@ bool Turret::start(MinigameSession &session, const MinigameSpec &spec, FirstPers
     _shotsFired = 0;
     _hitsLanded = 0;
     _hitsTaken = 0;
-    _keyPitch = 0;
-    _keyYaw = 0;
-    _fireKey = false;
-    _fireButton = false;
+    clearInput();
 
     _trackResRef = _spec.player.trackResRef;
     _playerSphereRadius = _spec.player.sphereRadius;
@@ -854,8 +873,10 @@ void Turret::prepare(float dt) {
     if (!_active || !_session) {
         return;
     }
-    publishInput();
     auto &input = _game.miniGameInput();
+    if (!_game.coop() || !_game.coop()->miniGameRemoteOwned()) {
+        publishInput(input);
+    }
     _pitchRate.setDirection(directionOf(input.pitchRate));
     _yawRate.setDirection(directionOf(input.yawRate));
     if (dt > 0.0f) {
@@ -931,7 +952,10 @@ void Turret::prepareReplica(float dt, bool firing) {
     }
 }
 
-glm::vec2 Turret::replicaRateStep(const MinigameInput &input, float dt) {
+glm::vec2 Turret::replicaRateStep(MinigameInput &input, float dt) {
+    // Replicas never call prepare(). Publish the stick before prediction
+    // and transmission so the two use exactly the same input.
+    publishInput(input);
     _pitchRate.setDirection(directionOf(input.pitchRate));
     _yawRate.setDirection(directionOf(input.yawRate));
     if (dt <= 0.0f) {
@@ -961,6 +985,7 @@ void Turret::updateAnchor() {
     } else {
         _anchorTransform = glm::mat4(1.0f);
     }
+    _previousAnchorPosition = _anchorPosition;
     _anchorPosition = transformOrigin(_anchorTransform);
 }
 
@@ -1173,34 +1198,43 @@ void Turret::updateEnemies(float dt) {
 void Turret::updateBullets(float dt) {
     for (auto it = _bullets.begin(); it != _bullets.end();) {
         auto &bullet = *it;
-        if (!bullet.sim.advance(dt)) {
-            releaseBulletNode(bullet);
-            it = _bullets.erase(it);
-            continue;
-        }
-        if (bullet.modelNode) {
-            bullet.modelNode->setLocalTransform(turretBulletTransform(bullet.sim));
-        }
+        const bool muzzle = bullet.sim.atMuzzle;
+        const auto start = bullet.sim.position;
+        const float remaining = bullet.sim.lifespan - bullet.sim.life;
+        const bool inFlight = bullet.sim.advance(dt);
 
-        // Target type: 1 = the player, 2 = the enemies, 3 = both. A co-op client's bolts
-        // are only drawn: the host decides what they hit.
+        // A fast bolt can cross a fighter between two ticks. Sweep relative to
+        // each moving target, keeping the first hit rather than file order.
+        // Replicas only draw bolts. The host alone runs the hit scripts.
         MinigameActor *target = nullptr;
-        if (_session && !_replica) {
+        if (_session && !_replica && remaining > 0.0f) {
+            const float fraction = std::min(1.0f, remaining / dt);
+            float nearest = std::numeric_limits<float>::infinity();
+            auto consider = [&](MinigameActor &actor, const glm::vec3 &previous, const glm::vec3 &position, float radius) {
+                // A just-created bolt first appears at the current muzzle,
+                // after both ships moved. Its first test is a point there.
+                const auto from = muzzle ? position : previous;
+                const auto to = glm::mix(from, position, fraction);
+                const float contact = turretHitFraction(start - from, bullet.sim.position - to, radius);
+                if (contact < nearest) {
+                    nearest = contact;
+                    target = &actor;
+                }
+            };
+            // Target type: 1 = player, 2 = enemies, 3 = both.
             if ((bullet.targetType & 2) != 0 || (bullet.targetType == 0 && bullet.sim.fromPlayer)) {
                 for (auto &enemy : _enemies) {
                     if (!enemy.alive || !enemy.spec || enemy.actorIndex == bullet.shooterActor) {
                         continue;
                     }
-                    if (sphereContainsPoint(enemy.position, enemy.spec->sphereRadius, bullet.sim.position)) {
-                        target = &_session->actors()[enemy.actorIndex];
-                        break;
-                    }
+                    consider(_session->actors()[enemy.actorIndex], enemy.previousPosition, enemy.position, enemy.spec->sphereRadius);
                 }
             }
-            if (!target && bullet.shooterActor != 0 &&
-                ((bullet.targetType & 1) != 0 || (bullet.targetType == 0 && !bullet.sim.fromPlayer)) &&
-                sphereContainsPoint(_anchorPosition, _playerSphereRadius, bullet.sim.position)) {
-                target = _session->player();
+            if (bullet.shooterActor != 0 &&
+                ((bullet.targetType & 1) != 0 || (bullet.targetType == 0 && !bullet.sim.fromPlayer))) {
+                if (auto player = _session->player()) {
+                    consider(*player, _previousAnchorPosition, _anchorPosition, _playerSphereRadius);
+                }
             }
         }
 
@@ -1228,6 +1262,14 @@ void Turret::updateBullets(float dt) {
                 return;
             }
             continue;
+        }
+        if (!inFlight) {
+            releaseBulletNode(bullet);
+            it = _bullets.erase(it);
+            continue;
+        }
+        if (bullet.modelNode) {
+            bullet.modelNode->setLocalTransform(turretBulletTransform(bullet.sim));
         }
         ++it;
     }
@@ -1307,17 +1349,30 @@ void Turret::playSound(const std::string &resRef) {
     _services.audio.mixer.play(std::move(clip), AudioType::Sound, kSingleShotGlobalSoundGroup);
 }
 
-void Turret::publishInput() {
-    auto &input = _game.miniGameInput();
-    if (_keyPitch != 0 || _keyYaw != 0) {
-        input.pitchRate = static_cast<float>(_keyPitch);
-        input.yawRate = static_cast<float>(_keyYaw);
-    } else if (_padAim != glm::vec2(0.0f)) {
-        const float sensitivity = _game.padInput().sensitivity();
-        const int sign = _game.padInput().invertY() ? -pitchSign() : pitchSign();
-        input.yawRate = std::clamp(-_padAim.x * sensitivity, -1.5f, 1.5f);
-        input.pitchRate = std::clamp(-_padAim.y * static_cast<float>(sign) * sensitivity, -1.5f, 1.5f);
+void Turret::clearInput() {
+    _controls = TurretControls();
+    _game.miniGameInput() = MinigameInput();
+    _pitchRate.reset();
+    _yawRate.reset();
+}
+
+void TurretControls::publishAim(MinigameInput &input, float sensitivity, int pitchSign) {
+    if (keyPitch != 0 || keyYaw != 0) {
+        input.pitchRate = static_cast<float>(keyPitch);
+        input.yawRate = static_cast<float>(keyYaw);
+        _padPublished = false;
+    } else if (padAim != glm::vec2(0.0f) || _padPublished) {
+        // Publish neutral once when the stick is released. Thereafter let
+        // non-device input (such as the harness autopilot) drive the seam.
+        input.yawRate = std::clamp(-padAim.x * sensitivity, -1.0f, 1.0f);
+        input.pitchRate = std::clamp(-padAim.y * static_cast<float>(pitchSign) * sensitivity, -1.0f, 1.0f);
+        _padPublished = padAim != glm::vec2(0.0f);
     }
+}
+
+void Turret::publishInput(MinigameInput &input) {
+    const auto &pad = _game.padInput();
+    _controls.publishAim(input, pad.sensitivity(), pad.invertY() ? -pitchSign() : pitchSign());
 }
 
 bool Turret::handle(const input::Event &event) {
@@ -1348,24 +1403,24 @@ bool Turret::handleKeyDown(const input::KeyEvent &event) {
     switch (event.code) {
     case input::KeyCode::Up:
     case input::KeyCode::W:
-        _keyPitch = pitchSign();
+        _controls.keyPitch = pitchSign();
         break;
     case input::KeyCode::Down:
     case input::KeyCode::S:
-        _keyPitch = -pitchSign();
+        _controls.keyPitch = -pitchSign();
         break;
     case input::KeyCode::Left:
     case input::KeyCode::A:
-        _keyYaw = 1;
+        _controls.keyYaw = 1;
         break;
     case input::KeyCode::Right:
     case input::KeyCode::D:
-        _keyYaw = -1;
+        _controls.keyYaw = -1;
         break;
     case input::KeyCode::Space:
         // Fire input is dropped while paused.
         if (!_game.isPaused()) {
-            _fireKey = true;
+            _controls.fireKey = true;
             input.fire = true;
         }
         return true;
@@ -1379,8 +1434,8 @@ bool Turret::handleKeyDown(const input::KeyEvent &event) {
     default:
         return false;
     }
-    input.pitchRate = static_cast<float>(_keyPitch);
-    input.yawRate = static_cast<float>(_keyYaw);
+    input.pitchRate = static_cast<float>(_controls.keyPitch);
+    input.yawRate = static_cast<float>(_controls.keyYaw);
     return true;
 }
 
@@ -1389,37 +1444,37 @@ bool Turret::handleKeyUp(const input::KeyEvent &event) {
     switch (event.code) {
     case input::KeyCode::Up:
     case input::KeyCode::W:
-        if (_keyPitch == pitchSign()) {
-            _keyPitch = 0;
+        if (_controls.keyPitch == pitchSign()) {
+            _controls.keyPitch = 0;
         }
         break;
     case input::KeyCode::Down:
     case input::KeyCode::S:
-        if (_keyPitch == -pitchSign()) {
-            _keyPitch = 0;
+        if (_controls.keyPitch == -pitchSign()) {
+            _controls.keyPitch = 0;
         }
         break;
     case input::KeyCode::Left:
     case input::KeyCode::A:
-        if (_keyYaw == 1) {
-            _keyYaw = 0;
+        if (_controls.keyYaw == 1) {
+            _controls.keyYaw = 0;
         }
         break;
     case input::KeyCode::Right:
     case input::KeyCode::D:
-        if (_keyYaw == -1) {
-            _keyYaw = 0;
+        if (_controls.keyYaw == -1) {
+            _controls.keyYaw = 0;
         }
         break;
     case input::KeyCode::Space:
-        _fireKey = false;
-        input.fire = _fireButton;
+        _controls.fireKey = false;
+        input.fire = _controls.fireButton;
         return true;
     default:
         return false;
     }
-    input.pitchRate = static_cast<float>(_keyPitch);
-    input.yawRate = static_cast<float>(_keyYaw);
+    input.pitchRate = static_cast<float>(_controls.keyPitch);
+    input.yawRate = static_cast<float>(_controls.keyYaw);
     return true;
 }
 
@@ -1453,8 +1508,8 @@ bool Turret::handleMouseButton(const input::MouseButtonEvent &event) {
     if (event.pressed && _game.isPaused()) {
         return true;
     }
-    _fireButton = event.pressed;
-    _game.miniGameInput().fire = _fireKey || _fireButton;
+    _controls.fireButton = event.pressed;
+    _game.miniGameInput().fire = _controls.fireKey || _controls.fireButton;
     return true;
 }
 

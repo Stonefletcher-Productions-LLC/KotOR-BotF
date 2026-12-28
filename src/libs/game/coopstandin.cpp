@@ -19,6 +19,7 @@
 #include "reone/game/action.h"
 #include "reone/game/autolevel.h"
 #include "reone/game/easteregg.h"
+#include "reone/game/effect/creaturestate.h"
 #include "reone/game/coopreplication.h"
 #include "reone/game/coopsession.h"
 #include "reone/game/game.h"
@@ -515,6 +516,32 @@ void CoopSession::hostSendSlot(HostClient &client, bool force) {
     send(client.connection, encode(slot));
 }
 
+bool coopLeaderHeldForScene(const Creature &leader) {
+    // Stun, fear and knockdown also set commandable false. In a fight they
+    // disable only their victim. Explicit conversations, movies and fades
+    // have their own checks regardless of the leader's condition.
+    if (leader.isCommandable()) {
+        return false;
+    }
+    const auto state = static_cast<CreatureState>(leader.effectState());
+    // ForcePushed leaves commandability alone (CreatureStateInternalEffect).
+    const bool stateBlocksOrders = stateHasConsumer(state) && state != CreatureState::ForcePushed;
+    if (leader.isInCombat()) {
+        return !stateBlocksOrders && !leader.isKnockedDown();
+    }
+    if (!stateBlocksOrders || leader.activeStateRootId() == kUnassignedEffectId) {
+        return true;
+    }
+    // An opening grenade can stun before combat begins, and a stun can
+    // outlast combat. A spell on the active state identifies that case.
+    for (const auto &effect : leader.effects()) {
+        if (effect.id == leader.activeStateRootId() && effect.spellId != UINT32_MAX) {
+            return false;
+        }
+    }
+    return true;
+}
+
 std::string CoopSession::hostStandInPause() const {
     auto module = _game.module();
     if (!module || !module->area()) {
@@ -572,7 +599,7 @@ std::string CoopSession::hostStandInPause() const {
     if (leader->isInConversation() && !personal) {
         return "conversation";
     }
-    if (!leader->isCommandable()) {
+    if (coopLeaderHeldForScene(*leader)) {
         // A script holds the solo character for a scene.
         return "cutscene";
     }

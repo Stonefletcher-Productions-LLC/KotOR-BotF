@@ -23,6 +23,7 @@
 #include "reone/game/coopprogress.h"
 #include "reone/game/coopreplication.h"
 #include "reone/game/coopstandin.h"
+#include "reone/game/combat.h"
 #include "reone/game/effect/visual.h"
 #include "reone/game/game.h"
 #include "reone/game/gui/chargen.h"
@@ -43,6 +44,7 @@
 #include "reone/game/object/module.h"
 #include "reone/game/object/placeable.h"
 #include "reone/game/object/trigger.h"
+#include "reone/resource/exception/notfound.h"
 #include "reone/game/party.h"
 #include "reone/game/reputes.h"
 #include "reone/game/script/runner.h"
@@ -843,7 +845,7 @@ void CoopSession::hostDropClient(ConnectionId connection, const std::string &rea
     }
     if (_miniGame.running() && _miniGame.client() == client.clientId) {
         // The player who was steering is gone: the controls go back to the host.
-        _miniGame.handOver(0, std::string());
+        handMiniGame(client.clientId, false);
     }
     if (_pendingMiniGame.client == client.clientId) {
         _pendingMiniGame = PendingMiniGame();
@@ -1512,7 +1514,8 @@ void CoopSession::hostTrimAbsentGuests() {
 void CoopSession::hostTakeControl(Creature &creature) {
     // Drop what the party AI queued (a follow, a combat round) so the
     // player's first order is not fighting it; a scene's actions stay.
-    if (creature.isCommandable() && !creature.isInConversation()) {
+    if (creature.isCommandable() && !creature.isInConversation() &&
+        !_game.combat().awaitsRoundEnd(creature, std::nullopt)) {
         creature.clearAllActions();
     }
 }
@@ -2152,6 +2155,17 @@ void CoopSession::beforeTick() {
             if (reason == CommandReject::None) {
                 if (!session) {
                     if (targets.use == CoopUse::Normal) {
+                        if (targets.actor && targets.target &&
+                            (command.type == CommandType::Attack || command.type == CommandType::UseFeat)) {
+                            const auto &actor = *targets.actor;
+                            info("Co-op combat order seq=" + std::to_string(command.seq) +
+                                 " actor=" + std::to_string(actor.id()) + " target=" + std::to_string(command.target) +
+                                 " feat=" + std::to_string(command.type == CommandType::UseFeat ? command.param : -1) +
+                                 " distance=" + std::to_string(glm::distance(actor.position(), targets.target->position())) +
+                                 " actions=" + std::to_string(actor.actions().size()) +
+                                 " scheduled=" + std::to_string(_game.combat().hasScheduled(actor)) +
+                                 " awaitingRound=" + std::to_string(_game.combat().awaitsRoundEnd(actor, std::nullopt)));
+                        }
                         executeCoopCommand(_game, command, targets);
                     } else {
                         hostCarryOutUse(client, command, targets);
@@ -2606,7 +2620,7 @@ std::vector<TrapMarker> CoopSession::hostCaptureTraps() const {
         TrapMarker marker;
         marker.id = trigger.id();
         marker.trapType = static_cast<int16_t>(std::clamp(trigger.trapBaseType(), 0, 32767));
-        const glm::vec3 position = trigger.trapCenter();
+        const glm::vec3 position = trigger.trapModelPosition();
         marker.position = {position.x, position.y, position.z};
         traps.push_back(marker);
     }
@@ -2723,7 +2737,8 @@ struct CoopSession::ClientVisual {
 };
 
 void CoopSession::clientApplyVisual(const NetEvent &event) {
-    if (!_game._services.game.visualEffects.get(event.row) || _clientVisuals.size() > 512) {
+    auto rowDesc = _game._services.game.visualEffects.get(event.row);
+    if (!rowDesc || _clientVisuals.size() > 512) {
         return;
     }
     std::shared_ptr<Object> target;
@@ -2736,6 +2751,12 @@ void CoopSession::clientApplyVisual(const NetEvent &event) {
         return;
     }
     const bool miss = (event.mode & net::kVfxApplyMiss) != 0;
+    // The vitals snapshot can beat an earlier stun to this client. Match
+    // VisualEffect::present's kept predicate so hits and death bursts still play.
+    if (target->type() == ObjectType::Creature && target->isDead() &&
+        (event.mode & net::kVfxApplyDurationMask) && !miss && !rowDesc->get().fireAndForget) {
+        return;
+    }
     auto effect = std::make_shared<VisualEffect>(static_cast<int>(event.row), miss, _game._services);
     if (event.b) {
         // The beam's effector (or the creator); without it the row still shows on the target.
@@ -2765,6 +2786,29 @@ void CoopSession::clientApplyVisual(const NetEvent &event) {
         visual->instance = std::move(instance);
         visual->effect = std::move(effect);
         _clientVisuals[event.handle] = std::move(visual);
+    }
+}
+
+void CoopSession::clientEndCorpseVisuals(Object &object) {
+    // The replica never runs the host's death lifecycle. End attached loops
+    // here even if the host has not sent VfxEnd. Keep one-shots and cessation.
+    for (auto it = _clientVisuals.begin(); it != _clientVisuals.end();) {
+        auto visual = it->second;
+        if (visual->localId != object.id()) {
+            ++it;
+            continue;
+        }
+        it = _clientVisuals.erase(it);
+        visual->effect->onRemove(object, visual->instance);
+    }
+    for (auto it = _clientVfx.begin(); it != _clientVfx.end();) {
+        auto &request = *it->second;
+        if (request.targetId == object.id() && request.desc->kind == VisualEffectDesc::Kind::Duration) {
+            request.ended = true;
+            it = _clientVfx.erase(it);
+        } else {
+            ++it;
+        }
     }
 }
 
@@ -4796,6 +4840,7 @@ void CoopSession::clientApplyEntity(const EntityRecord &record) {
     bool wasStealthed = ownCreature && ownCreature->isStealthed();
     auto *copy = object->type() == ObjectType::Creature ? static_cast<Creature *>(object.get()) : nullptr;
     const bool wasFallen = copy && copy->hasFallen();
+    const bool wasDead = copy && copy->isDead();
     uint16_t applied = record.fields;
     if (ownCreature && _predictor.active()) {
         // The prediction moves it (cooppredict.h); the host's place is in
@@ -4803,6 +4848,9 @@ void CoopSession::clientApplyEntity(const EntityRecord &record) {
         applied &= static_cast<uint16_t>(~(kFieldPosition | kFieldFacing));
     }
     CoopReplication::apply(_game, *object, replica.state, applied);
+    if (copy && !wasDead && copy->isDead()) {
+        clientEndCorpseVisuals(*copy);
+    }
     if (copy && (record.fields & kFieldVitals) && shownMaxHp > 0 && replica.state.maxHp == shownMaxHp &&
         replica.state.hp < shownHp) {
         // A member of this screen's party was hurt on the host: its damage
@@ -4911,8 +4959,11 @@ void CoopSession::clientPresentGaits(float dt) {
         // Over the ground as it is drawn: between the host's states for
         // another's creature (clientUpdateTracks).
         const Vec3 &shown = replica.tracked ? replica.shownPosition : replica.state.position;
-        const float dx = shown.x - replica.previousPosition.x;
-        const float dy = shown.y - replica.previousPosition.y;
+        // An unpredicted click-to-move or scripted approach on the guest
+        // follows the smoother, not the snapshot-sized jumps under it.
+        const bool smooth = id == own && _ownSmooth.valid && _ownSmooth.hostId == own;
+        const float dx = smooth ? _ownSmooth.drawn.x - _ownSmooth.prevDrawn.x : shown.x - replica.previousPosition.x;
+        const float dy = smooth ? _ownSmooth.drawn.y - _ownSmooth.prevDrawn.y : shown.y - replica.previousPosition.y;
         const float instant = std::sqrt(dx * dx + dy * dy) / dt;
         if (!std::isfinite(instant) || instant > kJumpSpeed) {
             replica.gaitSpeed = 0.0f;
@@ -4967,10 +5018,11 @@ void CoopSession::clientPresentOwnGait(Replica &replica) {
         host.animTime += static_cast<float>(_appliedTick - replica.animTick) * _game.tickSeconds() * host.animSpeed;
     }
     if (!_predictor.drawing()) {
-        if (replica.gaitShown) {
-            // Handed back: the host's clip.
-            CoopReplication::apply(_game, *creature, host, kFieldAnim);
-            replica.gaitShown = false;
+        // Click-to-move, following a conversation and moves issued by scripts
+        // have no local steering keys. Animate their visible ground speed just
+        // as for another player's creature, even when the host sent a stance.
+        if (replica.gaitShown || replica.gaitSpeed > CoopReplication::kGaitStartSpeed) {
+            replica.gaitShown = CoopReplication::presentGait(_game, *creature, host, replica.gaitSpeed, replica.gaitShown);
         }
         return;
     }
@@ -5127,6 +5179,12 @@ void CoopSession::clientApplyEvent(const NetEvent &event) {
             auto local = _ids.local(event.a);
             if (!local) {
                 break;
+            }
+            if (desc->get().kind == VisualEffectDesc::Kind::Duration) {
+                auto target = _game.getObjectById(*local);
+                if (target && target->type() == ObjectType::Creature && target->isDead()) {
+                    break;
+                }
             }
             request->targetId = *local;
         }
@@ -5473,35 +5531,64 @@ void CoopSession::clientShowTraps() {
     if (!module || !module->area()) {
         return;
     }
-    auto &sceneGraph = _game._services.scene.graphs.get(kSceneMain);
-    std::set<uint32_t> listed;
-    for (const auto &marker : _world.traps) {
-        listed.insert(marker.id);
-        auto it = _clientTraps.find(marker.id);
-        if (it != _clientTraps.end() && it->second.marker == marker) {
-            continue;
-        }
-        if (it != _clientTraps.end() && it->second.model) {
-            sceneGraph.removeRoot(*it->second.model);
-        }
-        ClientTrap trap;
-        trap.marker = marker;
-        trap.model = Trigger::newShownTrapModel(
-            _game, _game._services, kSceneMain, marker.trapType, glm::vec3(marker.position.x, marker.position.y, marker.position.z));
-        if (trap.model) {
-            sceneGraph.addRoot(trap.model);
-        }
-        _clientTraps[marker.id] = std::move(trap);
-    }
+    auto &area = *module->area();
+    // Triggers aren't EntityState replicas. Their host IDs come and go
+    // with the marker list, including after a disarm or a full resync.
     for (auto it = _clientTraps.begin(); it != _clientTraps.end();) {
-        if (listed.count(it->first)) {
+        auto trigger = std::dynamic_pointer_cast<Trigger>(localObjectForHost(it->first));
+        if (trigger && trigger->isRuntimeLive() &&
+            std::find(_world.traps.begin(), _world.traps.end(), it->second.marker) != _world.traps.end()) {
             ++it;
             continue;
         }
-        if (it->second.model) {
-            sceneGraph.removeRoot(*it->second.model);
+        if (trigger && trigger->isRuntimeLive()) {
+            if (area.selectedObject() == trigger) {
+                area.selectObject(nullptr);
+            }
+            trigger->showReplicaTrap(false);
+            if (trigger->isReplicaOnlyMine()) {
+                area.destroyObject(*trigger);
+            }
         }
+        _ids.unbindHost(it->first);
         it = _clientTraps.erase(it);
+    }
+    for (const auto &marker : _world.traps) {
+        if (!marker.id || _ids.local(marker.id)) {
+            continue;
+        }
+        // Authored mines already exist in the guest's area, hidden. Match
+        // their actual model origins (including depth), never their tags:
+        // whole minefields can share one tag. Preserve the authored geometry.
+        const glm::vec3 position(marker.position.x, marker.position.y, marker.position.z);
+        std::shared_ptr<Trigger> mine;
+        float nearest = 0.05f;
+        for (const auto &object : area.getObjectsByType(ObjectType::Trigger)) {
+            auto trigger = std::static_pointer_cast<Trigger>(object);
+            if (!trigger->isTrap() || !trigger->isRuntimeLive() || trigger->trapBaseType() != marker.trapType ||
+                area.isObjectPendingDestruction(*trigger) || _ids.host(trigger->id())) {
+                continue;
+            }
+            const float distance = glm::distance(trigger->trapModelPosition(), position);
+            if (distance < nearest) {
+                nearest = distance;
+                mine = trigger;
+            }
+        }
+        const bool spawned = !mine;
+        try {
+            if (!mine) {
+                // Placed during play or only present in the host's save.
+                // The host still resolves every disarm, recovery and blast.
+                mine = area.spawnMine(marker.trapType, position, nullptr, Faction::Hostile1, 0, 0, 0);
+            }
+            mine->showReplicaTrap(true, spawned);
+        } catch (const resource::ResourceNotFoundException &error) {
+            warn("Co-op: cannot display mine " + std::to_string(marker.id) + ": " + error.what());
+            continue;
+        }
+        _ids.bind(marker.id, mine->id());
+        _clientTraps.emplace(marker.id, ClientTrap {marker, mine->trapModel()});
     }
 }
 
@@ -6135,6 +6222,14 @@ bool CoopSession::interceptClick(const std::shared_ptr<Object> &object, bool sou
         command.type = hostile ? CommandType::Attack : CommandType::UseObject;
         break;
     }
+    case ObjectType::Trigger:
+        // As on the host, clicking selects a mine. Only the explicit
+        // Demolitions menu choice should move the actor into its reach.
+        if (std::static_pointer_cast<Trigger>(object)->isTrap()) {
+            return true;
+        }
+        command.type = CommandType::UseObject;
+        break;
     case ObjectType::Door:
         command.type = CommandType::OpenDoor;
         break;
@@ -6255,7 +6350,13 @@ uint32_t CoopSession::resolveHostId(const std::string &idOrTag) const {
     bool numeric = std::all_of(idOrTag.begin(), idOrTag.end(), [](unsigned char c) { return std::isdigit(c) != 0; });
     if (numeric) {
         uint32_t id = static_cast<uint32_t>(std::stoul(idOrTag));
-        return _replicas.count(id) ? id : 0;
+        return _replicas.count(id) || std::any_of(_world.traps.begin(), _world.traps.end(),
+            [id](const TrapMarker &mine) { return mine.id == id; }) ? id : 0;
+    }
+    for (const auto &marker : _world.traps) {
+        if (auto mine = localObjectForHost(marker.id); mine && boost::iequals(mine->tag(), idOrTag)) {
+            return marker.id;
+        }
     }
     for (const auto &[id, replica] : _replicas) {
         if (boost::iequals(replica.state.tag, idOrTag)) {
@@ -6914,6 +7015,38 @@ json::object CoopSession::statusJson(bool includeRoute) const {
         root["snapshotsApplied"] = _snapshotsApplied;
         root["snapshotsDropped"] = _snapshotsDropped;
         root["lateAnimations"] = _lateAnimations;
+        // The guest's local party can omit the host's companion. Sample the
+        // host roster and the controlled actor so a slide can be diagnosed
+        // from a normal join log without tracing every creature every tick.
+        json::array gaits;
+        const auto own = controlledHostId();
+        auto addGait = [&](uint32_t id) {
+            auto it = _replicas.find(id);
+            if (it == _replicas.end()) {
+                return;
+            }
+            const auto &replica = it->second;
+            auto actor = _game.getObjectById<Creature>(replica.localId);
+            if (!actor) {
+                return;
+            }
+            std::string local;
+            float time = 0.0f;
+            CoopReplication::playingAnimation(*actor, local, time);
+            gaits.push_back(json::object {{"tag", replica.state.tag}, {"own", id == own},
+                                          {"host", replica.state.anim}, {"rate", replica.state.animSpeed},
+                                          {"local", local}, {"time", time}, {"pace", replica.clipPace},
+                                          {"speed", replica.gaitSpeed}, {"override", replica.gaitShown}});
+        };
+        if (own) {
+            addGait(own);
+        }
+        for (const auto &entry : _world.party) {
+            if (entry.id != own) {
+                addGait(entry.id);
+            }
+        }
+        root["gaits"] = std::move(gaits);
         root["bytesReceived"] = _bytesReceived;
         root["replicas"] = _replicas.size();
         root["bound"] = _ids.size();

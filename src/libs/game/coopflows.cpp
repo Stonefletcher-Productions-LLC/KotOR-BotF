@@ -246,8 +246,9 @@ CommandReject CoopSession::hostSessionCommand(HostClient &client, const Command 
                 placeable->signalClosed(actor);
             }
         }
-        client.viewing = 0;
-        client.viewSent.clear();
+        // Take All and Close usually arrive in the same tick, before
+        // hostUpdateContainers can publish the post-transfer inventory.
+        hostSendContainer(client, false);
         return CommandReject::None;
     }
 
@@ -448,18 +449,22 @@ void CoopSession::hostOpenContainer(uint32_t clientId, const std::shared_ptr<Obj
 }
 
 void CoopSession::hostSendContainer(HostClient &client, bool open) {
+    if (!client.viewing) {
+        client.viewSent.clear();
+        return;
+    }
     ContainerView view;
     view.container = client.viewing;
     view.open = open;
+    // Include the final contents on close, even when taking failed or
+    // another player took only some of the items. Never reopen the UI.
+    if (auto container = _game.getObjectById(client.viewing); container && container->isRuntimeLive()) {
+        view.items = hostContainerView(client, *container);
+    }
     if (open) {
-        if (auto container = _game.getObjectById(client.viewing)) {
-            view.items = hostContainerView(client, *container);
-        }
         client.viewSent = view.items;
     }
-    if (view.container) {
-        send(client.connection, encode(view));
-    }
+    send(client.connection, encode(view));
     if (!open) {
         client.viewing = 0;
         client.viewSent.clear();
@@ -1131,8 +1136,21 @@ uint32_t CoopSession::hostItemId(uint32_t localItemId) const {
     return it != _clientItems.end() ? it->second : 0;
 }
 
+bool CoopSession::clientContainerKnownEmpty(uint32_t localId) const {
+    auto host = _ids.host(localId);
+    if (!host) {
+        return false;
+    }
+    auto it = _replicas.find(*host);
+    return it != _replicas.end() && it->second.localId == localId && it->second.containerKnownEmpty;
+}
+
 void CoopSession::clientHandleContainer(const ContainerView &view) {
     auto local = localObjectForHost(view.container);
+    if (auto it = _replicas.find(view.container); it != _replicas.end() && local && it->second.localId == local->id()) {
+        // Use the actual list, not how many item blueprints could be built locally.
+        it->second.containerKnownEmpty = view.items.empty();
+    }
     if (!view.open) {
         if (_clientViewing == view.container) {
             _clientViewing = 0;

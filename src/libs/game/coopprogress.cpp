@@ -310,18 +310,20 @@ CommandReject validateCoopLevelUp(Game &game, const Creature &companion, int hos
         points -= cost;
         result.setSkillRank(type, rank);
     }
-    // Feats: as many as the level grants, each a candidate given the ones before.
+    // The guest sends a diff of the finished character. It includes automatic
+    // grants as well as choices (e.g. Mission's level-5 Sneak Attack and her
+    // chosen Improved Sniper Shot). Reproduce the screen's grants using the
+    // host's rules, including companion exclusions, before counting picks.
     int featChoices = services.feats.getLevelUpChoiceCount(result, *clazz);
-    // The Grey feat comes with the prestige class (added above), not as a pick.
-    int greyFeat = -1;
-    if (auto *merge = game.services().resource.k2Merge; merge && newClass && prestige::isPrestigeClass(classType)) {
-        greyFeat = merge->ownRowIndex("feat", prestige::kGreyFeatLabel);
-    }
+    addLevelGrantedFeats(result, services.feats, companion.racialType(), companion.xp(), companion.tag());
     std::vector<int> picks;
+    std::set<FeatType> grantsSeen;
     for (int feat : choice.feats) {
-        if (feat != greyFeat) {
-            picks.push_back(feat);
+        auto type = static_cast<FeatType>(feat);
+        if (result.hasFeat(type) && !before.hasFeat(type) && grantsSeen.insert(type).second) {
+            continue;
         }
+        picks.push_back(feat);
     }
     if (static_cast<int>(picks.size()) > featChoices) {
         return refuse(CommandReject::LevelUpInvalid, std::to_string(picks.size()) + " feat(s) chosen, the level gives " +
@@ -351,13 +353,19 @@ CommandReject validateCoopLevelUp(Game &game, const Creature &companion, int hos
     }
     // Powers: as many as the class gains at its new level.
     int powerGain = std::max(0, clazz->getPowerGain(result.getClassLevel(classType) + 1));
-    if (static_cast<int>(choice.powers.size()) > powerGain) {
-        return refuse(CommandReject::LevelUpInvalid, std::to_string(choice.powers.size()) +
-                                                         " power(s) chosen, the level gives " + std::to_string(powerGain));
-    }
+    addLevelGrantedPowers(result, services.spells, [&companion](SpellType power, ClassType line) {
+        return companion.canLearnPower(power, line);
+    });
     std::set<SpellType> chosen;
+    std::set<SpellType> grantedPowersSeen;
     for (int power : choice.powers) {
         auto type = static_cast<SpellType>(power);
+        if (result.hasSpell(type) && !before.hasSpell(type) && grantedPowersSeen.insert(type).second) {
+            continue;
+        }
+        if (static_cast<int>(chosen.size()) >= powerGain) {
+            return refuse(CommandReject::LevelUpInvalid, "too many powers chosen, the level gives " + std::to_string(powerGain));
+        }
         // Spells::isLevelUpCandidate counts the coming level itself, so it
         // takes the attributes before it.
         if (result.hasSpell(type) || chosen.count(type)) {
@@ -382,7 +390,7 @@ void applyCoopLevelUp(Game &game, Creature &companion, const CreatureAttributes 
     if (!clazz) {
         return;
     }
-    clazz->grantFeatsUpToLevel(attributes, attributes.getClassLevel(classType) + 1);
+    // Validation already applied the grants for this level and companion.
     companion.applyLevelUp(std::move(attributes), *clazz);
     grantDueForms(game, companion.attributes(), companion.goodEvil());
 }

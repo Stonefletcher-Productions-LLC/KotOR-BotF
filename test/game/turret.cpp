@@ -7,6 +7,8 @@
  * (at your option) any later version.
  */
 
+#include <cmath>
+
 #include <gtest/gtest.h>
 
 #include "reone/game/turret.h"
@@ -44,6 +46,40 @@ MinigamePlayerSpec makeEbonHawkPlayerSpec() {
 }
 
 } // namespace
+
+TEST(TurretControls, releasing_the_stick_publishes_neutral_once_without_swallowing_mouse_or_fire) {
+    TurretControls controls;
+    MinigameInput input;
+    input.fire = true;
+    input.yawDelta = 3.0f;
+    controls.padAim = glm::vec2(1.0f, -0.25f);
+    controls.publishAim(input, 2.0f, 1);
+    EXPECT_FLOAT_EQ(-1.0f, input.yawRate);
+    EXPECT_FLOAT_EQ(0.5f, input.pitchRate);
+    controls.padAim = glm::vec2(0.0f);
+    controls.publishAim(input, 2.0f, 1);
+    EXPECT_FLOAT_EQ(0.0f, input.yawRate);
+    EXPECT_FLOAT_EQ(0.0f, input.pitchRate);
+    EXPECT_TRUE(input.fire);
+    EXPECT_FLOAT_EQ(3.0f, input.yawDelta);
+    input.yawRate = 0.25f;
+    controls.publishAim(input, 2.0f, 1);
+    EXPECT_FLOAT_EQ(0.25f, input.yawRate);
+}
+
+TEST(TurretControls, keyboard_takes_priority_then_inverted_pad_aim_resumes) {
+    TurretControls controls;
+    MinigameInput input;
+    controls.padAim = glm::vec2(0.0f, 0.5f);
+    controls.keyYaw = 1;
+    controls.publishAim(input, 1.0f, -1);
+    EXPECT_FLOAT_EQ(1.0f, input.yawRate);
+    EXPECT_FLOAT_EQ(0.0f, input.pitchRate);
+    controls.keyYaw = 0;
+    controls.publishAim(input, 1.0f, -1);
+    EXPECT_FLOAT_EQ(0.0f, input.yawRate);
+    EXPECT_FLOAT_EQ(0.5f, input.pitchRate);
+}
 
 TEST(TurretAim, a_session_starts_at_the_authored_pitch) {
     TurretAim aim;
@@ -746,6 +782,53 @@ TEST(TurretProjectile, a_bolt_on_its_muzzle_heading_reaches_a_target_on_that_axi
 
     EXPECT_TRUE(sphereContainsPoint(target, 20.0f, origin + direction * range));
     EXPECT_FALSE(sphereContainsPoint(target, 20.0f, origin + hullDirection * range));
+}
+
+TEST(TurretCollision, a_fast_bolt_hits_the_nearer_fighter_even_when_both_endpoints_miss) {
+    const glm::vec3 start(0.0f);
+    const glm::vec3 end(0.0f, 100.0f, 0.0f);
+    const glm::vec3 nearFighter(0.0f, 30.0f, 0.0f);
+    const glm::vec3 farFighter(0.0f, 70.0f, 0.0f);
+    const auto first = turretHitFraction(start - nearFighter, end - nearFighter, 20.0f);
+    const auto second = turretHitFraction(start - farFighter, end - farFighter, 20.0f);
+    EXPECT_FLOAT_EQ(0.1f, first);
+    EXPECT_FLOAT_EQ(0.5f, second);
+    EXPECT_LT(first, second);
+}
+
+TEST(TurretCollision, a_fighter_crossing_the_bolts_path_only_counts_if_it_crosses_at_the_same_time) {
+    const glm::vec3 start(0.0f);
+    const glm::vec3 end(0.0f, 100.0f, 0.0f);
+    const glm::vec3 left(-50.0f, 50.0f, 0.0f);
+    const glm::vec3 right(50.0f, 50.0f, 0.0f);
+    EXPECT_NEAR(0.429289f, turretHitFraction(start - left, end - right, 10.0f), 1e-5f);
+    EXPECT_TRUE(std::isinf(turretHitFraction(start - left, end - glm::vec3(10, 50, 0), 10.0f)));
+}
+
+TEST(TurretCollision, muzzle_contacts_and_segment_limits_respect_the_authored_radius) {
+    const glm::vec3 here(0.0f);
+    const glm::vec3 ahead(0.0f, 3.0f, 0.0f);
+    EXPECT_FLOAT_EQ(0.0f, turretHitFraction(here, here, 1.0f));
+    EXPECT_TRUE(std::isinf(turretHitFraction(here, here, 0.0f)));
+    EXPECT_TRUE(std::isinf(turretHitFraction(ahead, ahead, 1.0f)));
+    EXPECT_TRUE(std::isinf(turretHitFraction(ahead, ahead * 2.0f, 1.0f)));
+    EXPECT_TRUE(std::isinf(turretHitFraction(ahead, ahead * 0.5f, 1.0f)));
+}
+
+TEST(TurretCollision, the_last_step_only_hits_within_the_bolts_remaining_range) {
+    TurretBullet bullet;
+    bullet.direction = glm::vec3(0, 1, 0);
+    bullet.speed = 100.0f;
+    bullet.lifespan = 1.0f;
+    ASSERT_TRUE(bullet.advance(0.0f));
+    ASSERT_TRUE(bullet.advance(0.75f));
+    auto start = bullet.position;
+    ASSERT_FALSE(bullet.advance(0.5f));
+    EXPECT_FLOAT_EQ(100.0f, bullet.position.y);
+    const glm::vec3 within(0, 90, 0);
+    const glm::vec3 beyond(0, 110, 0);
+    EXPECT_FLOAT_EQ(0.4f, turretHitFraction(start - within, bullet.position - within, 5.0f));
+    EXPECT_TRUE(std::isinf(turretHitFraction(start - beyond, bullet.position - beyond, 5.0f)));
 }
 
 TEST(TurretCollision, sphere_contains_points_within_its_radius) {

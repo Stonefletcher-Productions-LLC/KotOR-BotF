@@ -89,6 +89,10 @@ public:
     bool shouldCastShadows() const;
 
     bool isTransparent() const;
+    /** The mesh's own alpha times its model's fade. */
+    float effectiveAlpha() const;
+    /** Actual surface texture for room transparency diagnostics, excluding glow and beams. */
+    const graphics::Texture *blendedRoomTexture() const;
     /** A lightsaber blade plane: additive, and part of the frame-buffer glow. */
     bool isGlowMesh() const;
     /**
@@ -200,9 +204,6 @@ private:
     glm::vec3 _selfIllumColor {0.0f};
 
     float _windTime {0.0f};
-
-    /** The mesh's own alpha times its model's fade. */
-    float effectiveAlpha() const;
 
     void drawMesh(IRenderPass &pass, graphics::Material &material);
 

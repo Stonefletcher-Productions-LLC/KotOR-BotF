@@ -1729,7 +1729,8 @@ void Game::syncAnalogPadInputs() {
     } else {
         _swoopRace.setPadSteer(0.0f);
     }
-    if (mode == PadMode::Minigame && _screen == Screen::Turret) {
+    if (mode == PadMode::Minigame && _screen == Screen::Turret &&
+        (!_coop || (!_coop->miniGameRemoteOwned() && (!_coop->isClient() || _coop->clientOwnsMiniGame())))) {
         glm::vec2 aim = right != glm::vec2(0.0f) ? right : left;
         _turret.setPadAim(aim);
     } else {
@@ -1989,7 +1990,7 @@ bool Game::handleTranslated(const input::Event &event) {
             }
             break;
         case Screen::Turret:
-            if (_coop && _coop->miniGameRemoteOwned()) {
+            if (_coop && (_coop->miniGameRemoteOwned() || (_coop->isClient() && !_coop->clientOwnsMiniGame()))) {
                 return true;
             }
             if (_coop && _coop->isClient() && event.type == input::EventType::KeyDown &&
@@ -10677,6 +10678,18 @@ bool Game::startMiniGame() {
         return true;
     }
 
+    // The module-load hook initializes the turret encounter. In m12ab it
+    // clears the fighter count and each fighter's OnCreate increments it.
+    // Waiting for the next world tick to deliver ModuleLoaded erased all
+    // six increments and the first kill then ended the encounter.
+    if (spec.type == MinigameType::Turret) {
+        auto module = _module;
+        auto session = _miniGame.get();
+        module->dispatchDueSavedEvents();
+        if (_module != module || _miniGame.get() != session || isModuleTransitionScheduled()) {
+            return false;
+        }
+    }
     // Creation scripts last: they may already use the view.
     _miniGame->start();
     return true;
@@ -10720,6 +10733,11 @@ void Game::endMiniGame() {
 
 void Game::tickMiniGame(float dt) {
     if (!_miniGame) {
+        return;
+    }
+    // A host deciding who takes the gun cannot aim. Keep serving the
+    // network while the prompt is up or the assigned gunner loads.
+    if (_turret.isActive() && (_movie || isPopupVisible() || (_coop && _coop->waitForGunner()))) {
         return;
     }
     if (_coop && _coop->miniGameRemoteOwned()) {
@@ -12543,12 +12561,10 @@ static bool canHoldConversation(Party &party, Object &caller) {
 }
 
 void Game::pauseConversationBy(Object &caller) {
-    if (!canHoldConversation(_party, caller)) {
+    if (!_conversation || !isConversationActive() || !canHoldConversation(_party, caller)) {
         return;
     }
-    if (_conversation && isConversationActive()) {
-        _conversation->pause(getObjectById(caller.id()));
-    }
+    _conversation->pause(getObjectById(caller.id()));
     if (auto *creature = dyn_cast<Creature>(&caller)) {
         creature->setConversationPaused(true);
     }

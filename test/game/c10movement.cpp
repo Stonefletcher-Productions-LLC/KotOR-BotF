@@ -533,6 +533,48 @@ TEST(C10GiveUp, an_ordinary_move_to_an_unreachable_point_finishes) {
 
 // --- 4. Doors: barriers in path planning -------------------------------------
 
+TEST(C10DoorBarriers, a_dialogue_walk_to_a_location_continues_when_the_gate_opens) {
+    MovementHarness harness;
+    TestGameModule::setCurrentScreen(*harness.game, static_cast<int>(Game::Screen::Conversation));
+    harness.pc->setPosition(glm::vec3(-3.0f, 0.0f, 0.0f));
+    auto &pf = harness.area->pathfinder();
+    setPathBarriers(pf, {PathBarrier {7, glm::vec2(0.0f, -3.0f), glm::vec2(0.0f, 3.0f)}});
+    auto point = std::make_shared<Location>(glm::vec3(3.0f, 0.0f, 0.0f), 0.0f);
+    auto move = harness.game->newAction<MoveToLocationAction>(point, true);
+    move->setScriptAction(true);
+    harness.pc->addAction(move);
+    for (int tick = 0; tick < 10; ++tick) {
+        TestGameModule::advanceTick(*harness.game);
+        harness.pc->update(kTick);
+    }
+    ASSERT_FALSE(move->isCompleted());
+    EXPECT_LT(harness.pc->position().x, 0.0f);
+    setPathBarriers(pf, {});
+    for (int tick = 0; tick < 180 && !move->isCompleted(); ++tick) {
+        TestGameModule::advanceTick(*harness.game);
+        harness.pc->update(kTick);
+    }
+    EXPECT_TRUE(move->isCompleted()) << "x=" << harness.pc->position().x << " y=" << harness.pc->position().y << " queued=" << harness.pc->actions().size();
+    EXPECT_GT(harness.pc->position().x, 2.0f);
+}
+
+TEST(C10DoorBarriers, a_permanently_shut_gate_does_not_hold_a_dialogue_walk_forever) {
+    MovementHarness harness;
+    TestGameModule::setCurrentScreen(*harness.game, static_cast<int>(Game::Screen::Conversation));
+    harness.pc->setPosition(glm::vec3(-3.0f, 0.0f, 0.0f));
+    setPathBarriers(harness.area->pathfinder(), {PathBarrier {7, glm::vec2(0.0f, -3.0f), glm::vec2(0.0f, 3.0f)}});
+    auto point = std::make_shared<Location>(glm::vec3(3.0f, 0.0f, 0.0f), 0.0f);
+    auto move = harness.game->newAction<MoveToLocationAction>(point, true);
+    move->setScriptAction(true);
+    harness.pc->addAction(move);
+    for (int tick = 0; tick < 4 * harness.game->tickRate() && !move->isCompleted(); ++tick) {
+        TestGameModule::advanceTick(*harness.game);
+        harness.pc->update(kTick);
+    }
+    EXPECT_TRUE(move->isCompleted());
+    EXPECT_LT(harness.pc->position().x, 0.0f);
+}
+
 TEST(C10DoorBarriers, a_shut_doorway_blocks_planning_across_it) {
     MovementHarness harness;
     Pathfinder &pf = harness.area->pathfinder();
@@ -1609,6 +1651,21 @@ TEST(C10AttackRange, a_party_member_attacks_a_foe_too_near_from_where_it_stands)
 // than the desired distance "too near" and walked the character back to that
 // distance instead of swinging ("your character is frequently out of range
 // and moves around for the perfect distance", playtest 2026-12-07, Taris).
+TEST(C10AttackRange, a_coop_melee_order_can_approach_a_visible_enemy_before_perception_refresh) {
+    MovementHarness harness;
+    auto guest = harness.spawn(glm::vec3(-8.0f, 0.0f, 0.0f));
+    guest->setFaction(Faction::Player);
+    guest->setPuppet(true);
+    auto foe = harness.spawn(glm::vec3(-2.0f, 0.0f, 0.0f));
+    foe->setFaction(Faction::Hostile1);
+    ASSERT_FALSE(guest->hasDetectedTarget(*foe));
+    guest->setCoopPartyCharacter(true);
+    ASSERT_TRUE(guest->hasDetectedTarget(*foe));
+    EXPECT_EQ(AttackApproachStep::Approaching, approachOnce(harness, *guest, foe));
+    foe->setPosition(glm::vec3(10.0f, 0.0f, 0.0f));
+    EXPECT_FALSE(guest->hasDetectedTarget(*foe));
+}
+
 TEST(C10AttackRange, a_coop_players_character_attacks_a_foe_too_near_from_where_it_stands) {
     MovementHarness harness;
     auto guest = harness.spawn(glm::vec3(9.0f, 0.0f, 0.0f));

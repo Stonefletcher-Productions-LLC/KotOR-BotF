@@ -89,6 +89,11 @@ public:
         bool sandboxed {false};
     };
 
+    // Once per host simulation tick. A neutral first control is enough:
+    // the gunner has loaded the view and can now aim. Never wait forever.
+    enum class Gunner { Ready, Loading, TimedOut };
+    Gunner advanceGunnerWait();
+
     bool running() const { return _running; }
     /** A remote player drives it: the host's own input is ignored. */
     bool remoteOwned() const { return _running && _client != 0; }
@@ -141,6 +146,7 @@ private:
     StoryState _saved;
 
     bool _hasControl {false};
+    int _gunnerWaitTicks {0};
     uint32_t _lastSeq {0};
     uint64_t _lastTick {0};
     net::MiniGameControl _control;

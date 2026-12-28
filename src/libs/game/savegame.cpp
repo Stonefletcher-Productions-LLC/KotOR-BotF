@@ -1073,7 +1073,12 @@ Game::prepareCurrentModuleWorkingState(const std::string &destination) {
 
         // A module left out of saved games, or one the destination discards,
         // is not stored as it is left, so entering it again builds it afresh.
-        if (director.moduleSaveRules(_module->name()).includeInSave &&
+        // A second host transition can arrive before this guest's first
+        // snapshot (e.g. hangar -> movie -> turret). Its intermediate
+        // replica is not playable or authoritative. Keep the committed
+        // archive instead of blocking the next load on a partial world.
+        const bool unfinishedReplica = _coop && _coop->isClient() && !_runtimeSessionPlayable;
+        if (!unfinishedReplica && director.moduleSaveRules(_module->name()).includeInSave &&
             discarded.count(boost::to_lower_copy(_module->name())) == 0) {
             CoopSnapshotScope coopScope(_coop.get()); // co-op: no stand-ins, base enemy hit points
             auto captured = _saveSeams.captureModule

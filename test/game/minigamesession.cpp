@@ -1204,6 +1204,64 @@ TEST(MinigameSession, a_scripted_race_finishes_with_the_same_time_at_two_frame_r
     EXPECT_LT(at60.raceTime, 50.0f);
 }
 
+TEST(MinigameSession, turret_wing_clear_then_retry_and_hull_loss_have_distinct_death_hooks) {
+    // Exercise the six-fighter story encounter's script contract. The host
+    // stands in for the module scripts that count kills and choose the exit.
+    ScriptedHost host;
+    MinigameSpec spec;
+    spec.type = MinigameType::Turret;
+    spec.player.hitPoints = spec.player.maxHitPoints = 3000;
+    spec.player.gunBanks.resize(2);
+    spec.player.scripts = slots({{MinigameSlot::OnFire, "gun"}, {MinigameSlot::OnDeath, "hull_lost"}});
+    spec.enemies.resize(6);
+    for (auto &fighter : spec.enemies) {
+        fighter.hitPoints = fighter.maxHitPoints = 100;
+        fighter.scripts = slots({{MinigameSlot::OnCreate, "fighter_ready"}, {MinigameSlot::OnDeath, "fighter_lost"}});
+    }
+    MinigameSession session(host);
+    auto begin = [&]() {
+        session.load(spec, MinigameTrack::fixed(glm::vec3(0.0f)), {}, {});
+        for (size_t i = 0; i < session.actors().size(); ++i) {
+            session.setObjectId(i, static_cast<uint32_t>(i + 1));
+        }
+        session.start();
+    };
+    auto death = [&](uint32_t caller) {
+        auto *actor = session.actorByObjectId(caller);
+        ASSERT_NE(nullptr, actor);
+        session.defaultDeath(*actor);
+    };
+    host.scripts["fighter_lost"] = death;
+    host.scripts["hull_lost"] = death;
+
+    begin();
+    ASSERT_EQ(6u, host.count("fighter_ready"));
+    MinigameInput input;
+    input.fire = true;
+    session.update(kTick, input);
+    EXPECT_EQ(2u, host.count("gun"));
+    for (int i = 0; i < 6; ++i) {
+        auto *fighter = session.enemy(0);
+        ASSERT_NE(nullptr, fighter);
+        // Both barrels hit during the same tick. A fighter only dies once.
+        session.bulletHit(*fighter, 100, 2, 1, "");
+        session.bulletHit(*fighter, 100, 2, 1, "");
+        EXPECT_EQ(5 - i, session.enemyCount());
+    }
+    EXPECT_EQ(6u, host.count("fighter_lost"));
+    EXPECT_FALSE(session.player()->dead);
+    EXPECT_EQ(0u, host.count("hull_lost"));
+
+    begin();
+    EXPECT_EQ(6, session.enemyCount());
+    session.bulletHit(*session.player(), 3000, 1, 2, "");
+    ASSERT_TRUE(session.player()->dead);
+    session.update(kTick, input);
+    EXPECT_EQ(1u, host.count("hull_lost"));
+    EXPECT_EQ(2u, host.count("gun")) << "a held trigger cannot fire after destruction";
+    EXPECT_EQ(6u, host.count("fighter_lost"));
+}
+
 TEST(MinigameSession, the_turret_offset_wraps_on_an_infinite_axis) {
     ScriptedHost host;
     MinigameSpec spec;

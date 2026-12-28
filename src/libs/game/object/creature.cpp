@@ -189,6 +189,9 @@ static constexpr float kIdleFollowCheckInterval = 0.2f;
 static constexpr float kIdleFollowResumeDistance = 4.0f;
 // Co-op idle engage: a client's character joins a fight it stands in.
 static constexpr float kIdleEngageDelay = 1.0f;
+// An AI partner can answer a fight promptly. Leave the full input grace
+// period on a character currently under a player's hand.
+static constexpr float kPartnerEngageDelay = 0.35f;
 static constexpr float kIdleEngageRange = 15.0f;
 // The creaturespeed.2da rows of a creature that cannot move and of one that
 // moves as its appearance does.
@@ -7333,11 +7336,39 @@ bool Creature::detectsBySound(const Creature &target, bool invisible) const {
     return total > 0;
 }
 
+// A new attacker may be directly visible for a few ticks before the periodic
+// perception update. Never bypass stealth, darkness or a closed door.
+static bool visibleCombatantNow(const Creature &observer, const Creature &target, const Area &area) {
+    const float distance = observer.getDistanceTo(target.position());
+    if (distance > kIdleEngageRange) {
+        // A melee partner can be a few metres behind a shooter firing at
+        // maximum range. Extend sight only to that partner's actual target.
+        auto *coop = observer.game().coop();
+        auto leader = coop ? coop->pairedFollowLeader(observer.id()) : nullptr;
+        if (distance > companion::kKnownEnemyRangeInCombat || !leader || leader->isDead() ||
+            leader->isTemporarilyDead() || !leader->sharesSpatialArea(observer) ||
+            leader->getDistanceTo(target.position()) > companion::kChaseLimit ||
+            (leader->getAttackTarget().get() != &target && leader->getAttemptedAttackTarget() != target.id())) {
+            return false;
+        }
+    }
+    return area.isObjectResident(observer) && area.isObjectResident(target) &&
+           !target.isStageProp() && (!target.isStealthed() || observer.perception().sees(target.id())) &&
+           !observer.perception().isInvisible(target.id()) &&
+           area.isObjectSeen(observer, target);
+}
+
 bool Creature::hasDetectedTarget(const Object &target) const {
     if (target.type() != ObjectType::Creature || isPartyMember()) {
         return true;
     }
-    return _perception.sees(target.id()) && !_perception.isInvisible(target.id());
+    if (_perception.sees(target.id())) {
+        return !_perception.isInvisible(target.id());
+    }
+    // A guest's own character fights outside the party table. Its attack or
+    // physical feat must survive the same live sight check that queued it.
+    auto area = spatialArea();
+    return isCoopPartyCharacter() && area && visibleCombatantNow(*this, static_cast<const Creature &>(target), area->get());
 }
 
 // The spotter's side reads the two totals, then how each side's total is made.
@@ -14996,7 +15027,7 @@ void Creature::updateCombatHandover(float dt) {
         _combatHandoverPending = false;
         return;
     }
-    if (!actions().empty()) {
+    if (!actions().empty() || _game.combat().awaitsRoundEnd(*this, std::nullopt)) {
         return;
     }
     if (playerHand && !_autoCombat) {
@@ -15041,7 +15072,12 @@ void Creature::updateIdleFollow(float dt) {
     }
     // A fight, a conversation, solo mode or a held creature: the scripts and
     // the combat AI decide; the follow resumes when the heartbeat issues one.
-    if (!isCommandable() || isInCombat() || leader->isInCombat() || leader->isDead() || leader->isTemporarilyDead() ||
+    // A finished fight can leave both partners in combat stance for seconds.
+    // Don't strand the unattended partner until that stance expires.
+    const bool combatHold = (isInCombat() || leader->isInCombat()) &&
+                            (!partner || getAttackTarget() || seesLiveEnemy() ||
+                             _game.combat().hasScheduled(*this) || _game.combat().awaitsRoundEnd(*this, std::nullopt));
+    if (!isCommandable() || combatHold || leader->isDead() || leader->isTemporarilyDead() ||
         _game.isConversationActive() ||
         _game.party().isSoloMode()) {
         _followingLeader = false;
@@ -15088,13 +15124,18 @@ void Creature::updateIdleEngage(float dt) {
         return;
     }
     _engageIdle += dt;
-    if (_engageIdle < kIdleEngageDelay) {
+    const bool pairedAI = aiPartner && guest && !coopcontrol::isPlayerHand(control);
+    if (_engageIdle < (pairedAI ? kPartnerEngageDelay : kIdleEngageDelay)) {
         return;
     }
     _engageIdle = 0.0f;
     // Auto-combat decides its rounds itself; Cancel Combat holds it back;
     // solo mode and stealth keep the party's other characters still.
-    if (((_autoCombat || _combatHandoverPending) && !partnerFollow) || isCombatHeld() || _game.party().isSoloMode() ||
+    // The ordinary attack action finishes at the start of the swing. The
+    // round still owns its hits and projectiles until they land. A new AI
+    // decision here could clear them before the first blaster bolt arrives.
+    if ((((_autoCombat && !pairedAI) || _combatHandoverPending) && !partnerFollow) || isCombatHeld() || _game.party().isSoloMode() ||
+        _game.combat().awaitsRoundEnd(*this, std::nullopt) ||
         _stealthMode || hasEffect(EffectType::Invisibility) || hasEffect(EffectType::ImprovedInvisibility) ||
         _game.isConversationActive()) {
         return;
@@ -15107,7 +15148,7 @@ void Creature::updateIdleEngage(float dt) {
     auto ownSide = [&](const Object *object) {
         auto *creature = object ? dyn_cast<Creature>(object) : nullptr;
         return creature && !creature->isDead() &&
-               (creature == this || _game.party().isMember(*creature) ||
+               (creature == this || creature == guest.get() || _game.party().isMember(*creature) ||
                 (coop && coop->isPlayerControlled(creature->id())));
     };
     // Upstream sets the attack target only when a swing begins; a creature
@@ -15137,23 +15178,37 @@ void Creature::updateIdleEngage(float dt) {
     std::shared_ptr<Creature> nearest;
     float nearestDistance = kIdleEngageRange;
     bool fighting = false;
-    for (const auto &[id, reference] : _perception.seen) {
-        auto object = reference.resolve();
-        auto enemy = object ? std::dynamic_pointer_cast<Creature>(object) : nullptr;
-        if (!enemy || enemy->isDead() || enemy->isTemporarilyDead() ||
-            !_services.game.reputes.getIsEnemy(*this, *enemy)) {
-            continue;
+    auto consider = [&](const std::shared_ptr<Creature> &enemy) {
+        if (!enemy || enemy.get() == this || enemy->isDead() || enemy->isTemporarilyDead()) {
+            return;
         }
         float distance = getDistanceTo(enemy->position());
-        if (distance > kIdleEngageRange) {
-            continue;
+        if (distance > (pairedAI ? companion::kKnownEnemyRangeInCombat : kIdleEngageRange) ||
+            !_services.game.reputes.getIsEnemy(*this, *enemy)) {
+            return;
         }
-        if (ownSide(fightTarget(*enemy).get()) || partyTargets.count(enemy->id()) > 0) {
-            fighting = true;
+        const bool engaged = ownSide(fightTarget(*enemy).get()) || partyTargets.count(enemy->id()) > 0;
+        // Both pairs can see an idle group next to the group being fought.
+        // Join the existing exchange rather than pull that closer group.
+        if (pairedAI && (!engaged || !visibleCombatantNow(*this, *enemy, *area))) {
+            return;
         }
-        if (distance < nearestDistance) {
+        fighting = fighting || engaged;
+        if (!nearest || distance < nearestDistance) {
             nearest = enemy;
             nearestDistance = distance;
+        }
+    };
+    for (const auto &[id, reference] : _perception.seen) {
+        consider(std::dynamic_pointer_cast<Creature>(reference.resolve()));
+    }
+    if (pairedAI && !nearest) {
+        // Look only for an active participant. Seeing an unengaged hostile
+        // for the first time is not an order to start a new fight.
+        for (const auto &object : area->getObjectsByType(ObjectType::Creature)) {
+            if (!_perception.sees(object->id())) {
+                consider(std::static_pointer_cast<Creature>(object));
+            }
         }
     }
     if (!fighting || !nearest) {
@@ -15168,7 +15223,11 @@ void Creature::updateIdleEngage(float dt) {
     if (coopcontrol::idleEngageAsksRoundScript(control)) {
         // A companion under the party AI: let its own round script choose
         // (talents, the target it prefers) and fall back on a plain attack.
-        runEndRoundScript();
+        if (pairedAI && companion::usesBrain(_game, *this)) {
+            companion::runCompanionBrainRound(_game, *this, nearest->id());
+        } else {
+            runEndRoundScript();
+        }
         // The generic script can reissue the follow when it has no target
         // of its own. Keep a deliberate retreat by the companion brain.
         if (onlyPassiveFollow()) {

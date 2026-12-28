@@ -2447,6 +2447,59 @@ TEST(Creature, a_replica_moved_in_its_standing_loop_shows_a_gait_by_its_speed) {
     EXPECT_FALSE(replica->isReplicaWalking());
 }
 
+TEST(Creature, a_moving_remote_companion_walks_out_of_ready_stance_and_recovers_after_a_missing_clip) {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
+    DialogAnimScene scene(engine);
+    auto model = makeModel("paired_companion", {makeAnimation("g1r1"), makeAnimation("pause1"),
+                                                 makeAnimation("walk"), makeAnimation("run")});
+    auto replica = scene.newCreature(game, engine, 2, "carth", model);
+    auto node = modelNodeOf(replica);
+    auto ready = hostClip("g1r1", 1.0f, 0.15f);
+    CoopReplication::apply(game, *replica, ready, net::kFieldAnim);
+    ASSERT_TRUE(CoopReplication::presentGait(game, *replica, ready, 5.4f, false));
+    EXPECT_EQ("run", baseClip(*node));
+    node->update(0.1f);
+    ASSERT_TRUE(CoopReplication::presentGait(game, *replica, ready, 5.4f, true));
+    EXPECT_GT(node->baseAnimationChannel()->get().time, 0.0f);
+    EXPECT_FALSE(CoopReplication::presentGait(game, *replica, ready, 0.0f, true));
+    EXPECT_EQ("g1r1", baseClip(*node));
+
+    auto missing = hostClip("runrf", 1.0f, 0.4f);
+    ASSERT_TRUE(CoopReplication::presentGait(game, *replica, missing, 5.4f, false));
+    EXPECT_EQ("run", baseClip(*node));
+    EXPECT_FALSE(CoopReplication::presentGait(game, *replica, missing, 0.0f, true));
+    EXPECT_EQ("pause1", baseClip(*node));
+    EXPECT_FALSE(replica->isReplicaWalking());
+}
+
+TEST(Creature, the_guest_recovers_a_replaced_or_stopped_run_without_overriding_an_attack) {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
+    DialogAnimScene scene(engine);
+    auto model = makeModel("paired_guest", {makeAnimation("pause1"), makeAnimation("run"), makeAnimation("g1a1")});
+    auto replica = scene.newCreature(game, engine, 2, "coop_guest_1", model);
+    auto node = modelNodeOf(replica);
+    const auto run = hostClip("run", 1.0f, 0.25f);
+    CoopReplication::apply(game, *replica, hostClip("pause1", 1.0f, 0.0f), net::kFieldAnim);
+    EXPECT_FALSE(CoopReplication::presentOwnGait(game, *replica, run, true, true, false));
+    EXPECT_EQ("run", baseClip(*node)) << "the local pose must actually match the host's run";
+    CoopReplication::paceClip(*replica, "run", 0.0f);
+    EXPECT_FALSE(CoopReplication::presentOwnGait(game, *replica, run, true, true, false));
+    EXPECT_FLOAT_EQ(1.0f, node->baseAnimationChannel()->get().properties.speed);
+
+    EXPECT_TRUE(CoopReplication::presentOwnGait(game, *replica, net::EntityState{}, true, true, false));
+    EXPECT_EQ("run", baseClip(*node));
+    EXPECT_FALSE(CoopReplication::presentOwnGait(game, *replica, net::EntityState{}, false, true, true));
+    EXPECT_EQ("pause1", baseClip(*node));
+    const auto attack = hostClip("g1a1", 1.0f, 0.2f);
+    CoopReplication::apply(game, *replica, attack, net::kFieldAnim);
+    EXPECT_FALSE(CoopReplication::presentOwnGait(game, *replica, attack, true, true, false));
+    EXPECT_EQ("g1a1", baseClip(*node));
+}
+
 // A clip the host plays on purpose (a scripted gesture, a knockdown) is the
 // pose, moving or not.
 TEST(Creature, a_replica_keeps_a_clip_the_host_plays_on_it_while_it_moves) {

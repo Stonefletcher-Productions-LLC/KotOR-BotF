@@ -300,6 +300,13 @@ bool MeshSceneNode::isTransparent() const {
     return hasAlphaChannel(_nodeTextures.diffuse->pixelFormat());
 }
 
+const Texture *MeshSceneNode::blendedRoomTexture() const {
+    if (_model.usage() != ModelUsage::Room || !shouldRender() || !writesBlendedDepth()) {
+        return nullptr;
+    }
+    return _nodeTextures.diffuse.get();
+}
+
 bool MeshSceneNode::writesBlendedDepth() const {
     if (_projectedBeam) {
         return false;

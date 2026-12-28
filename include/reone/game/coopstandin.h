@@ -18,6 +18,9 @@ namespace game {
 class Creature;
 class Game;
 
+/** Whether the leader's loss of command indicates a scene for other players. */
+bool coopLeaderHeldForScene(const Creature &leader);
+
 /**
  * Co-op stand-ins (CO-OP_DESIGN.md item 12, eval/spec/coop_standins.md).
  *

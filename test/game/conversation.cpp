@@ -281,6 +281,7 @@ TEST_F(ConversationTest, pause_by_caller_and_resume_action_complete_without_a_co
     auto resume = _game->newAction<ResumeConversationAction>();
 
     _game->pauseConversationBy(*actor);
+    EXPECT_FALSE(actor->isConversationPaused());
     resume->execute(resume, *actor, 0.0f);
 
     EXPECT_TRUE(resume->isCompleted());
@@ -336,6 +337,52 @@ TEST_F(ConversationTest, a_pause_with_nothing_queued_after_it_waits_for_its_resu
 
     _game->resumeConversationBy(*speaker);
     EXPECT_FALSE(_conversation->isPaused());
+}
+
+TEST_F(ConversationTest, a_vanished_runner_cannot_hold_a_scene_after_its_queue_disappears) {
+    startSilent();
+    attachConversation(Game::Screen::Conversation);
+    auto runner = _game->newCreature();
+    _game->pauseConversationBy(*runner);
+    ASSERT_TRUE(_conversation->isPaused());
+    TestGameModule::removeObject(*_game, runner->id());
+    runner.reset();
+    _conversation->updateSimulation(1.0f);
+    EXPECT_FALSE(_conversation->isPaused());
+    EXPECT_EQ("second", _conversation->currentText());
+    EXPECT_EQ(1, _conversation->entryEndCount());
+}
+
+TEST_F(ConversationTest, a_replaced_scene_cannot_release_the_next_actors_pause) {
+    startSilent();
+    attachConversation(Game::Screen::Conversation);
+    auto first = _game->newCreature();
+    auto second = _game->newCreature();
+    _game->pauseConversationBy(*first);
+    ASSERT_TRUE(first->isConversationPaused());
+    startSilent();
+    EXPECT_FALSE(first->isConversationPaused());
+    _game->pauseConversationBy(*second);
+    _game->releaseConversationPauseBy(*first);
+    EXPECT_TRUE(_conversation->isPaused());
+    _game->resumeConversationBy(*first);
+    EXPECT_FALSE(_conversation->isPaused());
+    EXPECT_FALSE(second->isConversationPaused());
+}
+
+TEST_F(ConversationTest, handing_off_a_pause_and_leaving_the_module_clear_the_previous_actors) {
+    startSilent();
+    attachConversation(Game::Screen::Conversation);
+    auto first = _game->newCreature();
+    auto second = _game->newCreature();
+    _game->pauseConversationBy(*first);
+    _game->pauseConversationBy(*second);
+    EXPECT_FALSE(first->isConversationPaused());
+    EXPECT_TRUE(second->isConversationPaused());
+    _game->releaseConversationPauseBy(*first);
+    EXPECT_TRUE(_conversation->isPaused());
+    _conversation->cleanupForModuleTransition();
+    EXPECT_FALSE(second->isConversationPaused());
 }
 
 TEST_F(ConversationTest, the_undercity_chase_recovers_a_missing_resume_and_keeps_the_next_choice) {

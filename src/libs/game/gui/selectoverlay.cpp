@@ -70,6 +70,9 @@ static constexpr int kOffsetToReticle = 8;
 namespace containerlabel {
 
 bool isEmptyContainer(const Object &object) {
+    if (auto *coop = object.game().coop(); coop && coop->isClient()) {
+        return coop->clientContainerKnownEmpty(object.id());
+    }
     if (auto *placeable = dyn_cast<const Placeable>(&object)) {
         return placeable->hasInventory() && placeable->items().empty();
     }
@@ -684,7 +687,7 @@ void SelectionOverlay::updateMenuScreenCoords(const Object &object, const glm::m
 std::string SelectionOverlay::nameLabel(const Object &object) const {
     std::string name = object.name();
     const auto *placeable = dyn_cast<Placeable>(&object);
-    if (!placeable || !placeable->hasInventory() || !placeable->items().empty()) {
+    if (!placeable || !placeable->hasInventory() || !containerlabel::isEmptyContainer(object)) {
         return name;
     }
     auto &strings = _services.resource.strings;

@@ -246,6 +246,27 @@ TEST(CoopMiniGame, aim_deltas_add_up_are_limited_and_used_once) {
     EXPECT_FLOAT_EQ(90.0f, input.pitchDelta) << "a flood cannot turn the turret more than a quarter turn at once";
 }
 
+TEST(CoopMiniGame, turret_waits_for_the_actual_gunner_and_never_blocks_a_race) {
+    using Gunner = CoopMiniGame::Gunner;
+    CoopMiniGame game;
+    game.begin(net::MiniGameKind::Turret, "m12ab", 0, "", false);
+    EXPECT_EQ(Gunner::Ready, game.advanceGunnerWait());
+    game.handOver(7, "Alice");
+    game.submit(8, control(1, 0.0f), 1);
+    EXPECT_EQ(Gunner::Loading, game.advanceGunnerWait());
+    game.submit(7, control(1, 0.0f), 2);
+    EXPECT_EQ(Gunner::Ready, game.advanceGunnerWait());
+    game.handOver(8, "Bob");
+    for (int i = 0; i < 300; ++i) {
+        ASSERT_EQ(Gunner::Loading, game.advanceGunnerWait());
+    }
+    EXPECT_EQ(Gunner::TimedOut, game.advanceGunnerWait());
+    game.handOver(0, "");
+    EXPECT_EQ(Gunner::Ready, game.advanceGunnerWait());
+    game.begin(net::MiniGameKind::SwoopRace, "tar_m03mg", 7, "Alice", true);
+    EXPECT_EQ(Gunner::Ready, game.advanceGunnerWait());
+}
+
 TEST(CoopMiniGame, handing_over_and_letting_go_move_the_controls) {
     CoopMiniGame game;
     game.begin(net::MiniGameKind::Turret, "m12ab", 0, "", false);

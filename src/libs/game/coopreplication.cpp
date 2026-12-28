@@ -593,86 +593,128 @@ bool CoopReplication::isReadyStance(const std::string &clip) {
     return name == "creadyr" || isWieldClip(name, 'r');
 }
 
+// A remote model can be rebuilt after the host sent its clip, or lack a
+// weapon-specific variant. A clip name on the wire is not evidence that
+// the local model is playing it.
+static std::string localGait(const Creature &creature, const scene::ModelSceneNode &model, bool run) {
+    auto clip = creature.gaitAnimationName(run);
+    if (model.model().getAnimation(clip)) {
+        return clip;
+    }
+    for (const char *fallback : {run ? "run" : "walk", run ? "crun" : "cwalk"}) {
+        if (model.model().getAnimation(fallback)) {
+            return fallback;
+        }
+    }
+    return run ? localGait(creature, model, false) : std::string();
+}
+
+static std::string localRest(const scene::ModelSceneNode &model) {
+    for (const char *clip : {"pause1", "cpause1", "default"}) {
+        if (model.model().getAnimation(clip)) {
+            return clip;
+        }
+    }
+    return {};
+}
+
+static bool permitsGait(const EntityState &host) {
+    return host.anim.empty() || host.anim == "default" || CoopReplication::isStandingLoop(host.anim) ||
+           CoopReplication::isReadyStance(host.anim) || CoopReplication::isLocomotionClip(host.anim);
+}
+
+static void restoreHostClip(Game &game, Creature &creature, scene::ModelSceneNode &model, const EntityState &host) {
+    if (!host.anim.empty() && model.model().getAnimation(host.anim)) {
+        CoopReplication::apply(game, creature, host, kFieldAnim);
+        return;
+    }
+    creature.setReplicaWalking(false);
+    auto rest = localRest(model);
+    if (!rest.empty()) {
+        model.playAnimation(rest, nullptr, scene::AnimationProperties::fromFlags(
+            scene::AnimationFlags::loopBlend | scene::AnimationFlags::propagate));
+    }
+}
+
+static void playLocalGait(Creature &creature, scene::ModelSceneNode &model, const std::string &clip,
+                          bool moving, float speed) {
+    auto properties = scene::AnimationProperties::fromFlags(scene::AnimationFlags::loopBlend | scene::AnimationFlags::propagate);
+    properties.speed = speed;
+    creature.setReplicaWalking(moving);
+    const auto base = model.baseAnimationChannel();
+    if (base && base->get().anim && boost::iequals(base->get().anim->name(), clip) &&
+        base->get().properties.flags == properties.flags) {
+        // A track can have braked the same clip to a standstill before a
+        // switch of control. Resume it without rewinding its phase.
+        if (base->get().properties.speed != speed) {
+            model.setAnimationSpeed(clip, speed);
+        }
+    } else {
+        model.playAnimation(clip, nullptr, properties);
+    }
+}
+
 bool CoopReplication::presentGait(Game &game, Creature &creature, const EntityState &host, float speed, bool shown) {
     auto model = modelOf(creature);
-    if (!model || creature.isDead() || host.anim.empty() || !isStandingLoop(host.anim)) {
+    if (!model || creature.isDead() || creature.isStuntMode() || !permitsGait(host)) {
         return false;
     }
-    // It stopped, or its model has no gait: the host's own clip again, the
-    // pause or talk loop it stands in.
-    const auto standAgain = [&]() {
+    const bool moving = std::isfinite(speed) && speed > (shown ? kGaitStopSpeed : kGaitStartSpeed);
+    if (!moving) {
         if (shown) {
+            restoreHostClip(game, creature, *model, host);
+        }
+        return false;
+    }
+    if (isLocomotionClip(host.anim) && host.animSpeed > 0.0f && model->model().getAnimation(host.anim)) {
+        // Respect the track's pace, including a zero speed when buffering.
+        const auto base = model->baseAnimationChannel();
+        if (shown || !base || !base->get().anim || !boost::iequals(base->get().anim->name(), host.anim)) {
             apply(game, creature, host, kFieldAnim);
         }
         return false;
-    };
-    const bool moving = std::isfinite(speed) && speed > (shown ? kGaitStopSpeed : kGaitStartSpeed);
-    if (!moving) {
-        return standAgain();
     }
-    // A model's natural paces when the creature has none of its own (KotOR's
-    // humans walk about 1.75 m/s and run about 5.4 m/s).
     const float walk = creature.walkSpeed() > 0.0f ? creature.walkSpeed() : 1.75f;
     const float run = creature.runSpeed() > walk ? creature.runSpeed() : 5.4f;
-    bool running = speed > 0.5f * (walk + run);
-    std::string clip = creature.gaitAnimationName(running);
-    if (!model->model().getAnimation(clip) && running) {
-        running = false;
-        clip = creature.gaitAnimationName(false);
+    const auto clip = localGait(creature, *model, speed > 0.5f * (walk + run));
+    if (clip.empty()) {
+        if (shown) {
+            restoreHostClip(game, creature, *model, host);
+        }
+        return false;
     }
-    if (!model->model().getAnimation(clip)) {
-        return standAgain();
-    }
-    scene::AnimationProperties properties = scene::AnimationProperties::fromFlags(
-        scene::AnimationFlags::loopBlend | scene::AnimationFlags::propagate);
-    properties.speed = std::clamp(speed / (running ? run : walk), 0.3f, 2.5f);
-    creature.setReplicaWalking(true);
-    const auto base = model->baseAnimationChannel();
-    if (base && base->get().anim && boost::iequals(base->get().anim->name(), clip) &&
-        base->get().properties.flags == properties.flags) {
-        model->setAnimationSpeed(clip, properties.speed);
-    } else {
-        model->playAnimation(clip, nullptr, properties);
-    }
+    playLocalGait(creature, *model, clip, true, std::clamp(speed / (isRunClip(clip) ? run : walk), 0.3f, 2.5f));
     return true;
 }
 
 bool CoopReplication::presentOwnGait(Game &game, Creature &creature, const EntityState &host, bool moving, bool run, bool shown) {
     auto model = modelOf(creature);
+    if (!model || creature.isDead() || creature.isStuntMode()) {
+        return false;
+    }
     const bool hostMoves = isLocomotionClip(host.anim);
-    const auto hostsOwn = [&]() {
-        if (shown && model && !host.anim.empty()) {
-            apply(game, creature, host, kFieldAnim); // the host's clip, at the host's time
+    if (!permitsGait(host)) {
+        if (shown) {
+            apply(game, creature, host, kFieldAnim);
+        }
+        return false; // an attack, hit, cast or scripted gesture
+    }
+    if (moving && hostMoves && isRunClip(host.anim) == run && host.animSpeed > 0.0f && model->model().getAnimation(host.anim)) {
+        const auto base = model->baseAnimationChannel();
+        if (shown || !base || !base->get().anim || !boost::iequals(base->get().anim->name(), host.anim) ||
+            base->get().properties.speed <= 0.0f) {
+            apply(game, creature, host, kFieldAnim);
         }
         return false;
-    };
-    if (!model || creature.isDead() || host.anim.empty() || !(hostMoves || isStandingLoop(host.anim) || isReadyStance(host.anim))) {
-        return hostsOwn(); // a clip the host means: an attack, a hit, a cast
     }
-    if (moving && hostMoves && isRunClip(host.anim) == run) {
-        // The host already runs (walks) it: its own clip for that, whatever
-        // this side would name it (a lit saber's runss, the stealth walk).
-        return hostsOwn();
-    }
-    std::string clip;
-    if (moving) {
-        clip = creature.gaitAnimationName(run);
-        if (run && !model->model().getAnimation(clip)) {
-            clip = creature.gaitAnimationName(false);
+    const auto clip = moving ? localGait(creature, *model, run) : hostMoves ? localRest(*model) : std::string();
+    if (clip.empty()) {
+        if (shown) {
+            restoreHostClip(game, creature, *model, host);
         }
-    } else if (hostMoves) {
-        clip = "pause1"; // let go, where the host still moves it
+        return false;
     }
-    if (clip.empty() || boost::iequals(clip, host.anim) || !model->model().getAnimation(clip)) {
-        return hostsOwn();
-    }
-    scene::AnimationProperties properties = scene::AnimationProperties::fromFlags(
-        scene::AnimationFlags::loopBlend | scene::AnimationFlags::propagate);
-    creature.setReplicaWalking(moving);
-    const auto base = model->baseAnimationChannel();
-    if (!(base && base->get().anim && boost::iequals(base->get().anim->name(), clip) && base->get().properties.flags == properties.flags)) {
-        model->playAnimation(clip, nullptr, properties);
-    }
+    playLocalGait(creature, *model, clip, moving, 1.0f);
     return true;
 }
 

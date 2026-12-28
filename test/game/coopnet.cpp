@@ -55,6 +55,7 @@
 #include "reone/game/action/wait.h"
 #include "reone/game/location.h"
 #include "reone/game/combat.h"
+#include "reone/game/contextaction.h"
 #include "reone/system/smallvector.h"
 #include "reone/game/effect.h"
 #include "reone/game/effect/abilitydecrease.h"
@@ -83,6 +84,7 @@
 #include "reone/game/coopprogress.h"
 #include "reone/game/autolevel.h"
 #include "reone/game/coopstandin.h"
+#include "reone/game/effect/creaturestate.h"
 #include "reone/resource/2da.h"
 #include "reone/resource/gff.h"
 #include "reone/game/game.h"
@@ -94,6 +96,7 @@
 #include "reone/game/object/item.h"
 #include "reone/game/object/module.h"
 #include "reone/game/object/placeable.h"
+#include "reone/game/gui/selectoverlay.h"
 #include "reone/game/object/store.h"
 #include "reone/game/object/trigger.h"
 #include "reone/game/party.h"
@@ -990,6 +993,28 @@ TEST_F(CoopNetTest, a_guests_combat_feat_goes_on_the_round_with_the_feat) {
     ASSERT_EQ(1u, queue.size());
     EXPECT_EQ(net::kQueueFeat, queue.front().kind);
     EXPECT_EQ(static_cast<uint16_t>(FeatType::CriticalStrike), queue.front().param) << "the guest's queue shows the feat";
+}
+
+TEST_F(CoopNetTest, a_guest_feat_replaces_only_the_automatic_repeat) {
+    traskJoins();
+    _trask->attributes().addFeat(FeatType::CriticalStrike);
+    _trask->setPartyCombatMode(true);
+    auto action = _game->combat().addRoundAttack(*_trask, _sith);
+    ASSERT_TRUE(action);
+    auto *repeat = dyn_cast<AttackObjectAction>(action.get());
+    ASSERT_TRUE(repeat);
+    repeat->markRoundContinuation();
+
+    net::Command command;
+    command.type = net::CommandType::UseFeat;
+    command.actor = _trask->id();
+    command.target = _sith->id();
+    command.param = static_cast<int32_t>(FeatType::CriticalStrike);
+    CoopCommandTargets targets;
+    ASSERT_EQ(net::CommandReject::None, validateCoopCommand(*_game, command, _trask->id(), targets));
+    executeCoopCommand(*_game, command, targets);
+    EXPECT_TRUE(repeat->isCancelled());
+    EXPECT_THAT(pendingFeats(*_game, *_trask), ElementsAre(FeatType::CriticalStrike));
 }
 
 // Each guest pick replaced the last, so a guest could not line up its round
@@ -3690,6 +3715,52 @@ TEST_F(CoopCompanionCombatTest, the_hosts_following_companion_joins_combat_witho
 // joined in. The host keeps the idle partner on a FollowLeader after the
 // guest's character that never completes, and the retail party scripts only
 // see the host's leader fight: that follow must not keep it out of the fight.
+TEST_F(CoopCompanionCombatTest, a_completed_attack_command_keeps_its_swing_until_impact) {
+    traskJoins();
+    _trask->setObjectSeen(_sith, true);
+    sithAttacksPlayer();
+    auto shot = _game->newAction<AttackObjectAction>(_sith);
+    _game->combat().addAction(shot, *_trask);
+    _game->combat().pauseForSwing(*_trask, 1700);
+    shot->complete();
+    ASSERT_TRUE(_game->combat().awaitsRoundEnd(*_trask, std::nullopt));
+    idle(1.25f);
+    EXPECT_TRUE(_trask->actions().empty());
+    companion::runCompanionBrainRound(*_game, *_trask);
+    EXPECT_TRUE(_trask->actions().empty());
+}
+
+TEST_F(CoopCompanionCombatTest, partner_joins_the_other_pair_before_perception_refresh_without_pulling_idle_foes) {
+    joinWithCharacter();
+    tick();
+    ASSERT_TRUE(_session->pairedFollowLeader(_trask->id()));
+    _engine.options().game.smartCompanions = true;
+    _trask->setOnEndRound("k_hen_combend01");
+    _trask->clearAllActions();
+    _trask->addAction(_game->newAction<FollowLeaderAction>());
+    _sith->setPosition(_trask->position() + glm::vec3(6, 0, 0));
+    _farSith->setPosition(_trask->position() + glm::vec3(2, 0, 0));
+    _trask->setObjectSeen(_sith, false);
+    _trask->setObjectSeen(_farSith, true);
+    sithAttacksPlayer();
+    idle(0.5f);
+    EXPECT_EQ(_sith, traskTarget());
+    _engine.options().game.smartCompanions = false;
+}
+
+TEST_F(CoopCompanionCombatTest, partner_cannot_use_the_other_pairs_fight_to_find_an_invisible_enemy) {
+    joinWithCharacter();
+    tick();
+    _trask->clearAllActions();
+    _trask->addAction(_game->newAction<FollowLeaderAction>());
+    _trask->setObjectSeen(_sith, false);
+    sithAttacksPlayer();
+    _sith->applyEffect(std::make_shared<InvisibilityEffect>(InvisibilityType::Normal), DurationType::Permanent);
+    idle(1.25f);
+    ASSERT_TRUE(_trask->getCurrentAction());
+    EXPECT_EQ(ActionType::FollowLeader, _trask->getCurrentAction()->type());
+}
+
 TEST_F(CoopCompanionCombatTest, the_guest_s_following_partner_joins_the_guest_s_fight) {
     joinWithCharacter(); // the guest drives its own character; Trask partners it
     tick();
@@ -3784,6 +3855,11 @@ TEST_F(CoopCompanionCombatTest, host_companion_offers_a_medpac_to_the_wounded_gu
     auto *cast = dynamic_cast<CastSpellAtObjectAction *>(_hostCompanion->getCurrentAction().get());
     ASSERT_NE(nullptr, cast);
     EXPECT_EQ(guest, cast->target());
+    _hostCompanion->clearAllActions();
+    _hostCompanion->startItemUseCooldown();
+    ASSERT_TRUE(_hostCompanion->isItemUseCoolingDown());
+    companion::runCompanionBrainRound(*_game, *_hostCompanion);
+    EXPECT_FALSE(dynamic_cast<CastSpellAtObjectAction *>(_hostCompanion->getCurrentAction().get()));
 }
 
 TEST_F(CoopCompanionCombatTest, the_leader_does_not_idle_engage) {
@@ -4184,11 +4260,6 @@ public:
     static void setWorldParty(CoopSession &session, std::vector<net::PartyEntry> party, uint32_t leader) {
         session._world.party = std::move(party);
         session._world.leader = leader;
-    }
-
-    /** The mines the host's party sees (CoopSession::hostCaptureTraps). */
-    static void setWorldTraps(CoopSession &session, std::vector<net::TrapMarker> traps) {
-        session._world.traps = std::move(traps);
     }
 
     /** This guest was welcomed as clientId and brought the character \p guest. */
@@ -5205,9 +5276,37 @@ TEST_F(CoopClientSessionTest, the_guest_keeps_the_hosts_trap_list_and_drops_a_tr
     TestCoopSession::applyWorld(*_session, net::kWorldTraps, world);
     EXPECT_EQ(world.traps, _session->visibleTraps());
     EXPECT_EQ(0, _session->clientTrapModelsDrawn()) << "no trap model in the test resources";
+    auto mine = std::dynamic_pointer_cast<Trigger>(_session->localObjectForHost(77));
+    ASSERT_TRUE(mine);
+    EXPECT_EQ(glm::vec3(3.0f, 4.0f, 0.0f), mine->trapModelPosition());
+    EXPECT_TRUE(mine->isReplicaOnlyMine());
+    auto other = _session->localObjectForHost(78);
+    ASSERT_TRUE(other);
     world.traps.erase(world.traps.begin());
     TestCoopSession::applyWorld(*_session, net::kWorldTraps, world);
     EXPECT_EQ(world.traps, _session->visibleTraps());
+    EXPECT_FALSE(_session->localObjectForHost(77));
+    EXPECT_FALSE(mine->isPresent());
+    EXPECT_TRUE(_area->isObjectPendingDestruction(*mine));
+    EXPECT_EQ(other, _session->localObjectForHost(78));
+}
+
+TEST_F(CoopClientSessionTest, the_guest_binds_the_right_mine_even_when_others_share_its_tag_and_depth_differs) {
+    const glm::vec3 point(4.0f, 8.0f, 2.0f);
+    auto other = _area->spawnMine(3, point, _sith, Faction::Hostile1, 20, 20, 0);
+    auto mine = _area->spawnMine(3, point, _sith, Faction::Hostile1, 20, 20, 0);
+    mine->lowerTrapModel(0.5f);
+    net::WorldState world;
+    world.traps = {{77, 3, {4.0f, 8.0f, 1.5f}}};
+    TestCoopSession::applyWorld(*_session, net::kWorldTraps, world);
+    EXPECT_EQ(mine, _session->localObjectForHost(77));
+    EXPECT_FALSE(other->trapDetection().flagged);
+    EXPECT_FALSE(mine->isReplicaOnlyMine());
+    world.traps.front().position.z = 2.0f;
+    TestCoopSession::applyWorld(*_session, net::kWorldTraps, world);
+    EXPECT_EQ(other, _session->localObjectForHost(77));
+    EXPECT_FALSE(mine->isPresent());
+    EXPECT_FALSE(_area->isObjectPendingDestruction(*mine));
 }
 
 TEST_F(CoopClientSessionTest, a_guest_session_keeps_upstream_autopause_and_tutorial_windows_off) {
@@ -9658,6 +9757,7 @@ TEST_F(CoopPairedSessionTest, both_guest_characters_loot_into_the_party_credits)
     _game->party().giveGold(8);
 
     auto creditsTemplate = Gff::Builder()
+                               .field(Gff::Field::newCExoString("Tag", "test_credits"))
                                .field(Gff::Field::newInt("BaseItem", 0))
                                .build();
     auto baseItems = std::shared_ptr<TwoDA>(TwoDA::Builder().columns({"itemtype"})
@@ -9668,6 +9768,7 @@ TEST_F(CoopPairedSessionTest, both_guest_characters_loot_into_the_party_credits)
 
     uint32_t seq = 0;
     auto loot = [&](uint32_t actor, int amount) {
+        _client.inbox.clear();
         auto chest = _game->newPlaceable();
         chest->setHasInventory(true);
         chest->setPosition(_game->getObjectById(actor)->position());
@@ -9684,10 +9785,22 @@ TEST_F(CoopPairedSessionTest, both_guest_characters_loot_into_the_party_credits)
         command.type = net::CommandType::TakeItem;
         command.actor = actor;
         command.target = chest->id();
-        command.param = static_cast<int32_t>(credits->id());
+        command.param = actor == main ? static_cast<int32_t>(credits->id()) : 0;
+        _client.send(command);
+        // The guest's Take All submits Close before the next host tick.
+        command.type = net::CommandType::CloseContainer;
+        command.param = 0;
+        command.seq = ++seq;
         _client.send(command);
         tick();
         EXPECT_TRUE(chest->items().empty());
+        auto views = _client.take<net::ContainerView>(net::MessageType::ContainerView);
+        ASSERT_EQ(2u, views.size());
+        EXPECT_TRUE(views.front().open);
+        EXPECT_EQ(1u, views.front().items.size());
+        EXPECT_FALSE(views.back().open);
+        EXPECT_EQ(chest->id(), views.back().container);
+        EXPECT_TRUE(views.back().items.empty());
     };
 
     loot(main, 11);
@@ -10585,6 +10698,50 @@ protected:
     uint32_t _steerSeq {0};
 };
 
+TEST_F(CoopPairedAuthorityTest, a_stunned_host_does_not_lock_the_guests_orders_or_partner_switch) {
+    bothPairsFielded();
+    auto guest = _game->getObjectById<Creature>(_main);
+    ASSERT_TRUE(guest);
+    _player->setCombatState(true);
+    // As in the sewer fight: a companion's concussion grenade disables
+    // the host's leader for nine seconds. The guest is outside the blast.
+    auto stun = std::make_shared<CreatureStateEffect>(CreatureState::Stun);
+    stun->setSaveFacingSpellId(88);
+    _player->applyEffect(stun, DurationType::Temporary, 9.0f);
+    ASSERT_FALSE(_player->isCommandable());
+    ASSERT_TRUE(_player->isInCombat());
+    tick();
+    EXPECT_FALSE(_session->statusJson().at("standIns").as_object().at("sharedScene").as_bool());
+    EXPECT_TRUE(guest->isPresent());
+    EXPECT_TRUE(CoopReplication::capture(*guest, "").flags & net::kFlagVisible);
+    EXPECT_TRUE(guest->isCommandable());
+    ASSERT_EQ(net::CommandReject::None, pick(_main));
+    ASSERT_EQ(net::CommandReject::None, pick(_mission->id()));
+    net::Command order;
+    order.type = net::CommandType::MoveTo;
+    order.actor = _main;
+    order.point = {6.0f, 0.0f, 0.0f};
+    EXPECT_EQ(net::CommandReject::None, command(order));
+    EXPECT_FALSE(_player->isCommandable()) << "the stun still holds its victim";
+    // The last attacker dies while the effect still runs.
+    _player->setCombatState(false);
+    tick();
+    EXPECT_FALSE(coopLeaderHeldForScene(*_player));
+    EXPECT_TRUE(guest->isPresent());
+    EXPECT_TRUE(CoopReplication::capture(*guest, "").flags & net::kFlagVisible);
+    EXPECT_TRUE(guest->isCommandable());
+}
+
+TEST_F(CoopPairedAuthorityTest, combat_alone_does_not_bypass_a_script_hold_on_the_leader) {
+    bothPairsFielded();
+    _player->setCombatState(true);
+    _player->setCommandable(false);
+    tick();
+    EXPECT_TRUE(_session->statusJson().at("standIns").as_object().at("sharedScene").as_bool());
+    EXPECT_FALSE(_game->getObjectById<Creature>(_main)->isCommandable());
+    EXPECT_NE(net::CommandReject::None, pick(_main));
+}
+
 TEST_F(CoopPairedAuthorityTest, story_forced_removal_revokes_queued_commands_and_steering_before_reassignment) {
     bothPairsFielded();
     ASSERT_EQ(net::CommandReject::None, pick(_main));
@@ -11436,10 +11593,72 @@ TEST_F(CoopPairedAuthorityTest, the_idle_partner_follows_the_driven_partner_not_
     EXPECT_GT(_mission->position().x, 1.0f) << "Mission walked toward the guest's character";
     EXPECT_LT(_trask->position().x, -1.0f) << "Trask walked toward the host's leader";
 
-    // The guest switches to Mission: now the guest's own character follows her.
+    // The guest switches to Mission. The unattended main takes over as AI.
+    _engine.options().game.smartCompanions = true;
+    guest->setOnEndRound("");
+    EXPECT_FALSE(companion::usesBrain(*_game, *guest));
     ASSERT_EQ(net::CommandReject::None, pick(_main));
     EXPECT_EQ(_mission, _session->pairedFollowLeader(_main));
     EXPECT_EQ(nullptr, _session->pairedFollowLeader(_mission->id()));
+    EXPECT_TRUE(companion::usesBrain(*_game, *guest));
+    guest->clearAllActions();
+    guest->setPosition(glm::vec3(8, 0, 0));
+    _mission->setPosition(glm::vec3(0, 0, 0));
+    _mission->setCombatState(true);
+    guest->updateIdleFollow(0.25f);
+    ASSERT_FALSE(guest->actions().empty());
+    EXPECT_EQ(ActionType::FollowLeader, guest->actions().front()->type());
+}
+
+TEST_F(CoopPairedAuthorityTest, the_unattended_swordsman_closes_on_missions_distant_target_after_a_swap) {
+    TestGameModule::addFlatPathfinderFloor(*_area);
+    bothPairsFielded();
+    auto guest = _game->getObjectById<Creature>(_main);
+    ASSERT_TRUE(guest);
+    _engine.options().game.smartCompanions = true;
+    ON_CALL(_engine.gameModule().reputes(), getIsEnemy(An<const Creature &>(), An<const Creature &>()))
+        .WillByDefault(Invoke([](const Creature &source, const Creature &target) {
+            return (source.faction() == Faction::Hostile1) != (target.faction() == Faction::Hostile1);
+        }));
+    guest->setOnEndRound("");
+    guest->setAutoCombat(true);
+    ASSERT_EQ(net::CommandReject::None, pick(_main));
+    ASSERT_EQ(_mission, _session->pairedFollowLeader(_main));
+    TestGameModule::setCreatureMovementSpeeds(*guest, 2.0f, 4.0f);
+    TwoDA::Builder baseItems;
+    baseItems.columns({"maxattackrange", "crithitmult", "critthreat", "damageflags", "dietoroll", "equipableslots",
+                       "itemclass", "numdice", "weapontype", "weaponwield", "ammunitiontype", "bodyvar", "droidorhuman"});
+    baseItems.row({"1.5", "2", "2", "2", "8", std::to_string(1u << InventorySlots::rightWeapon),
+                   "w_lngswrd", "1", "1", "1", "-1", "", "1"});
+    ON_CALL(_engine.resourceModule().twoDas(), get("baseitems"))
+        .WillByDefault(Return(std::shared_ptr<TwoDA>(baseItems.build())));
+    auto data = Gff::Builder().field(Gff::Field::newCExoString("Tag", "g_w_lngswrd01"))
+                    .field(Gff::Field::newInt("BaseItem", 0)).field(Gff::Field::newWord("StackSize", 1)).build();
+    auto sword = _game->newItem();
+    sword->deserialize(*data, SerializedIdentityContext::templateResource());
+    TestGameModule::equipForTest(*guest, InventorySlots::rightWeapon, sword);
+    ASSERT_FALSE(sword->isRanged());
+    guest->clearAllActions();
+    guest->setPosition(glm::vec3(-8, -3, 0));
+    _mission->setPosition(glm::vec3(-4, -1, 0));
+    _sith->setPosition(glm::vec3(8, -3, 0));
+    guest->setObjectSeen(_sith, false);
+    ASSERT_FALSE(guest->hasDetectedTarget(*_sith));
+    auto shot = _game->newAction<AttackObjectAction>(_sith);
+    _mission->addAction(shot);
+    _game->combat().addAction(shot, *_mission);
+    ASSERT_TRUE(guest->hasDetectedTarget(*_sith));
+    for (int i = 0; i < 5; ++i) {
+        guest->updateCombatHandover(0.1f);
+    }
+    auto *attack = dynamic_cast<AttackObjectAction *>(guest->getCurrentAction().get());
+    ASSERT_TRUE(attack);
+    ASSERT_EQ(_sith, attack->target());
+    for (int i = 0; i < 12; ++i) {
+        guest->update(0.1f);
+    }
+    EXPECT_GT(guest->position().x, -7.0f);
+    _engine.options().game.smartCompanions = false;
 }
 
 TEST_F(CoopFreeSessionTest, a_guest_plays_its_own_character_outside_the_party_and_never_a_companion) {
@@ -11908,6 +12127,70 @@ TEST_F(CoopPairedSessionTest, a_guest_s_own_character_takes_a_feat_its_new_level
     EXPECT_TRUE(guest->attributes().hasFeat(static_cast<FeatType>(9)));
     EXPECT_EQ(13, guest->attributes().getAbilityScore(Ability::Strength));
     EXPECT_EQ(1, guest->attributes().getSkillRank(SkillType::TreatInjury));
+}
+
+TEST_F(CoopPairedSessionTest, missions_level_five_sneak_attack_does_not_spend_her_feat_choice) {
+    auto table = [](const std::vector<std::string> &columns, const std::vector<std::vector<std::string>> &rows) {
+        TwoDA::Builder builder;
+        builder.columns(columns);
+        for (const auto &row : rows) {
+            builder.row(row);
+        }
+        return std::shared_ptr<TwoDA>(builder.build());
+    };
+    // The installed K1 feat table grants SNEAK_ATTACK_3D6_DUMMY (127)
+    // to a level-5 Scoundrel. Improved Sniper Shot (20) is a normal pick.
+    std::vector<std::vector<std::string>> rows(128, std::vector<std::string>(5));
+    rows[20] = {"170", "4", "31", "0", "-1"};
+    rows[31] = {"1", "", "", "0", "-1"};
+    rows[127] = {"49302", "", "", "3", "5"};
+    ON_CALL(_twoDas, get("feat"))
+        .WillByDefault(Return(table({"name", "mincharlevel", "prereqfeat1", "scd_list", "scd_granted"}, rows)));
+    ON_CALL(_twoDas, get("featgain"))
+        .WillByDefault(Return(table({"label", "scd_reg", "scd_bon"}, {{"1", "1", "0"}, {"2", "0", "0"}, {"3", "1", "0"}, {"4", "0", "0"}, {"5", "1", "0"}})));
+    ON_CALL(_twoDas, get("skills"))
+        .WillByDefault(Return(table({"label", "scd_class"}, {{"ComputerUse", "0"}, {"Demolitions", "1"}, {"Stealth", "1"}, {"Awareness", "1"}, {"Persuade", "1"}, {"Repair", "0"}, {"Security", "1"}, {"TreatInjury", "0"}})));
+    ON_CALL(_twoDas, get("save"))
+        .WillByDefault(Return(table({"fortsave", "refsave", "willsave"}, {{"0", "2", "0"}})));
+    ON_CALL(_twoDas, get("attack")).WillByDefault(Return(table({"bab"}, {{"0"}, {"1"}, {"2"}, {"3"}, {"3"}})));
+    auto classes = table(
+        {"name", "description", "hitdie", "skillpointbase", "str", "dex", "con", "int", "wis", "cha", "primaryabil",
+         "skillstable", "savingthrowtable", "attackbonustable", "featstable", "featgain", "spellgaintable"},
+        {{"1", "2", "6", "8", "10", "16", "12", "14", "11", "10", "DEX", "SCD", "save", "attack", "SCD", "SCD", ""}});
+    auto scoundrel = std::make_shared<CreatureClass>(ClassType::Scoundrel, *_classes, _strings, _twoDas);
+    scoundrel->load(*classes, 0);
+    _made[ClassType::Scoundrel] = scoundrel;
+    Feats rules(_engine.resourceModule().textures(), _strings, _twoDas, _engine.gameModule().races(), _engine.services().game.skills);
+    rules.init(GameID::KotOR);
+    auto &feats = _engine.gameModule().feats();
+    ON_CALL(feats, addGrantedFeats(_, _, _, _, _)).WillByDefault(Invoke(&rules, &Feats::addGrantedFeats));
+    ON_CALL(feats, getLevelUpChoiceCount(_, _)).WillByDefault(Invoke(&rules, &Feats::getLevelUpChoiceCount));
+    ON_CALL(feats, getChoosableFeats(_)).WillByDefault(Invoke(&rules, &Feats::getChoosableFeats));
+
+    auto mission = _game->newCreature();
+    mission->setTag("Mission");
+    mission->attributes().addClassLevels(scoundrel.get(), 4);
+    mission->attributes().setAbilityScore(Ability::Intelligence, 14);
+    mission->attributes().addFeat(static_cast<FeatType>(31));
+    mission->setXP(1000000);
+    ASSERT_TRUE(mission->isLevelUpPending());
+    CreatureAttributes result;
+    std::string why;
+    auto validate = [&](const std::string &wire) {
+        CoopLevelUpChoice choice;
+        EXPECT_TRUE(decodeCoopLevelUp(wire, choice));
+        return validateCoopLevelUp(*_game, *mission, 5, choice, result, &why);
+    };
+    // An extra choice or a duplicate grant still fails.
+    EXPECT_EQ(net::CommandReject::LevelUpInvalid, validate("c2|a-1|s|f20,21,127|p"));
+    EXPECT_EQ(net::CommandReject::LevelUpInvalid, validate("c2|a-1|s|f20,127,127|p"));
+    // Both retries from the guest log, with different skill choices.
+    EXPECT_EQ(net::CommandReject::None, validate("c2|a-1|s0:1,1:1,6:1|f20,127|p")) << why;
+    ASSERT_EQ(net::CommandReject::None, validate("c2|a-1|s1:1,3:1,6:1,7:1|f20,127|p")) << why;
+    applyCoopLevelUp(*_game, *mission, result);
+    EXPECT_EQ(5, mission->attributes().getAggregateLevel());
+    EXPECT_TRUE(mission->attributes().hasFeat(FeatType::ImprovedSniperShot));
+    EXPECT_TRUE(mission->attributes().hasFeat(static_cast<FeatType>(127)));
 }
 
 TEST_F(CoopFreeSessionTest, a_declined_guest_is_told_and_let_go) {
@@ -19384,6 +19667,57 @@ TEST_F(CoopPairedSessionTest, a_story_console_is_not_asked_for_mid_fight_and_run
     EXPECT_EQ(1, used.runs);
 }
 
+TEST_F(CoopClientSessionTest, a_corpse_loses_stun_loops_and_ignores_late_ones_but_keeps_death_bursts) {
+    TestCoopSession::bindReplica(*_session, kHostSith, _sith->id());
+    VisualEffectDesc stun;
+    stun.id = 2040;
+    stun.kind = VisualEffectDesc::Kind::Duration;
+    VisualEffectDesc burst;
+    burst.id = 2041;
+    burst.fireAndForget = true;
+    ON_CALL(_engine.gameModule().visualEffects(), get(2040u))
+        .WillByDefault(Return(std::optional<std::reference_wrapper<const VisualEffectDesc>>(std::cref(stun))));
+    ON_CALL(_engine.gameModule().visualEffects(), get(2041u))
+        .WillByDefault(Return(std::optional<std::reference_wrapper<const VisualEffectDesc>>(std::cref(burst))));
+
+    net::NetEvent apply;
+    apply.kind = net::EventKind::VfxApply;
+    apply.handle = 7;
+    apply.row = stun.id;
+    apply.a = kHostSith;
+    apply.mode = 1;
+    apply.duration = 3.0f;
+    net::NetEvent begin = apply;
+    begin.kind = net::EventKind::VfxBegin;
+    begin.handle = 8;
+    auto &presenter = _game->visualEffectPresenter();
+    TestCoopSession::applyEvent(*_session, apply);
+    TestCoopSession::applyEvent(*_session, begin);
+    ASSERT_EQ(1u, _session->clientVisualRows(_sith->id()).size());
+    ASSERT_EQ(1u, presenter.rowsOn(_sith->id()).size());
+
+    TestCoopSession::applyEntity(*_session, diedOnHost(kHostSith, -11, true));
+    EXPECT_TRUE(_session->clientVisualRows(_sith->id()).empty());
+    EXPECT_TRUE(presenter.rowsOn(_sith->id()).empty());
+    TestCoopSession::applyEvent(*_session, apply);
+    TestCoopSession::applyEvent(*_session, begin);
+    EXPECT_TRUE(_session->clientVisualRows(_sith->id()).empty());
+    EXPECT_TRUE(presenter.rowsOn(_sith->id()).empty());
+
+    begin.row = burst.id;
+    begin.handle = 9;
+    TestCoopSession::applyEvent(*_session, begin);
+    apply.kind = net::EventKind::VfxEnd;
+    TestCoopSession::applyEvent(*_session, apply);
+    EXPECT_EQ(std::vector<uint32_t>({burst.id}), presenter.rowsOn(_sith->id()));
+
+    TestCoopSession::applyEntity(*_session, diedOnHost(kHostSith, 10, false));
+    apply.kind = net::EventKind::VfxApply;
+    apply.handle = 10;
+    TestCoopSession::applyEvent(*_session, apply);
+    EXPECT_EQ(std::vector<uint32_t>({stun.id}), _session->clientVisualRows(_sith->id()));
+}
+
 TEST_F(CoopClientSessionTest, a_guest_hears_the_death_cry_of_a_creature_it_saw_die_on_the_host) {
     // A copy the guest bound from the host's snapshot: vitals deltas reach it.
     TestCoopSession::bindReplica(*_session, kHostSith, _sith->id());
@@ -19967,7 +20301,7 @@ TEST_F(CoopGuestCommandTest, a_mine_the_host_shows_is_listed_for_a_guests_pointe
     mine->initMine(*_area, 3, glm::vec3(0.0f, 0.0f, -6.0f), _sith, Faction::Hostile1, 20, 20, 0);
     _area->add(mine);
     ASSERT_TRUE(mine->isTrapped());
-    TestCoopSession::bindReplica(*_session, kHostMine, mine->id());
+    mine->setPresent(false);
     _player->setPosition({0.0f, 0.0f, -2.0f});
     ON_CALL(_sceneGraph, newCamera()).WillByDefault(Invoke([this]() {
         return std::make_shared<scene::CameraSceneNode>(
@@ -19994,8 +20328,52 @@ TEST_F(CoopGuestCommandTest, a_mine_the_host_shows_is_listed_for_a_guests_pointe
     // A trigger has no detection of its own on a guest: the host's markers say
     // which mines its party has found. Not one of them yet, it is passed over.
     EXPECT_EQ(nullptr, _game->nearestObjectToPointer(*_player, x, y));
-    TestCoopSession::setWorldTraps(*_session, {{kHostMine, 3, {0.0f, 0.0f, -6.0f}}});
+    net::WorldState world;
+    world.traps = {{kHostMine, 3, {0.0f, 0.0f, -6.0f}}};
+    TestCoopSession::applyWorld(*_session, net::kWorldTraps, world);
+    EXPECT_EQ(mine, _session->localObjectForHost(kHostMine));
+    EXPECT_TRUE(mine->isPresent());
+    EXPECT_TRUE(mine->isTrapDetectedByParty());
     EXPECT_EQ(mine, _game->nearestObjectToPointer(*_player, x, y));
+    EXPECT_EQ(kHostMine, _session->resolveHostId(std::to_string(kHostMine)));
+    sentToHost();
+    ASSERT_TRUE(_session->interceptClick(mine, false));
+    EXPECT_TRUE(sentToHost().empty());
+    ASSERT_TRUE(_session->clientContextAction(ContextAction(SkillType::Demolitions, static_cast<int>(SubSkill::RecoverTrap)), mine));
+    auto sent = sentToHost();
+    ASSERT_EQ(1u, sent.size());
+    EXPECT_EQ(net::CommandType::DisarmTrap, sent.front().type);
+    EXPECT_EQ(kHostMine, sent.front().target);
+    EXPECT_EQ(static_cast<int>(SubSkill::RecoverTrap), sent.front().param);
+    _area->selectObject(mine);
+    world.traps.clear();
+    TestCoopSession::applyWorld(*_session, net::kWorldTraps, world);
+    EXPECT_FALSE(mine->isPresent());
+    EXPECT_FALSE(_session->localObjectForHost(kHostMine));
+    EXPECT_FALSE(_area->selectedObject());
+    EXPECT_EQ(nullptr, _game->nearestObjectToPointer(*_player, x, y));
+}
+
+TEST_F(CoopGuestCommandTest, empty_loot_label_waits_for_the_hosts_view_and_tracks_the_final_receipt) {
+    auto bag = _game->newPlaceable();
+    bag->setHasInventory(true);
+    _area->add(bag);
+    constexpr uint32_t hostBag = 9021;
+    TestCoopSession::bindReplica(*_session, hostBag, bag->id());
+    ASSERT_TRUE(bag->items().empty());
+    EXPECT_FALSE(containerlabel::isEmptyContainer(*bag)) << "a fresh replica has no local contents yet";
+
+    auto receive = [&](const net::ContainerView &view) {
+        ASSERT_TRUE(_host->send(1, net::encode(view), net::SendMode::Reliable));
+        _session->pollNetwork();
+    };
+    receive({hostBag, false, {{42, "test_loot", "item", 1}}});
+    EXPECT_FALSE(containerlabel::isEmptyContainer(*bag)) << "the host still has an item";
+    receive({hostBag, false, {}});
+    EXPECT_TRUE(containerlabel::isEmptyContainer(*bag));
+    EXPECT_FALSE(_session->clientContainerView()) << "a receipt must not reopen the GUI";
+    receive({hostBag, false, {{43, "test_loot", "item", 1}}});
+    EXPECT_FALSE(containerlabel::isEmptyContainer(*bag)) << "refilled by script";
 }
 
 TEST_F(CoopGuestCommandTest, an_order_given_while_the_link_is_down_is_not_dropped_silently) {

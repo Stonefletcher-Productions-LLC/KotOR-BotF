@@ -304,10 +304,29 @@ void queuePlayerAttack(Game &game, Creature &actor, const std::shared_ptr<Object
 // a bare UseFeatAction outside the round never showed in the queue and lost
 // to the round's own plain attack.
 void queueGuestCombatOrder(Game &game, Creature &actor, const std::shared_ptr<Object> &target, FeatType feat) {
+    const bool pending = game.combat().awaitsRoundEnd(actor, std::nullopt);
     if (!actor.partyCombatMode()) {
-        game.combat().removeAllScheduled(actor);
+        if (!pending) {
+            game.combat().removeAllScheduled(actor);
+            actor.clearAllActions();
+        }
         actor.setPartyCombatMode(true);
-        actor.clearAllActions();
+    } else if (!pending && !actor.actions().empty() &&
+               actor.actions().front()->type() == ActionType::FollowLeader &&
+               !actor.actions().front()->isUserAction() && !actor.actions().front()->locked()) {
+        // K1 appends its round dispatcher. A passive follow never finishes.
+        actor.removeActionsOfType(ActionType::FollowLeader);
+    }
+    // The automatically repeated attack is a fallback. Don't make a new
+    // player order wait a whole round behind it. Leave swings already
+    // dispatched and all deliberate queue entries alone.
+    SmallVector<Combat::PendingEntry, 4> entries;
+    game.combat().pendingScheduled(actor, entries);
+    if (entries.size() == 1 && entries.front().command) {
+        auto *attack = dyn_cast<AttackObjectAction>(&entries.front().command->get());
+        if (attack && attack->isPendingRoundContinuation() && game.combat().removeLastScheduled(actor)) {
+            actor.setAttemptedAttackTarget(target->id());
+        }
     }
     queuePlayerAttack(game, actor, target, feat);
 }
@@ -631,7 +650,15 @@ net::CommandReject validateCoopCommand(
             return reason;
         }
         auto type = targets.target->type();
-        if (type != ObjectType::Door && type != ObjectType::Placeable && type != ObjectType::Trigger) {
+        if (type == ObjectType::Trigger) {
+            // Older clients send disarm as a skill. Apply the same visibility
+            // check as the explicit mine command.
+            auto trap = std::static_pointer_cast<Trigger>(targets.target);
+            if (skill != SkillType::Demolitions || !trap->isTrap() ||
+                !(trap->isTrapDetectedByParty() || trap->isTrapDetectedBy(*actor))) {
+                return CommandReject::TargetInvalid;
+            }
+        } else if (type != ObjectType::Door && type != ObjectType::Placeable) {
             return CommandReject::TargetInvalid;
         }
         return CommandReject::None;
@@ -645,8 +672,10 @@ net::CommandReject validateCoopCommand(
             return reason;
         }
         auto trap = std::dynamic_pointer_cast<Trigger>(targets.target);
-        if (!trap || !trap->isTrap() ||
-            !(trap->isTrapDetectedByParty() || trap->isTrapDetectedBy(*actor))) {
+        const bool recover = command.param == static_cast<int>(SubSkill::RecoverTrap);
+        if ((!recover && command.param != 0) || !trap || !trap->isTrap() ||
+            !(trap->isTrapDetectedByParty() || trap->isTrapDetectedBy(*actor) ||
+              (recover && !trap->isTrapHostileTo(*actor)))) {
             return CommandReject::TargetInvalid;
         }
         return CommandReject::None;
@@ -742,7 +771,9 @@ void executeCoopCommand(Game &game, const net::Command &command, const CoopComma
         // still queued, changes nothing: clearing and queueing again restarted
         // the walk to it every time (a guest client re-sent "attack 4733"
         // about every 90 ticks in g35_vulkar while its Carth stood at a door).
-        if (targets.target && actor->getAttemptedAttackTarget() == targets.target->id() && !actor->actions().empty()) {
+        if (targets.target && actor->getAttemptedAttackTarget() == targets.target->id() &&
+            (game.combat().hasScheduled(*actor) || game.combat().awaitsRoundEnd(*actor, std::nullopt) ||
+             (!actor->actions().empty() && actor->actions().front()->type() == ActionType::AttackObject))) {
             break;
         }
         if (targets.target && targets.target->type() != ObjectType::Creature) {
@@ -854,10 +885,10 @@ void executeCoopCommand(Game &game, const net::Command &command, const CoopComma
 
     case CommandType::DisarmTrap: {
         // As the target menu's direct disarm item does (SelectionOverlay).
-        // Upstream's disarm: Demolitions on the mine, sub-skill 0. It clears
+        // Keep the chosen Demolitions sub-skill (disable or recover). It clears
         // what the creature was doing unless it is busy, as above.
         actor->clearOrdersUnlessBusy();
-        auto action = game.newAction<UseSkillAction>(SkillType::Demolitions, targets.target);
+        auto action = game.newAction<UseSkillAction>(SkillType::Demolitions, targets.target, command.param);
         action->setUserAction(true);
         actor->addAction(std::move(action));
         break;

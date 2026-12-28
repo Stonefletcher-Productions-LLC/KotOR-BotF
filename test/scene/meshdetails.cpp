@@ -27,6 +27,7 @@
 #include "reone/graphics/modelnode.h"
 #include "reone/graphics/options.h"
 #include "reone/graphics/texture.h"
+#include "reone/graphics/textureutil.h"
 #include "reone/scene/graph.h"
 #include "reone/scene/node/light.h"
 #include "reone/scene/node/mesh.h"
@@ -300,6 +301,67 @@ TEST(MeshLightDetails, VC_M_headalpha_txi_envmap_keeps_precedence_over_the_creat
     EXPECT_FALSE(pass.draws[0].transparent);
     EXPECT_EQ(f.texture.get(), pass.draws[0].envMap) << "the TXI's envmap, as the mock resolves it";
     EXPECT_EQ(nullptr, pass.draws[0].envMapCube);
+}
+
+TEST(MeshLightDetails, opaque_tga_wall_writes_depth_while_stains_and_fades_still_blend) {
+    DetailsFixture f;
+    auto root = DetailsFixture::node(0, "m05aa_06a", nullptr);
+    f.addMesh(*root, 1, "wall")->lightmap = "m05aa_06a_lm0";
+    auto room = f.build(root, ModelUsage::Room);
+    auto wall = static_cast<MeshSceneNode *>(room->getNodeByName("wall"));
+    auto pixels = std::make_shared<ByteBuffer>(16, static_cast<char>(255));
+    (*pixels)[0] = 1;
+    (*pixels)[6] = 2;
+    (*pixels)[12] = 3;
+    auto bind = [&] {
+        f.texture->setPixels(4, 1, PixelFormat::BGRA8, Texture::Layer {pixels});
+        stripOpaqueDiffuseAlpha(*f.texture);
+        wall->setMainTexture(f.texture);
+    };
+    bind();
+    ASSERT_EQ(PixelFormat::BGR8, f.texture->pixelFormat());
+    const auto &bgr = *f.texture->layers().front().pixels;
+    ASSERT_EQ(12u, bgr.size());
+    EXPECT_EQ(1, bgr[0]);
+    EXPECT_EQ(2, bgr[5]);
+    EXPECT_EQ(3, bgr[9]);
+    EXPECT_FALSE(wall->isTransparent());
+    wall->setAlpha(0.5f);
+    EXPECT_TRUE(wall->isTransparent());
+    wall->setAlpha(1.0f);
+
+    (*pixels)[15] = static_cast<char>(254);
+    bind();
+    EXPECT_TRUE(wall->isTransparent());
+    (*pixels)[15] = static_cast<char>(255);
+    Texture::Features features;
+    features.blending = Texture::Blending::Additive;
+    f.texture->setFeatures(features);
+    bind();
+    EXPECT_EQ(PixelFormat::BGRA8, f.texture->pixelFormat());
+    EXPECT_TRUE(wall->isTransparent());
+}
+
+TEST(MeshLightDetails, room_blend_diagnostics_follow_bound_textures_and_model_alpha) {
+    DetailsFixture f;
+    auto root = DetailsFixture::node(0, "room", nullptr);
+    f.addMesh(*root, 1, "wall");
+    auto room = f.build(root, ModelUsage::Room);
+    auto wall = static_cast<MeshSceneNode *>(room->getNodeByName("wall"));
+    f.texture->setPixelFormat(PixelFormat::DXT1);
+    EXPECT_EQ(nullptr, wall->blendedRoomTexture());
+    wall->setAlpha(0.5f);
+    EXPECT_EQ(f.texture.get(), wall->blendedRoomTexture());
+    EXPECT_FLOAT_EQ(0.5f, wall->effectiveAlpha());
+    wall->setAlpha(1.0f);
+    auto glass = std::make_shared<Texture>("glass", TextureType::TwoDim, Texture::Properties());
+    glass->setPixelFormat(PixelFormat::DXT5);
+    wall->setMainTexture(glass);
+    EXPECT_EQ(glass.get(), wall->blendedRoomTexture());
+    Texture::Features features;
+    features.blending = Texture::Blending::Additive;
+    glass->setFeatures(features);
+    EXPECT_EQ(nullptr, wall->blendedRoomTexture());
 }
 
 TEST(MeshLightDetails, VC_M_headalpha_room_decal_alpha_without_envmap_still_blends) {

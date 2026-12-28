@@ -587,6 +587,16 @@ TEST(CompanionBrain, poison_grenade_only_on_organics) {
     EXPECT_NE(90, decide(view, first()).talent.id);
 }
 
+TEST(CompanionBrain, co_op_companions_leave_grenades_to_the_players_even_before_melee_allies_close) {
+    auto view = grenadeView();
+    view.allies[0].ranged = false;
+    view.talents.push_back(typedGrenade(GrenadeKind::Stun, 601, 88));
+    view.talents.push_back(typedGrenade(GrenadeKind::Frag, 600, 87));
+    ASSERT_EQ(88, decide(view, first()).talent.id);
+    view.reserveGrenadesForPlayers = true;
+    EXPECT_EQ(DecisionKind::Attack, decide(view, first()).kind);
+}
+
 TEST(CompanionBrain, stun_and_adhesive_set_up_allies_and_skip_the_disabled) {
     CompanionView view = grenadeView();
     view.allies[0].ranged = false; // a melee ally to set up

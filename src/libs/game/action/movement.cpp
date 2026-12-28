@@ -44,6 +44,7 @@
 #include "reone/game/object/door.h"
 #include "reone/game/object/module.h"
 #include "reone/game/party.h"
+#include "reone/game/pathfinder.h"
 #include "reone/game/savedruntime.h"
 #include "reone/system/logutil.h"
 #include "reone/game/worldtime.h"
@@ -182,6 +183,14 @@ static bool stopPlayerWalkInConversation(Game &game, const Action &action, Creat
     return true;
 }
 
+// Dialogue scripts can open a door and send an actor through it on the
+// same tick, either to a waypoint or to the waypoint's saved location.
+// Bound this grace period so a locked door cannot strand a queued resume.
+static bool sceneWalkGrace(const Game &game, const Action &action) {
+    return action.isScriptAction() && game.isConversationActive() &&
+           game.tickCount() < action.startTick() + 3u * game.tickRate();
+}
+
 void MoveToObjectAction::execute(std::shared_ptr<Action> self, Object &actor, float dt) {
     // Conversations owned by doors/placeables can queue creature actions on
     // those objects. Such actors have nothing to move, so discard safely.
@@ -261,8 +270,7 @@ void MoveToObjectAction::execute(std::shared_ptr<Action> self, Object &actor, fl
                 // in the same tick (tar04_outwom043). Until the door swings
                 // clear the first plan fails. Retry briefly without bypassing
                 // collision or holding a genuinely unreachable walk forever.
-                if (isScriptAction() && _moveTo->type() == ObjectType::Waypoint &&
-                    _game.tickCount() < startTick() + 3u * _game.tickRate()) {
+                if (_moveTo->type() == ObjectType::Waypoint && sceneWalkGrace(_game, *this)) {
                     return;
                 }
                 info(LogChannel::Global, "Scene walk: %s#%u no path to %s#%u from (%.2f, %.2f) to (%.2f, %.2f)",
@@ -494,6 +502,23 @@ void MoveToLocationAction::execute(std::shared_ptr<Action> self, Object &actor, 
             complete();
         }
         return;
+    }
+    // A braking actor can stall a fraction of a step from its mark.
+    // Let a dialogue resume after the normal walk has had time to finish.
+    // Never teleport, end a forced walk or skip a closed barrier.
+    if (!reached && isScriptAction() && _game.isConversationActive() &&
+        !sceneWalkGrace(_game, *this) && !creatureActor->navigationFailed() &&
+        glm::distance2(creatureActor->position(), destination) <= 0.15f * 0.15f &&
+        _game.module()->area()->testWalkStep(*creatureActor, creatureActor->position(), destination).result == Area::DirectLine::Clear) {
+        reached = true;
+    }
+    if (!reached && creatureActor->navigationFailed() && sceneWalkGrace(_game, *this)) {
+        const auto &pf = _game.module()->area()->pathfinder();
+        // pathExists ignores door barriers. A destination off the walkmesh
+        // or outside the connected region still fails immediately.
+        if (!pf.barriers.empty() && pathExists(pf, creatureActor->position(), destination)) {
+            return;
+        }
     }
     // Co-op fork: an ordinary move with no way there ends (the no-path rule of
     // Creature::useApproachGaveOut).

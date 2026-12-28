@@ -191,6 +191,7 @@ struct CompanionView {
     // With no enemy to fight in a fight, go back to the leader (retail k_ai_master's "no target: follow
     // leader"). Set by followsLeaderWithoutTarget.
     bool followLeader {false};
+    bool reserveGrenadesForPlayers {false};
 };
 
 enum class DecisionKind {
@@ -281,8 +282,8 @@ Decision decide(const CompanionView &view, const Random &random);
 /** True when the round of this party member goes to the brain instead of its script. */
 bool usesBrain(Game &game, const Creature &creature);
 
-/** Builds the view, decides and queues the actions. */
-void runCompanionBrainRound(Game &game, Creature &creature);
+/** A paired follower can see an attacker before the next perception update. */
+void runCompanionBrainRound(Game &game, Creature &creature, uint32_t visibleAttacker = 0);
 
 bool isGenericCombatScript(const std::string &script);
 

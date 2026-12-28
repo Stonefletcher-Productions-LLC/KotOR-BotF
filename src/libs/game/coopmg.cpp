@@ -103,6 +103,7 @@ bool CoopSession::handMiniGame(uint32_t clientId, bool on) {
     if (!on) {
         if (_miniGame.client() == clientId || clientId == 0) {
             _miniGame.handOver(0, std::string());
+            if (_game.turret().isActive()) _game.turret().clearInput();
             info("Co-op: the host took the minigame back");
             return true;
         }
@@ -113,11 +114,23 @@ bool CoopSession::handMiniGame(uint32_t clientId, bool on) {
             continue;
         }
         _miniGame.handOver(client.clientId, client.name);
+        if (_game.turret().isActive()) _game.turret().clearInput();
         hostNotice(client, NoticeKind::Info, "The host handed you the controls");
         info("Co-op: the host handed the minigame to " + client.name);
         return true;
     }
     return false;
+}
+
+bool CoopSession::waitForGunner() {
+    if (!isHost()) return false;
+    auto state = _miniGame.advanceGunnerWait();
+    if (state == CoopMiniGame::Gunner::TimedOut) {
+        warn("Co-op: no turret input after 10 seconds, returning controls to host");
+        handMiniGame(0, false);
+        showNotice(NoticeKind::Info, "Gunner unavailable. You have the controls.");
+    }
+    return state == CoopMiniGame::Gunner::Loading;
 }
 
 void CoopSession::hostPromptMiniGameHandOver() {
@@ -218,6 +231,7 @@ CommandReject CoopSession::hostMiniGameCommand(HostClient &client, const Command
     switch (_miniGame.quit(client.clientId)) {
     case CoopMiniGame::Verdict::Accepted:
         // The controls go back to the host, who finishes it (a minigame ends when its own scripts leave the module).
+        if (_game.turret().isActive()) _game.turret().clearInput();
         info("Co-op: " + client.name + " let go of the minigame");
         return CommandReject::None;
     case CoopMiniGame::Verdict::NotOwner:
@@ -339,6 +353,10 @@ void CoopSession::onMiniGameEnded(const MinigameSession &session) {
 void CoopSession::clientHandleMiniGameState(const MiniGameState &state) {
     bool own = !state.owner.empty() && state.owner == _config.playerName;
     bool wasActive = _miniGameState.active && !_miniGameState.module.empty();
+    if (clientOwnsMiniGame() != (own && state.active)) {
+        _miniGameAim.reset();
+        if (_game.turret().isActive()) _game.turret().clearInput();
+    }
     _miniGameState = state;
     // What is drawn plays these back, a little behind the newest (Game::tickMiniGameReplica).
     _miniGameReplay.push(state);
