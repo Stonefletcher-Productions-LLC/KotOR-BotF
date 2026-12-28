@@ -7,7 +7,7 @@
   "acceptedRevision": null,
   "acceptedManifest": null,
   "evidenceUpdatedAt": "2026-12-17T02:20:51.035Z",
-  "summary": "Windows v0.2.24 is a prerelease for two-PC testing of Taris co-op fixes and single-session launching. The clean Steam replay and live multiplayer checks are pending.",
+  "summary": "Windows v0.2.25 is a prerelease with Undercity co-op fixes and a Check for updates button. A clean Steam replay and live two-PC testing are pending.",
   "gates": [
     {
       "id": "tutorial",
@@ -85,10 +85,16 @@
         39,
         71
       ],
-      "detail": "The unsigned v0.2.24 Windows prerelease keeps the 21,386-file reference from v0.2.23. A simulated upgrade and runtime repair preserved test saves and settings. A clean English Steam replay, verification against real game files, firewall approval and a two-PC playtest remain open."
+      "detail": "The unsigned v0.2.25 prerelease adds verified in-place updates from GitHub. A clean English Steam replay, verification against real game files, firewall approval and a two-PC playtest remain open."
     }
   ],
   "receipts": [
+    {
+      "title": "Windows v0.2.25 prerelease for Undercity co-op testing",
+      "issue": 71,
+      "state": "test-pending",
+      "detail": "Engine revision 115dce2db. 1,610 focused native tests passed with one game-specific skip. Windows Defender found no threats in the ZIP, installer, launcher, engine or texture generator. All 208 installer and launcher tests passed. The updater downloaded and verified the published v0.2.24 installer. An isolated upgrade and repair preserved test saves, guest data, settings and logs. Live two-PC play and a clean Steam setup are pending. Engine SHA-256 d959391ed337ac3768263a1c825db35654ddeb886831d5b0e7091e23a2db68a4. ZIP SHA-256 d94478405c37d5aa2f6ab1dece345df09d20ffb4684611751701293c8ac9cf78."
+    },
     {
       "title": "Windows v0.2.24 prerelease for Taris co-op testing",
       "issue": 71,
