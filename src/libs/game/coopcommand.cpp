@@ -68,6 +68,7 @@ struct CoopScriptAnalysis {
     std::map<std::string, bool> leavesModule;
     std::map<std::string, std::set<std::string>> namedTags;
     std::map<std::string, bool> changesStory;
+    std::set<std::string> ambientWalks;
 };
 
 CoopScriptAnalysis &Game::coopScriptAnalysis() {
@@ -1268,19 +1269,30 @@ bool coopScriptChangesStory(Game &game, const std::string &script) {
         if (!program) {
             story = true; // unknown: the host keeps it
         } else {
+            // An NPC walking to a tagged object (e.g. k_ptar_sithwalk) uses
+            // AssignCommand too. Only relax the walk-in rule, never the
+            // story check used for clicking objects or opening conversations.
             auto &routines = game.routines();
+            bool ambient = true;
+            bool walk = false;
             for (const auto &instruction : program->instructions()) {
                 if (instruction.type != script::InstructionType::ACTION) {
                     continue;
                 }
                 if (instruction.routine < 0 || instruction.routine >= routines.getNumRoutines()) {
+                    ambient = false;
                     story = true;
                     break;
                 }
-                if (changes.count(routines.get(instruction.routine).name())) {
-                    story = true;
-                    break;
-                }
+                const auto &name = routines.get(instruction.routine).name();
+                walk = walk || name == "ActionMoveToObject";
+                ambient = ambient && (name == "GetObjectByTag" || name == "GetIsObjectValid" ||
+                                      name == "ActionMoveToObject" || name == "AssignCommand");
+                story = story || changes.count(name);
+                if (story && !ambient) break;
+            }
+            if (ambient && walk) {
+                game.coopScriptAnalysis().ambientWalks.insert(key);
             }
         }
     } catch (const std::exception &) {
@@ -1288,6 +1300,11 @@ bool coopScriptChangesStory(Game &game, const std::string &script) {
     }
     cache[key] = story;
     return story;
+}
+
+bool coopTriggerChangesStory(Game &game, const std::string &script) {
+    return coopScriptChangesStory(game, script) &&
+           !game.coopScriptAnalysis().ambientWalks.count(boost::to_lower_copy(script));
 }
 
 std::vector<float> coopWalkableHeightsAt(const Pathfinder &pathfinder, float x, float y) {

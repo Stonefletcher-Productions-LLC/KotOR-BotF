@@ -5557,6 +5557,17 @@ TEST_F(CoopNetTest, a_paired_guest_rebinds_zaalbar_cleanly_after_removing_and_re
     ASSERT_EQ(zaalbar, party.getMemberByNPC(kZaalbarNpc - 1));
     EXPECT_EQ(3, party.getSize());
 
+    // A fourth actor is visible on the host card without taking a guest slot.
+    auto carth = addCreature("carth", glm::vec3(4.0f, 0.0f, 0.0f), Faction::Friendly1);
+    TestCoopSession::bindReplica(*session, 9010, carth->id());
+    TestCoopSession::setWorldParty(*session, {{static_cast<int8_t>(kNpcPlayer), kHostPlayer},
+                                             {2, 9010}, {static_cast<int8_t>(kZaalbarNpc), kHostZaalbar}}, kHostPlayer);
+    auto remote = session->pairedRemoteTeam();
+    ASSERT_EQ(2u, remote.size());
+    EXPECT_EQ(_player, remote[0]);
+    EXPECT_EQ(carth, remote[1]);
+    EXPECT_FALSE(party.isMember(*carth));
+
     // Remove both from party.members() while retaining _npcBindings (as Party::removeMember does).
     ASSERT_TRUE(party.setPartyLeader(kNpcPlayer));
     ASSERT_TRUE(party.removeMember(kZaalbarNpc));
@@ -5578,6 +5589,8 @@ TEST_F(CoopNetTest, a_paired_guest_rebinds_zaalbar_cleanly_after_removing_and_re
     EXPECT_EQ(zaalbar, party.getLeader());
     EXPECT_TRUE(party.isMember(*_trask));
     EXPECT_EQ(3, party.getSize());
+
+    EXPECT_EQ(remote, session->pairedRemoteTeam());
 
     // Spectate (stale removal via clientMirrorParty) releases bindings and re-mirrors cleanly.
     TestCoopSession::receiveSlotInLoadedModule(*session, {net::SlotStatus::Waiting, -1, 0, ""});
@@ -15171,8 +15184,14 @@ TEST_F(CoopPartnerSessionTest, a_guest_walking_into_a_conversation_trigger_does_
         told = told || (notice.kind == net::NoticeKind::Refusal &&
                         notice.text == "Only the host's character can start this scene.");
     }
-    EXPECT_TRUE(told) << "the guest is told why nothing happened";
+    EXPECT_FALSE(told) << "walking across a story trigger stays quiet";
     trigger->runClickScript(id);
+    exchange();
+    for (const auto &notice : _client.take<net::Notice>(net::MessageType::Notice)) {
+        told = told || (notice.kind == net::NoticeKind::Refusal &&
+                        notice.text == "Only the host's character can start this scene.");
+    }
+    EXPECT_TRUE(told) << "an explicit click explains why the scene waits";
     EXPECT_EQ(1, fetched) << "nor by clicking it";
     EXPECT_FALSE(_session->hostHoldsScene(_player->id(), "scenes_carstr"));
     trigger->addTenant(_player);
@@ -18903,6 +18922,13 @@ TEST_F(CoopPairedSessionTest, a_story_trigger_the_guest_s_character_walks_into_w
     for (int i = 0; i < _game->tickRate() + 2; ++i) {
         TestGameModule::advanceTick(*_game); // nothing a script did at the spawn counts
     }
+
+    ScannedScript walk;
+    walk.program = scriptCalling(*_game, "ambient_walk", "AssignCommand");
+    walk.program->add(script::Instruction::newACTION(_game->routines().getIndexByName("ActionMoveToObject"), 0));
+    serveScanned(_engine, "ambient_walk", walk);
+    EXPECT_TRUE(coopScriptChangesStory(*_game, "ambient_walk"));
+    EXPECT_FALSE(_session->hostHoldsStoryTrigger(guest->id(), "ambient_walk"));
 
     ScannedScript ambush;
     ambush.program = scriptCalling(*_game, "tar_ambush_en", "SetGlobalBoolean");

@@ -3772,6 +3772,11 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
             // Taken as it arrives, ahead of the picture (the jitter buffer):
             // a refused order's pending queue entry goes now.
             auto outcome = _commandFeedback.result(result);
+            if (outcome.known && (outcome.command.type == CommandType::Attack || outcome.command.type == CommandType::UseFeat)) {
+                const auto &order = outcome.command;
+                info(LogChannel::Combat, "Co-op order: seq=%u tick=%u actor=%u target=%u type=%s param=%d accepted=%d",
+                     result.seq, result.hostTick, order.actor, order.target, commandTypeName(order.type), order.param, result.accepted);
+            }
             if (!result.accepted) {
                 warn(std::string("Co-op: command ") + std::to_string(result.seq) + " rejected: " + commandRejectName(result.reason) +
                      (outcome.known ? std::string(" (") + commandTypeName(outcome.command.type) + " target " +
@@ -5091,6 +5096,8 @@ void CoopSession::clientApplyEvent(const NetEvent &event) {
         if (!target) {
             break;
         }
+        info(LogChannel::Combat, "Co-op combat text: tick=%u source=%u target=%s#%u miss=%d damage=%u",
+             _applyingTick, event.b, target->tag(), event.a, (event.flags & net::kCombatTextMiss) != 0, event.row);
         const bool own = event.b != 0 && event.b == controlledHostId();
         const bool other = !own && (event.flags & net::kCombatTextSideMask) == net::kCombatTextHostSide;
         if (!own && !other) {
@@ -5577,6 +5584,30 @@ void CoopSession::clientClearProjectiles() {
         _game._services.game.projectiles.clear();
         _projectiles.clear();
     }
+}
+
+std::vector<std::shared_ptr<Creature>> CoopSession::pairedRemoteTeam() const {
+    std::vector<std::shared_ptr<Creature>> team;
+    if (auto guest = pairedGuestMain()) {
+        team.push_back(guest);
+        for (const auto &member : _game.party().members()) {
+            if (member.creature && member.creature->isRuntimeLive() && isPairedGuestCompanion(member.creature->id())) {
+                team.push_back(member.creature);
+            }
+        }
+    } else if (pairedMode() && isClient() && controlledHostId()) {
+        // Use host roster numbers, never the guest's temporary NPC slots.
+        for (const auto &entry : _world.party) {
+            if (_slot.npc >= 0 && entry.npc == _slot.npc) {
+                continue;
+            }
+            auto actor = std::dynamic_pointer_cast<Creature>(localObjectForHost(entry.id));
+            if (actor && actor->isRuntimeLive() && entry.id != controlledHostId()) {
+                team.push_back(actor);
+            }
+        }
+    }
+    return team;
 }
 
 void CoopSession::clientMirrorParty() {
@@ -6244,6 +6275,37 @@ json::object CoopSession::statusJson(bool includeRoute) const {
     root["k2"] = describeFingerprint(_config.k2);
     root["tick"] = _game.tickCount();
     root["partyDefeated"] = partyDefeated();
+    // Once per journal sample, compare the authored gate run with the
+    // position and animation actually received on the guest.
+    if (_game.module() && _game.module()->area() && _game.module()->area()->name() == "m04aa") {
+        json::object gate;
+        for (const char *tag : {"outcastman046", "hendarsfate"}) {
+            auto actor = std::dynamic_pointer_cast<Creature>(_game.module()->area()->getObjectByTag(tag));
+            if (!actor) continue;
+            json::object state;
+            const auto &p = actor->position();
+            state["position"] = json::array{p.x, p.y, p.z};
+            state["visible"] = actor->visible();
+            state["queued"] = actor->hasOrdinaryActionsPending();
+            state["commandable"] = actor->isCommandable();
+            state["nodeEnabled"] = actor->sceneNode() && actor->sceneNode()->isEnabled();
+            state["moving"] = static_cast<int>(actor->movementType());
+            state["hp"] = actor->currentHitPoints();
+            state["combat"] = actor->isInCombat();
+            if (isHost()) {
+                state["plot"] = actor->plotFlag();
+            } else if (auto id = _ids.host(actor->id())) {
+                auto it = _replicas.find(*id);
+                if (it != _replicas.end()) {
+                    const auto &s = it->second.state;
+                    state["hostPosition"] = json::array{s.position.x, s.position.y, s.position.z};
+                    state["hostAnim"] = s.anim;
+                }
+            }
+            gate[tag] = std::move(state);
+        }
+        root["undercityGate"] = std::move(gate);
+    }
     if (_transport) {
         auto online = _transport->onlineStatus();
         if (online.online) {

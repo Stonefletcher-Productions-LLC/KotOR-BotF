@@ -662,7 +662,7 @@ bool CoopSession::hostHoldsStoryTrigger(uint32_t objectId, const std::string &sc
     if (!coopcontrol::storyTriggerWaitsForHost(facts, world, true, true, false)) {
         return false;
     }
-    if (!coopcontrol::storyTriggerWaitsForHost(facts, world, true, coopScriptChangesStory(_game, script),
+    if (!coopcontrol::storyTriggerWaitsForHost(facts, world, true, coopTriggerChangesStory(_game, script),
                                                movedByScriptJustNow(_game, objectId))) {
         return false;
     }

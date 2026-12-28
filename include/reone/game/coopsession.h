@@ -694,6 +694,8 @@ public:
      * protagonist; anything else changes nothing.
      */
     void hostAlignmentChanged(const Creature &creature);
+    // HUD only. A guest's presentation party omits the host's companion.
+    std::vector<std::shared_ptr<Creature>> pairedRemoteTeam() const;
     int pairedGuestNpc() const { return _pairedGuestNpc; }
     bool isPairedGuestCompanion(uint32_t creatureId) const;
     std::shared_ptr<Creature> pairedGuestMain() const;

@@ -63,7 +63,7 @@ glm::vec3 tint(uint8_t index) {
 
 bool HUD::coopOverlaysShown() const {
     auto *coop = _game.coop();
-    if (!coop || !_game.coopNameTags()) {
+    if (!coop || (!_game.coopNameTags() && !coop->pairedMode())) {
         return false;
     }
     // Hidden in conversations, cutscenes (a scripted camera), movies and minigames.
@@ -81,7 +81,8 @@ void HUD::renderCoopNameTags() {
     }
     auto *coop = _game.coop();
     auto presences = coop->presences();
-    if (presences.empty()) {
+    auto remote = coop->pairedRemoteTeam();
+    if (presences.empty() && remote.empty()) {
         return;
     }
     const auto &options = _game.options().graphics;
@@ -107,7 +108,7 @@ void HUD::renderCoopNameTags() {
         }
     }
     _services.graphics.context.withBlendMode(BlendMode::Normal, [&]() {
-        if (!graphicsCamera) {
+        if (!graphicsCamera || !_game.coopNameTags()) {
             return;
         }
         glm::vec4 viewport(0.0f, 0.0f, 1.0f, 1.0f);
@@ -136,6 +137,15 @@ void HUD::renderCoopNameTags() {
     });
 
     std::vector<PortraitSource> sources;
+    if (coop->pairedMode()) {
+        for (const auto &actor : remote) {
+            sources.push_back({actor, actor->name(), 0});
+        }
+        if (!sources.empty()) {
+            renderCoopPortraits(sources, scale);
+        }
+        return;
+    }
     for (const auto &presence : presences) {
         if (presence.outsideParty && !presence.own) {
             if (auto creature = std::dynamic_pointer_cast<Creature>(presence.object)) {
@@ -166,13 +176,47 @@ void HUD::renderCoopPortraits(const std::vector<PortraitSource> &sources, float 
     float x = right - size;
     float y = top;
     float labelHeight = font.height() * scale * 1.6f;
+    const auto *session = _game.coop();
+    const bool paired = session && session->pairedMode();
+    if (paired) {
+        // Above the pause cluster, separate from the selectable party row.
+        // GUI text and GUI scale multiply for world tags. That makes a
+        // portrait unreadably small with the launcher's compact defaults.
+        scale = std::min(options.width / 800.0f, options.height / 600.0f);
+        size = 40.0f * scale;
+        gap = 6.0f * scale;
+        x = 12.0f * scale;
+        y = options.height - 160.0f * scale;
+        if (_controls.TB_PAUSE) {
+            const auto &anchor = _controls.TB_PAUSE->extent();
+            x = std::max(x, static_cast<float>(_gui->controlOffset().x + anchor.left));
+            y = _gui->controlOffset().y + anchor.top - size - 18.0f * scale;
+        }
+        const char *role = session->isHost() ? "Guest" : "Host";
+        const float textScale = 16.0f * scale / std::max(1.0f, font.height());
+        const float portraits = (size + gap) * sources.size() - gap;
+        const float width = std::max(portraits, font.measure(role, textScale));
+        const float header = 21.0f * scale;
+        x = std::min(x, options.width - width - gap);
+        y = std::max(y, header + gap);
+        _services.graphics.context.withBlendMode(BlendMode::Normal, [&]() {
+            fillRect(_services, {x - gap, y - header - gap}, {width + 2 * gap, header + size + 3 * gap},
+                     glm::vec4(0.01f, 0.045f, 0.07f, 0.85f));
+            font.render(role, glm::vec3(x + width / 2, y - header / 2 - scale, 0.0f),
+                        glm::vec4(0.65f, 0.92f, 1.0f, 1.0f), TextGravity::CenterCenter, textScale);
+        });
+        x += (width - portraits) * 0.5f;
+    }
     for (const auto &presence : sources) {
         const auto &creature = presence.creature;
-        _coopPortraits.push_back({creature, glm::vec4(x - 4.0f * scale, y - 4.0f * scale, size + 8.0f * scale, size + 12.0f * scale + labelHeight)});
+        if (!paired) {
+            _coopPortraits.push_back({creature, glm::vec4(x - 4.0f * scale, y - 4.0f * scale,
+                                                          size + 8.0f * scale, size + 12.0f * scale + labelHeight)});
+        }
         auto status = memberStatus(_services.resource.twoDas, *creature);
         float share = creature->maxHitPoints() > 0 ? std::clamp(static_cast<float>(creature->currentHitPoints()) / creature->maxHitPoints(), 0.0f, 1.0f) : 0.0f;
-        bool selected = _game.module() && _game.module()->area() && _game.module()->area()->selectedObject() == creature;
-        glm::vec3 colour = tint(presence.colour);
+        bool selected = !paired && _game.module() && _game.module()->area() && _game.module()->area()->selectedObject() == creature;
+        glm::vec3 colour = paired ? glm::vec3(0.24f, 0.58f, 0.68f) : tint(presence.colour);
         _services.graphics.context.withBlendMode(BlendMode::Normal, [&]() {
             // Frame in the player's colour (white when selected), then the portrait.
             float frame = (selected ? 3.0f : 2.0f) * scale;
@@ -213,10 +257,15 @@ void HUD::renderCoopPortraits(const std::vector<PortraitSource> &sources, float 
             glm::vec4 bar = share > 0.5f ? glm::vec4(0.3f, 0.85f, 0.3f, 1.0f) : share > 0.25f ? glm::vec4(0.95f, 0.8f, 0.2f, 1.0f) : glm::vec4(0.9f, 0.25f, 0.2f, 1.0f);
             fillRect(_services, {x, barTop}, {size, barHeight}, glm::vec4(0.0f, 0.0f, 0.0f, 0.7f));
             fillRect(_services, {x, barTop}, {size * share, barHeight}, bar);
+            if (paired) return;
             font.render(presence.name, glm::vec3(x + size * 0.5f, barTop + barHeight + font.height() * scale * 0.7f, 0.0f), glm::vec4(colour, 1.0f),
                         TextGravity::CenterCenter, scale);
         });
-        y += size + gap + 5.0f * scale + labelHeight;
+        if (paired) {
+            x += size + gap;
+        } else {
+            y += size + gap + 5.0f * scale + labelHeight;
+        }
     }
 }
 

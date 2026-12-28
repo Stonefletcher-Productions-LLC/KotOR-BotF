@@ -26,6 +26,8 @@ void main() {
     uv.x += 0.5 * (int(uGrassClusters[fragInstanceID].positionVariant[3]) % 2);
 
     vec4 mainTexSample = texture(sMainTex, uv);
+    // Sample a cluster's constant baked lighting at an explicit level below.
+    // Implicit derivatives after the coverage discard are undefined.
     hashedAlphaTest(mainTexSample.a, fragPos.xyz);
 
     vec3 eyeNormal = transpose(mat3(uViewInv)) * normalize(fragNormalWorld);
@@ -33,9 +35,11 @@ void main() {
 
     float features = packGeometryFeatures(false, false, false, false);
 
-    fragDiffuseColor = mainTexSample;
+    // Alpha is coverage, not smoothness. Passing it through as roughness
+    // gives partially covered blades mirror-like flashes as the camera turns.
+    fragDiffuseColor = vec4(mainTexSample.rgb, 1.0);
     fragLightmapColor = isFeatureEnabled(FEATURE_LIGHTMAP)
-                            ? vec4(texture(sLightmap, uGrassClusters[fragInstanceID].lightmapUV).rgb, features)
+                            ? vec4(textureLod(sLightmap, uGrassClusters[fragInstanceID].lightmapUV, 0.0).rgb, features)
                             : vec4(vec3(1.0), features);
 
     fragSelfIllumColor = vec4(0.0);

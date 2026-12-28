@@ -723,7 +723,8 @@ EffectApplicationResult DamageEffect::onApply(Object &object, EffectInstance &in
                 damageAmounts[getDirectDamageSlot(static_cast<int>(DamageType::DarkSide))] > 0,
             instance.integerParameter(kReactionDelay)};
     }
-    int amount = object.game().scaleDamageForDifficulty(application->amount, object);
+    const int difficultyAmount = object.game().scaleDamageForDifficulty(application->amount, object);
+    int amount = difficultyAmount;
     if (auto *coop = object.game().coop()) {
         // Co-op enemy scaling: damage an enemy deals to the party.
         auto scaleSource = instance.boundCreator();
@@ -782,7 +783,13 @@ EffectApplicationResult DamageEffect::onApply(Object &object, EffectInstance &in
         addDamageFeedback(object.game(), creator, object, application->effectAmounts);
     }
     if (object.isRuntimeLive()) {
+        const int before = object.currentHitPoints();
         object.applyDamageEffect(amount, application->amount, creator, reaction);
+        if (object.game().coop()) {
+            info(LogChannel::Combat, "Damage: %s#%u -> %s#%u resolved=%d difficulty=%d scaled=%d hp=%d->%d",
+                 creator ? creator->tag() : std::string(), creator ? creator->id() : 0u,
+                 object.tag(), object.id(), application->amount, difficultyAmount, amount, before, object.currentHitPoints());
+        }
     }
     return EffectApplicationResult::Applied;
 }

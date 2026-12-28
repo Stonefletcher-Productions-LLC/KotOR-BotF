@@ -35,6 +35,17 @@ wearing it. Everything else goes into one party inventory
 and one credit pool that both players use (see
 [Shared inventory and credits](#shared-inventory-and-credits)).
 
+In paired play, the lower portrait row shows your characters. The **Host**
+or **Guest** panel above the pause button shows the other player's team and
+health. It has no character-switch buttons. Turning off overhead names leaves
+the panel visible.
+
+With host-only scenes enabled, walking across a story trigger as the guest
+waits silently for the host. An explicit click on a held scene trigger still
+explains who can start it. The guest can start ambient walks such as the
+Undercity patrol when the script only looks up objects and assigns movement.
+Conversations, movies, quest changes and ambushes retain their existing rules.
+
 Personal menus leave the world running. Either player can pause or resume the
 shared simulation. The normal area-exit ready check waits for both players,
 with the existing host override.
@@ -216,6 +227,23 @@ sequence, save/reload and reconnect. Avoid raising enemy defenses or saves just
 to compensate for extra actions: repeated misses and ineffective powers need
 separate evidence before tuning. Modded NPC XP percentages, TSL mentor bonuses
 and overleveled imported characters also need dedicated campaign checks.
+
+### Checking the Undercity gate
+
+Use a copy of a save from before the gate. On both screens watch Hendar
+cross the shot at entry 2 of `tar04_outwom043`. Choose to open the gate and
+check that the player crosses it, entry 17 resumes and combat starts. Repeat
+after loading the save. Check the party row and the remote panel again after
+Mission joins and after each player switches characters.
+
+Keep both engine logs and the session JSONL files. In `tar_m04aa`, compare
+`coop.undercityGate` positions for `outcastman046` and `hendarsfate` with
+the guest's received positions and animations. The host's `Scene walk`
+diagnostic identifies failed paths. Match guest `Co-op order` sequence
+numbers and host ticks to host commands, attack rolls and `Damage` lines.
+The latter show the result after mitigation, difficulty, co-op scaling and
+the HP change. A shared `Co-op bark` can have another speaker. Check its
+string reference and speaker before attributing it to a rejected command.
 
 ## Joining by host:port
 

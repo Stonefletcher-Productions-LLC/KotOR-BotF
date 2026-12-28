@@ -12797,11 +12797,13 @@ void Game::setBarkBubblePlace(int x, int y) {
 
 void Game::bark(Object &speaker, int strRef) {
     const std::string text = getInterfaceText(strRef);
+    if (_coop) info(LogChannel::Global, "Co-op bark: speaker=%s#%u strref=%d", speaker.tag(), speaker.id(), strRef);
     setBarkBubbleText(text, Conversation::spokenLineSeconds(text), speaker.id());
     playBarkSound(speaker, _services.resource.strings.getSound(strRef));
 }
 
 void Game::bark(int strRef) {
+    if (_coop) info(LogChannel::Global, "Co-op bark: no speaker strref=%d", strRef);
     const std::string text = getInterfaceText(strRef);
     setBarkBubbleText(text, Conversation::spokenLineSeconds(text));
     startBarkVoice(_services.resource.strings.getSound(strRef), std::nullopt);

@@ -24,11 +24,13 @@ void main() {
     uv.x += 0.5 * (int(uGrassClusters[fragInstanceID].positionVariant[3]) % 2);
 
     vec4 mainTexSample = texture(sMainTex, uv);
+    // Sample a cluster's constant baked lighting at an explicit level below.
+    // Implicit derivatives after the coverage discard are undefined.
     hashedAlphaTest(mainTexSample.a, fragPos.xyz);
 
     vec3 color = mainTexSample.rgb;
     if (isFeatureEnabled(FEATURE_LIGHTMAP)) {
-        vec4 lightmapSample = texture(sLightmap, uGrassClusters[fragInstanceID].lightmapUV);
+        vec4 lightmapSample = textureLod(sLightmap, uGrassClusters[fragInstanceID].lightmapUV, 0.0);
         color *= lightmapSample.rgb;
     }
     if (uForceSight.x > 0.5) {

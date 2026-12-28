@@ -639,9 +639,10 @@ void Trigger::addTenant(const std::shared_ptr<Object> &object) {
         // the host's character arrives, as a held scene does.
         held = held || coop->hostHoldsStoryTrigger(_lastEnteredId, _onEnter);
         if (held) {
-            // A guest walking in got nothing before: say why the scene did not start.
-            coop->tellController(_lastEnteredId, net::NoticeKind::Refusal,
-                                 "Only the host's character can start this scene.");
+            // Overlapping walk volumes can fire several times a second. Only
+            // an explicit click warrants a refusal on the guest's screen.
+            info(LogChannel::Global, "Co-op: held trigger %s#%u script=%s entrant=%u",
+                 tag(), id(), _onEnter, _lastEnteredId);
         }
         // A player's creature counts as the PC (a held scene's script does not
         // run: no need to read it).
@@ -700,7 +701,9 @@ void Trigger::clickBy(uint32_t clickerId) {
     }
     if (auto *coop = _game.coop()) {
         if (coop->hostHoldsScene(_lastEnteredId, _onClick)) {
-            return; // host-only scenes: the host's character starts it
+            coop->tellController(_lastEnteredId, net::NoticeKind::Refusal,
+                                 "Only the host's character can start this scene.");
+            return;
         }
         _lastEnteredId = coop->scriptActor(_lastEnteredId, _onClick); // a player's creature counts as the PC
     }

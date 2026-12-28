@@ -54,6 +54,7 @@ struct CoopCommandTargets {
  * Anything unknown counts as story. Cached per script.
  */
 bool coopScriptChangesStory(Game &game, const std::string &script);
+bool coopTriggerChangesStory(Game &game, const std::string &script);
 
 /** Does this compiled script open a screen (workbench, store, party selection, galaxy map, Pazaak)? */
 bool coopScriptOpensScreen(Game &game, const std::string &script);
