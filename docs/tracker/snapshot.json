@@ -7,7 +7,7 @@
   "acceptedRevision": null,
   "acceptedManifest": null,
   "evidenceUpdatedAt": "2026-12-17T02:20:51.035Z",
-  "summary": "Windows v0.2.27 defers package verification until setup and retains the v0.2.25 Undercity runtime. Clean Steam and live two-PC checks are pending.",
+  "summary": "Windows v0.2.28 includes combat, companion, Undercity and turret fixes. Clean Steam and live two-PC checks are pending.",
   "gates": [
     {
       "id": "tutorial",
@@ -85,10 +85,16 @@
         39,
         71
       ],
-      "detail": "The unsigned v0.2.27 installer avoids opening the engine ZIP and bundled archives on the home screen. First launch on the affected laptop, clean Steam replay, firewall approval and two-PC testing remain open."
+      "detail": "The unsigned v0.2.28 playtest installer passed local packaging checks. The paired turret replay used two local processes with simulated latency. A clean install, firewall approval and a two-PC playthrough remain open."
     }
   ],
   "receipts": [
+    {
+      "title": "Windows v0.2.28 paired combat and turret playtest",
+      "issue": 71,
+      "state": "test-pending",
+      "detail": "Engine e59e30753. Focused Windows suite passed 1,910 tests with one inapplicable skip. All 211 installer tests passed. With 35 ms simulated delay per peer, the host and guest each piloted a six-fighter win in m12ab and both clients reached ebo_m12aa. The replay loaded a Davik save and warped to the turret. ZIP SHA-256 f752f95ae2130cfcd4fc39158d9ac6e2b34edada3a813e56a61d3276af50b13c."
+    },
     {
       "title": "Windows v0.2.27 installer first-launch correction",
       "issue": 71,
