@@ -635,13 +635,27 @@ class WorkerTests(unittest.TestCase):
 class KitTests(Fixture):
     def setUp(self):
         super().setUp()
-        (self.kit / "verify-mod-stack.py").write_text("", encoding="utf-8")
+        (self.kit / "verify-mod-stack.py").write_text("# fixture", encoding="utf-8")
         (self.kit / "permissions.json").write_text(
             '{"archives": [{"filename": "a.zip", "status": "cleared"}, {"filename": "b.zip", "status": "restricted"},'
             ' {"filename": "gone.zip", "status": "cleared"}]}', encoding="utf-8")
         for name in installer.LAUNCHER_FILES:
             write(self.kit / "launcher" / name, b"launcher fixture")
         self.catalog = [{"filename": "a.zip"}, {"filename": "b.zip"}]
+
+    def test_home_does_not_open_the_engine_or_visit_bundled_archives(self):
+        with mock.patch.object(installer, "kit_inventory", wraps=installer.kit_inventory) as inventory, \
+                mock.patch.object(Path, "open", side_effect=AssertionError("content read during inventory")):
+            self.assertEqual(installer.kit_problems(self.catalog, inventory_only=True), [])
+            self.assertEqual(inventory.call_args_list, [mock.call(self.kit), mock.call(self.kit / "launcher")])
+
+    def test_worker_still_rejects_damaged_engine_and_empty_archive(self):
+        write(self.kit / "bundled-archives" / "a.zip", b"")
+        (self.kit / "engine.zip").write_bytes(b"changed")
+        with mock.patch.dict(os.environ, BOTF_CHECK_KIT="1"), self.assertRaises(ValueError) as failure:
+            installer.verify_kit(self.catalog, lambda _: None)
+        self.assertIn("engine.zip", str(failure.exception))
+        self.assertIn("bundled-archives/a.zip", str(failure.exception))
 
     def test_a_whole_kit_passes(self):
         write(self.kit / "bundled-archives" / "a.zip", b"zip")

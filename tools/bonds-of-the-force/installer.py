@@ -1068,35 +1068,62 @@ def cleared_archives(catalog):
 LAUNCHER_FILES = ("BotFLauncher.exe", "launcher.ps1", "common.ps1", "detect.ps1", "PlayerInstance.cs", "orbital-dock.jpg")
 
 
-def kit_problems(catalog):
-    """Kit files that are missing or damaged; an empty list when the kit is whole."""
+def kit_inventory(folder):
+    """On Windows the directory listing already includes type and size.
+    Opening each file separately can block on first-access security scans.
+    Do not follow file symlinks when obtaining sizes.
+    """
+    try:
+        with os.scandir(folder) as entries:
+            return {entry.name for entry in entries if entry.is_file(follow_symlinks=False)
+                    and entry.stat(follow_symlinks=False).st_size}
+    except FileNotFoundError:
+        return set()
+
+
+def kit_problems(catalog, *, inventory_only=False):
+    """Keep content checks off the startup path. Setup always runs the full check."""
     problems = []
-    try:
-        with (HERE / "engine.zip").open("rb") as stream:
-            if hashlib.file_digest(stream, "sha256").hexdigest() != engine_package_digest():
-                problems.append("engine.zip (does not match ENGINE-SHA256.txt)")
-    except (OSError, IndexError):
-        problems.append("engine.zip or ENGINE-SHA256.txt")
-    for name in ("verify-mod-stack.py", "mod-stack-manifest.json", *(f"launcher/{name}" for name in LAUNCHER_FILES)):
-        if not (HERE / name).is_file():
+    files = kit_inventory(HERE)
+    launcher = kit_inventory(HERE / "launcher")
+    for name in ("engine.zip", "ENGINE-SHA256.txt", "verify-mod-stack.py",
+                 "mod-stack-manifest.json", "permissions.json"):
+        if name not in files:
             problems.append(name)
-    try:
-        bundled = HERE / "bundled-archives"
-        for name in cleared_archives(catalog):
-            path = bundled / name
-            if not path.is_file() or not path.stat().st_size:
-                problems.append(f"bundled-archives/{name}")
-    except (OSError, ValueError, KeyError, AttributeError):
-        problems.append("permissions.json")
+    problems.extend(f"launcher/{name}" for name in LAUNCHER_FILES if name not in launcher)
+    if inventory_only:
+        return problems
+    if "engine.zip" in files and "ENGINE-SHA256.txt" in files:
+        try:
+            with (HERE / "engine.zip").open("rb") as stream:
+                if hashlib.file_digest(stream, "sha256").hexdigest() != engine_package_digest():
+                    problems.append("engine.zip (does not match ENGINE-SHA256.txt)")
+        except (OSError, IndexError):
+            problems.append("engine.zip or ENGINE-SHA256.txt")
+    if "permissions.json" in files:
+        try:
+            expected = cleared_archives(catalog)
+        except (OSError, ValueError, KeyError, AttributeError):
+            problems.append("permissions.json")
+        else:
+            bundled = kit_inventory(HERE / "bundled-archives")
+            problems.extend(f"bundled-archives/{name}" for name in expected if name not in bundled)
     return problems
 
 
-def checked_kit_problems(catalog):
-    """kit_problems for the packaged installer. A run from source has no kit
-    (no engine.zip or bundled archives) to check; BOTF_CHECK_KIT=1 checks anyway."""
+def checked_kit_problems(catalog, *, inventory_only=False):
     if not (getattr(sys, "frozen", False) or os.environ.get("BOTF_CHECK_KIT") == "1"):
         return []
-    return kit_problems(catalog)
+    return kit_problems(catalog, inventory_only=inventory_only)
+
+
+def verify_kit(catalog, progress):
+    progress("Checking the installer package")
+    startup_note("package verification started")
+    problems = checked_kit_problems(catalog)
+    if problems:
+        raise ValueError(kit_message(problems))
+    startup_note("package verification complete")
 
 
 def kit_message(problems):
@@ -1895,6 +1922,8 @@ def publish_stage(home, stage, mode, progress, *, resumed=False, log=None):
 
 def startup_note(stage):
     """Best-effort timings without game paths, account details or launch arguments."""
+    if not getattr(sys, "frozen", False):
+        return
     try:
         log = LAST_SETUP_RECORD.with_name("startup.log")
         log.parent.mkdir(parents=True, exist_ok=True)
@@ -1913,6 +1942,7 @@ class Installer:
         self.root = root
         self.instance = instance
         self.catalog = acquire.load_catalog(HERE / "archive-catalog.json")
+        startup_note("catalog loaded")
         # An import identical to a bundled archive is that archive, not the one asked for.
         acquire.REFERENCE_DIRS = [HERE / "bundled-archives"]
         game = steam_game()
@@ -1934,9 +1964,10 @@ class Installer:
         self.current = None
         self.buttons = []
         try:
-            self.kit_problems = checked_kit_problems(self.catalog)
+            self.kit_problems = checked_kit_problems(self.catalog, inventory_only=True)
         except Exception as error:
             self.kit_problems = [str(error)]
+        startup_note("package inventory complete")
         # Tk's scaling is in pixels per point: 96 DPI is 4/3. Sizes below are at 96 DPI.
         try:
             self.scale = max(1.0, float(root.tk.call("tk", "scaling")) * 72 / 96)
@@ -2642,7 +2673,7 @@ class Installer:
 
     def kit_ready(self):
         """Check the kit before long work; tell the player when part of it is missing."""
-        self.kit_problems = checked_kit_problems(self.catalog)
+        self.kit_problems = checked_kit_problems(self.catalog, inventory_only=True)
         if self.kit_problems:
             self.status.set(KIT_MISSING)
             messagebox.showerror(TITLE, kit_message(self.kit_problems))
@@ -2689,6 +2720,7 @@ class Installer:
         if not self.kit_ready() or not self.engine_closed(home):
             return
         def work(progress):
+            verify_kit(self.catalog, progress)
             reclaimed = reclaimed_message(clean_stale_work(home))
             if reclaimed:
                 progress(reclaimed)
@@ -2800,6 +2832,7 @@ class Installer:
         ):
             return
         def work(progress):
+            verify_kit(self.catalog, progress)
             reclaimed = reclaimed_message(clean_stale_work(home))
             if reclaimed:
                 progress(reclaimed)

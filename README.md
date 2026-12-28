@@ -59,7 +59,7 @@ Developed against the KOTOR Community Portal mod build. File verification checks
 | **Mods** | The same community mods and options. See [mod compatibility](#mod-compatibility) |
 | **System** | Windows. Each player hosts or joins from their own PC |
 
-**[Windows v0.2.26 prerelease](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases/tag/installer-v0.2.26)** bundles the installer window libraries and skips the mod cache scan at startup. It includes the v0.2.25 Undercity fixes and launcher updater. If you already have v0.2.25, use **Check for updates** in the co-op launcher. Back up your saves and update both PCs to this version. A clean Steam install and live multiplayer testing are still pending.
+**[Windows v0.2.27 prerelease](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases/tag/installer-v0.2.27)** bundles the installer window libraries and defers package verification until setup. It includes the v0.2.25 Undercity fixes and launcher updater. If you already have v0.2.25 or v0.2.26, use **Check for updates** in the co-op launcher. Back up your saves and update both PCs to this version. A clean Steam install and live multiplayer testing are still pending.
 
 **Updating from v0.2.24 or earlier**
 
