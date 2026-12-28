@@ -166,8 +166,14 @@ void GrassSceneNode::renderLeafs(IRenderPass &pass, const std::vector<SceneNode 
         return;
     }
     std::optional<std::reference_wrapper<Texture>> lightmap;
+    std::shared_ptr<Texture> bakedLighting;
     if (_hasLightmapUV && !_aabbNode.mesh()->lightmap.empty()) {
-        lightmap = *_resourceSvc.textures.get(_aabbNode.mesh()->lightmap, TextureUsage::Lightmap);
+        // A modded mesh can name a missing lightmap. Draw the sprite unlit
+        // in that case, and keep an available texture alive through the draw.
+        bakedLighting = _resourceSvc.textures.get(_aabbNode.mesh()->lightmap, TextureUsage::Lightmap);
+        if (bakedLighting) {
+            lightmap = *bakedLighting;
+        }
     }
     auto instances = std::vector<GrassInstance>(leafs.size());
     for (size_t i = 0; i < leafs.size(); ++i) {

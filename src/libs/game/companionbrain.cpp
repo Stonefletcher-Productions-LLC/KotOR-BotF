@@ -767,6 +767,12 @@ SpellTraits describeSpell(uint32_t category, bool hostile, bool fromItem, const 
         return traits;
     }
     if (kind & 8) {
+        // A beneficial item power is not necessarily a stim. In particular
+        // JC's security spikes use the same 0x1808 category but need a lock.
+        // Never auto-use an unfamiliar utility from the shared inventory.
+        if (!has(name, "ADRENAL") && !has(name, "COMBAT_SHOT") && !has(name, "STIM")) {
+            return traits;
+        }
         traits.role = TalentRole::Buff;
         traits.itemKind = ItemKind::Stim;
         traits.rare = rank >= 9;

@@ -6279,6 +6279,9 @@ json::object CoopSession::statusJson(bool includeRoute) const {
     // position and animation actually received on the guest.
     if (_game.module() && _game.module()->area() && _game.module()->area()->name() == "m04aa") {
         json::object gate;
+        if (_game.isConversationActive() && _game._conversation) {
+            gate["entry"] = _game._conversation->currentEntryIndex();
+        }
         for (const char *tag : {"outcastman046", "hendarsfate"}) {
             auto actor = std::dynamic_pointer_cast<Creature>(_game.module()->area()->getObjectByTag(tag));
             if (!actor) continue;

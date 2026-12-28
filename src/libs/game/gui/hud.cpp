@@ -1275,6 +1275,9 @@ bool HUD::holdsPointer(int x, int y) const {
     if (_game.isMouseLooking()) {
         return false;
     }
+    if (pairedCardAt(x, y)) {
+        return true;
+    }
     if (isPausePanelShown() && _pauseLayoutReason && _pauseGUI && _pauseGUI->hasSelectableControlAt(x, y)) {
         return true;
     }

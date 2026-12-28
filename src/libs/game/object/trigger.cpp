@@ -644,9 +644,15 @@ void Trigger::addTenant(const std::shared_ptr<Object> &object) {
             info(LogChannel::Global, "Co-op: held trigger %s#%u script=%s entrant=%u",
                  tag(), id(), _onEnter, _lastEnteredId);
         }
-        // A player's creature counts as the PC (a held scene's script does not
-        // run: no need to read it).
-        _lastEnteredId = held ? coop->scriptActor(_lastEnteredId) : coop->scriptActor(_lastEnteredId, _onEnter);
+        // During a conversation the script moves the roster into place. A
+        // trigger can wait for a specific member (k_ptar_closegate checks
+        // the last party slot). Substituting the PC for a guest-controlled
+        // companion here makes the script wait forever.
+        const bool stagedMember = !held && !_onEnter.empty() && _game.currentScreen() == Game::Screen::Conversation &&
+                                  object && _game.party().isMember(*object);
+        if (!stagedMember) {
+            _lastEnteredId = held ? coop->scriptActor(_lastEnteredId) : coop->scriptActor(_lastEnteredId, _onEnter);
+        }
     }
     if (_onEnter.empty() || held) {
         return;

@@ -1398,11 +1398,21 @@ void Party::playerSwitchLeader() {
 }
 
 void Party::playerSetLeaderByIndex(int index) {
-    if (index < 0 || index >= static_cast<int>(_members.size()) || !_members[index].creature ||
-        !canPlayerLead(*_members[index].creature)) {
+    if (index < 0 || index >= static_cast<int>(_members.size()) || !_members[index].creature) {
         return;
     }
-    setPartyLeaderByIndex(index);
+    const auto &member = _members[index].creature;
+    if (auto *coop = _game.coop(); coop && coop->isClient()) {
+        // The client mirrors its leader, its partner and the host PC.
+        // Like Tab, clicking the partner asks the host to change the slot.
+        if (coop->pairedMode() && index != 0 && member != player() && !member->isDead() && !member->isTemporarilyDead()) {
+            coop->requestCompanionSwitch();
+        }
+        return;
+    }
+    if (canPlayerLead(*member)) {
+        setPartyLeaderByIndex(index);
+    }
 }
 
 void Party::switchLeader(bool sound) {

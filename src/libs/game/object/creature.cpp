@@ -15069,8 +15069,13 @@ void Creature::updateIdleEngage(float dt) {
     // guest's fight: that follow counts as idle (playtest v0.2.17: Carth
     // followed the guest through its fights and never joined in).
     auto *coop = _game.coop();
+    // The host's follower can have the same permanent follow while the
+    // guest is fighting just outside the gate. A user order still wins.
+    auto guest = coop ? coop->pairedGuestMain() : nullptr;
+    const bool guestNearby = guest && !guest->isDead() && !guest->isTemporarilyDead() &&
+                             guest->sharesSpatialArea(*this) && getDistanceTo(guest->position()) <= kIdleEngageRange;
     const bool partnerFollow =
-        !actions().empty() && coop && coop->pairedFollowLeader(id()) &&
+        !actions().empty() && coop && (coop->pairedFollowLeader(id()) || guestNearby) &&
         std::all_of(actions().begin(), actions().end(), [](const auto &action) {
             return action && action->type() == ActionType::FollowLeader && !action->isUserAction();
         });
@@ -15122,8 +15127,8 @@ void Creature::updateIdleEngage(float dt) {
             }
         }
     }
-    if (auto partner = coop ? coop->pairedFollowLeader(id()) : nullptr) {
-        if (auto target = fightTarget(*partner)) {
+    if (guestNearby) {
+        if (auto target = fightTarget(*guest)) {
             partyTargets.insert(target->id());
         }
     }

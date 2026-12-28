@@ -36,6 +36,8 @@ void main() {
     if (uForceSight.x > 0.5) {
         color = forceSightGrey(color);
     }
-    fragColor = vec4(color, 1.0);
+    // When reflections are on, the opaque pass stores reflectivity in alpha.
+    // A surviving cutout is opaque, but grass has no environment map.
+    fragColor = vec4(color, uParticleParams.y > 0.5 ? 0.0 : 1.0);
     fragHilights = vec4(0.0);
 }

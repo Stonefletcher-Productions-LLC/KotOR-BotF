@@ -245,6 +245,21 @@ The latter show the result after mitigation, difficulty, co-op scaling and
 the HP change. A shared `Co-op bark` can have another speaker. Check its
 string reference and speaker before attributing it to a rejected command.
 
+For one rescue attempt per fresh log pair, run
+`python tools/dev/check_undercity.py host.jsonl guest.jsonl`. It checks
+Hendar's visible movement in entry 2, both parties leaving the settlement,
+and a drop in the Rakghoul's HP after entry 17. It cannot detect occlusion
+or verify the camera framing. Inspect captures on both machines too. Repeat
+with the guest attacking first while the host waits. Verify the nearby AI
+companion joins without a host attack and never selects a security spike
+as a stimulant. Keep guards for solo mode, stealth and explicit orders.
+
+For graphics checks, run a headless engine with `--commands-file` pointing to
+`scripts/undercity-render.txt` in an isolated directory. Run once with
+`--pbr 1` from startup and compare the same three cameras with reflections
+enabled and disabled. To use a save, replace the warp with `loadgame 0` in
+a copy of the script and verify the slot in the log.
+
 ## Joining by host:port
 
 Co-op uses [GameNetworkingSockets](https://github.com/ValveSoftware/GameNetworkingSockets)

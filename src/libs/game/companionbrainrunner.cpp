@@ -227,12 +227,21 @@ void collectTalents(CompanionView &view, Game &game, const Creature &creature, S
     std::set<int> skipped;
     auto offerItem = [&](const std::shared_ptr<Item> &item, bool equipped) {
         auto type = item ? item->activateSpell() : std::nullopt;
-        if (!type || item->plotFlag()) {
+        // A cached activation spell can outlive its charges or an upgrade.
+        // Check each copy before pooling it with the other usable items.
+        if (!type || item->plotFlag() || item->itemType() == Item::kSecuritySpikeItemType ||
+            !item->spellProperty(*type)) {
             return;
         }
+        auto usableFromSlot = [equipped](const Talent &talent) {
+            return equipped || (!talent.droidItem && talent.itemKind != ItemKind::Shield);
+        };
         int id = static_cast<int>(*type);
         if (auto found = itemTalent.find(id); found != itemTalent.end()) {
-            view.talents[found->second].count += std::max(1, item->stackSize());
+            auto &talent = view.talents[found->second];
+            if (usableFromSlot(talent)) {
+                talent.count += std::max(1, item->stackSize());
+            }
             return;
         }
         if (skipped.count(id)) {
@@ -243,7 +252,7 @@ void collectTalents(CompanionView &view, Game &game, const Creature &creature, S
             return;
         }
         auto talent = spellTalent(creature, spells, *spell, item.get());
-        if (!talent || (talent->droidItem && !equipped)) {
+        if (!talent || !usableFromSlot(*talent)) {
             skipped.insert(id);
             return;
         }
@@ -315,10 +324,10 @@ bool partyMemberId(Game &game, uint32_t id) {
  * deciding in one round then do not both reach for the last shield, or
  * both medpac the same ally.
  */
-void collectClaims(CompanionView &view, Game &game, const Creature &creature, ISpells &spells) {
-    for (const auto &member : game.party().members()) {
-        auto other = member.creature;
-        if (!other || other->id() == creature.id() || other->isDead() || other->isTemporarilyDead()) {
+void collectClaims(CompanionView &view, Game &game, ISpells &spells) {
+    for (const auto &ally : view.allies) {
+        auto other = game.getObjectById<Creature>(ally.id);
+        if (!other) {
             continue;
         }
         for (const auto &action : other->actions()) {
@@ -418,8 +427,12 @@ void runCompanionBrainRound(Game &game, Creature &creature) {
     for (const auto &member : game.party().members()) {
         addAlly(member.creature);
     }
-    if (partner && !game.party().isMember(*partner)) {
-        addAlly(partner);
+    // The guest's main character lives outside the story party. All
+    // companions need its position and health for friendly fire and aid,
+    // even when they follow the host or the guest controls a companion.
+    auto guest = coop ? coop->pairedGuestMain() : nullptr;
+    if (guest && !game.party().isMember(*guest) && guest->sharesSpatialArea(creature)) {
+        addAlly(guest);
     }
     std::sort(view.allies.begin(), view.allies.end(), [](const Actor &a, const Actor &b) { return a.id < b.id; });
 
@@ -449,7 +462,7 @@ void runCompanionBrainRound(Game &game, Creature &creature) {
     }
     collectTalents(view, game, creature, services);
     collectHazards(view, game, creature, *area);
-    collectClaims(view, game, creature, spells);
+    collectClaims(view, game, spells);
 
     Decision decision = decide(view, [](int min, int max) {
         return gameplayRandom().uniformInt(min, max);

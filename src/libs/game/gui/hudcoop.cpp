@@ -76,6 +76,7 @@ bool HUD::coopOverlaysShown() const {
 
 void HUD::renderCoopNameTags() {
     _coopPortraits.clear();
+    _pairedCard.reset();
     if (!coopOverlaysShown()) {
         return;
     }
@@ -199,8 +200,9 @@ void HUD::renderCoopPortraits(const std::vector<PortraitSource> &sources, float 
         const float header = 21.0f * scale;
         x = std::min(x, options.width - width - gap);
         y = std::max(y, header + gap);
+        _pairedCard = glm::vec4(x - gap, y - header - gap, width + 2 * gap, header + size + 3 * gap);
         _services.graphics.context.withBlendMode(BlendMode::Normal, [&]() {
-            fillRect(_services, {x - gap, y - header - gap}, {width + 2 * gap, header + size + 3 * gap},
+            fillRect(_services, {_pairedCard->x, _pairedCard->y}, {_pairedCard->z, _pairedCard->w},
                      glm::vec4(0.01f, 0.045f, 0.07f, 0.85f));
             font.render(role, glm::vec3(x + width / 2, y - header / 2 - scale, 0.0f),
                         glm::vec4(0.65f, 0.92f, 1.0f, 1.0f), TextGravity::CenterCenter, textScale);
@@ -269,7 +271,20 @@ void HUD::renderCoopPortraits(const std::vector<PortraitSource> &sources, float 
     }
 }
 
+bool HUD::pairedCardAt(int x, int y) const {
+    if (!_pairedCard || _game.isMouseLooking() || !coopOverlaysShown()) {
+        return false;
+    }
+    const auto &r = *_pairedCard;
+    return x >= r.x && x < r.x + r.z && y >= r.y && y < r.y + r.w;
+}
+
 bool HUD::handleCoopPortraitClick(const input::Event &event) {
+    // The remote team is read-only. A click must not target a creature
+    // or walk to a point in the world behind the card.
+    if (event.type == input::EventType::MouseButtonDown && pairedCardAt(event.button.x, event.button.y)) {
+        return true;
+    }
     if (event.type != input::EventType::MouseButtonDown || event.button.button != input::MouseButton::Left || _coopPortraits.empty()) {
         return false;
     }
